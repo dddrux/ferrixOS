@@ -15,6 +15,7 @@ if [ "$BUILD" -eq 1 ]; then
   echo "==> compilando o Ferrix"
   [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && echo "aviso: rode sem sudo; o script pede sudo so na hora de gravar"
   make -s || die "o build falhou (confira: rustup component add rust-src; use rustc 1.75+ ou nightly)"
+  [ -n "${FERRIX_NO_PUSH:-}" ] || tools/publicar.sh --sem-build || echo "aviso: nao consegui atualizar o repositorio (FERRIX_NO_PUSH=1 desliga)"
 fi
 IMG=out/ferrix.img; [ -f "$IMG" ] || die "$IMG nao existe (rode sem --sem-build)"
 SIZE=$(stat -c %s "$IMG")

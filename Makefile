@@ -5,6 +5,8 @@ BUILDSTD = -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compile
 # cargos novos exigem -Zjson-target-spec para targets .json; os antigos nao conhecem a flag
 BUILDSTD += $(shell RUSTC_BOOTSTRAP=1 cargo -Z help 2>/dev/null | grep -q json-target-spec && echo -Zjson-target-spec)
 OUT     = out
+# fim maximo (fisico) do kernel + reserva de modulos: o boot le em modo real a partir de 0x10000. Fonte unica: repassado ao mkimage (FERRIX_KLIMIT). Maximo aceito: 0x9F000.
+KLIMIT ?= 0x99800
 REL     = target/i686-ferrix/release
 
 all: $(OUT)/ferrix.img
@@ -21,12 +23,12 @@ $(OUT)/ferrix.img: FORCE
 	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFEATURES)
 	objcopy -O binary $(REL)/ferrix-boot $(OUT)/boot.bin
 	objcopy -O binary $(REL)/ferrix-kernel $(OUT)/kernel.bin
-	@end=$$(nm $(REL)/ferrix-kernel | awk '$$3=="__modpack"{print $$1}'); [ $$((0x$$end + 0x8000)) -le $$((0x9E000)) ] || { echo "erro: imagem do kernel + reserva de modulos passa de 0x9E000 (EBDA/video)"; exit 1; }
+	@end=$$(nm $(REL)/ferrix-kernel | awk '$$3=="__modpack"{print $$1}'); used=$$((0x$$end + 0x8000)); lim=$$(($(KLIMIT))); [ $$used -le $$lim ] || { echo "erro: kernel + reserva de modulos = $$used bytes passa de $$lim ($(KLIMIT); limite do modo real, ver KLIMIT no Makefile e tools/mkimage)"; exit 1; }; echo "kernel: $$used de $$lim bytes ($$(( (lim - used) / 1024 )) KiB livres)"
 	rm -f $(OUT)/*.ko
 	@for d in modules/*/; do n=$$(basename $$d); p=mod-$$n; \
 	  cargo build -q --release -p $$p --target $(TARGET) $(BUILDSTD) || exit 1; \
 	  ld -m elf_i386 -r -u ferrix_module_init -o $(OUT)/$$n.ko $(REL)/lib$$(echo $$p | tr - _).a || exit 1; done
-	cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $$(ls $(OUT)/*.ko 2>/dev/null)
+	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 test-image: KFEATURES = --features qemu-exit
@@ -40,6 +42,10 @@ run: all
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display sdl -serial stdio -m 128
+
+# build + commit + push (o Actions gera a release)
+publicar: all
+	tools/publicar.sh --sem-build
 
 clean:
 	cargo clean; rm -rf $(OUT)

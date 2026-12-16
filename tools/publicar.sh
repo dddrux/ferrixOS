@@ -1,18 +1,15 @@
 #!/bin/sh
-# Build local + atualiza o repositorio (commit+push) + release (se `gh` instalado).
-# Uso: tools/publicar.sh ["mensagem do commit"]
+# Atualiza o repositorio: commit + push (o push dispara o GitHub Actions, que gera a release).
+# Uso: tools/publicar.sh [--sem-build] ["mensagem"]      Desligar no install.sh: FERRIX_NO_PUSH=1
 set -e
 cd "$(dirname "$0")/.."
-make -s
+BUILD=1; [ "$1" = "--sem-build" ] && { BUILD=0; shift; }
+[ "$BUILD" -eq 1 ] && make -s
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "publicar: nao e um repositorio git"; exit 1; }
 VER=$(grep -m1 '^version' kernel/Cargo.toml | cut -d'"' -f2)
-MSG=${1:-"Ferrix $VER"}
+MSG=${1:-"Ferrix $VER ($(date +%Y-%m-%d\ %H:%M))"}
 git add -A
-git commit -m "$MSG" || echo "nada novo para commitar"
-git push origin HEAD
-if command -v gh >/dev/null 2>&1; then
-  TAG="v$VER-$(date +%Y%m%d%H%M)"
-  mkdir -p out/rel; gzip -9 -c out/ferrix.img > out/rel/ferrix-$VER.img.gz
-  gh release create "$TAG" out/rel/ferrix-$VER.img.gz --title "Ferrix $VER" --generate-notes
-else
-  echo "gh nao instalado: release so pelo GitHub Actions"
-fi
+if git diff --cached --quiet; then echo "publicar: nada novo para commitar"; else git commit -q -m "$MSG" && echo "publicar: commit '$MSG'"; fi
+BR=$(git rev-parse --abbrev-ref HEAD)
+git pull -q --rebase --autostash origin "$BR" 2>/dev/null || true   # o CI commita LATEST.md/imagens
+git push -q -u origin "$BR" && echo "publicar: enviado para origin/$BR"

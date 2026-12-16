@@ -16,5 +16,5 @@ Requisitos: rustc ≥1.75 com `RUSTC_BOOTSTRAP=1` (Makefile já exporta) + `rust
 | `cargo test -q -p gba` | testes do emulador GBA (PC) | baixo |
 | `make pkg-tinygl` | testes do tinygl | só se mexeu nele |
 
-Regras: **zero warnings** (a bateria falha com warning). Imagem do kernel ≤ 0x9E000 (.bss fica em 1 MiB, sem limite). Layout US: `--features us-layout` (padrão ABNT2). `make clean` apaga `target/` e `out/` (reconstruir é lento; evite).
+Regras: **zero warnings** (a bateria falha com warning). Imagem do kernel ≤ 0x99800 (KLIMIT no Makefile) (.bss fica em 1 MiB, sem limite). Layout US: `--features us-layout` (padrão ABNT2). `make clean` apaga `target/` e `out/` (reconstruir é lento; evite).
 Aviso: o README diz que `make test` foi adaptado mas **não reexecutado** após o live boot — se falhar, pode ser teste desatualizado (`tests/qemu_boot.py` espera "selftest N/N", "hello: VGA", "ext   hello       ok", exit 33).

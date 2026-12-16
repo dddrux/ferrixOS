@@ -67,3 +67,11 @@ Layout de teclado: ABNT2 por padrão; `--features us-layout` troca para US.
 - HP 2133: `14e4:169c`. O kernel mapeia BAR0, le o MAC (MAC_ADDR_0), o ID do PHY e o link (BMSR) e grava uma linha `eth: ...` no log. Nao envia/recebe pacotes ainda.
 - Offsets de registradores vieram de memoria do driver tg3 do Linux: conferir a linha `eth:` no `FERRIX.LOG` (MAC valido e PHY respondendo = ok).
 - Etapa 2 (depois do log): reset do chip, aneis TX/RX, DMA, buffers, interrupcao/poll e `net::Nic` -> DHCP/ping.
+
+<!-- screenshots -->
+## Capturas (geradas a cada build)
+
+![login](docs/img/login.png)
+![neofetch](docs/img/neofetch.png)
+![desktop](docs/img/desktop.png)
+<!-- /screenshots -->

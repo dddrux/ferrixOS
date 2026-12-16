@@ -11,6 +11,7 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - 0.3.9: comando `neofetch` no shell (logo Ferrix + CPU/RAM/uptime). (VIS)
 - 0.3.10: segurança do login: senhas com SHA-256 salgado (`kcore::sha256`, teste no PC), comparação em tempo constante, espera crescente a cada falha (2–10 s). Recovery (`single`) segue sem senha, de propósito. (VIS)
 - 0.3.11: console entende ANSI SGR (`ESC[..m`: 0,1,22,30-37,39,90-97) em `console::vga_str`; `neofetch` colorido em amarelo (logo radioativo, rótulos, paleta). (VIS)
+- 0.3.12: limite do kernel unificado (`KLIMIT` no Makefile → `FERRIX_KLIMIT` no mkimage; antes o Makefile aceitava 0x9E000 e o mkimage só 0x99800); `make` mostra o espaço livre; CI gera `docs/img/*.png` (`tools/screenshots.py`) para o README. (VIS)
 
 ## Falta / não implementado
 - Instalação em disco (`installer.rs`) · driver de disco ATA/USB-storage (só INT 13h via BIOS) · pilha USB.

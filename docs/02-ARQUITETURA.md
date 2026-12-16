@@ -9,7 +9,7 @@ Syscalls = **ABI Linux i386** (`int 0x80`) para rodar binários musl/Rust-std es
 2. `_start` (`global_asm!` em `kernel/src/main.rs`): zera .bss, pilha 64 KiB, chama `kmain`.
 3. `kmain`: console → CPUID → GDT/TSS → IDT → PIC → `mem::init` (E820→frames+heap) → `paging::init` → `task::init` → PIT → teclado → `sti` → `bios::init` → `input::init` → `fb::init` (VBE) → `grub::run` (menu) → `pci::init` → `klog::attach` → `selftest::run` → `kmod::load_builtin` → `kelf::load_pack` → `tty::run`.
 4. Com feature `qemu-exit`: roda `/init-demo`, sai do QEMU (isa-debug-exit 0xF4; **33 = ok**).
-Limite: só a imagem do kernel (+32 KiB de módulos) fica abaixo de **0x9E000** (EBDA/vídeo); o `.bss` fica em 0x100000, sem limite — o Makefile verifica a imagem.
+Limite: só a imagem do kernel (+32 KiB de módulos) fica abaixo de **0x99800 (KLIMIT no Makefile)** (EBDA/vídeo); o `.bss` fica em 0x100000, sem limite — o Makefile verifica a imagem.
 
 ## Memória
 - Físico: E820 → regiões 4 KiB → bitmap de frames (`kcore::frame`) + heap global (`kcore::heap`, lista de buracos com fusão). Usa só 1 MiB..3 GiB (ignora RAM > 4 GiB e buraco PCI).

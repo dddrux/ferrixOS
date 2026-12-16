@@ -2,7 +2,11 @@
 //! Pacote: "FXMP", n, e n x [nome 24 bytes][tam u32][dados alinhados em 4]. O kernel o le em `__modpack` (logo apos o kernel, alinhado em 16).
 use std::{env, fs, process::exit};
 use kcore::fat::{format_header, Header, LABEL, NAME83};
-const MAX_KERNEL_SECTORS: usize = 1100; // modo real so alcanca ate ~0x9F000 a partir de 0x10000
+/// Limite em setores a partir de 0x10000 (modo real so alcanca ate ~0x9F000). Padrao 0x99800 = 1100 setores; `FERRIX_KLIMIT` (hex, vem do Makefile) ajusta, no maximo 0x9F000.
+fn max_kernel_sectors() -> usize {
+    let l = env::var("FERRIX_KLIMIT").ok().and_then(|v| usize::from_str_radix(v.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()).unwrap_or(0x99800).clamp(0x11000, 0x9F000);
+    (l - 0x10000) / 512
+}
 const MAX_PACK: usize = 0x8000;         // reserva do kernel.ld
 // Particao 1 (FAT16, rotulo FERRIXLOG) com FERRIX.LOG pre-alocado e contiguo: o kernel grava nele por INT 13h (kernel/src/klog.rs).
 const PART_LBA: u32 = 2048;             // 1 MiB: o kernel (setores 1..) cabe antes
@@ -59,7 +63,8 @@ fn main() {
     if pack.len() > MAX_PACK { eprintln!("mkimage: pacote de modulos com {} bytes (maximo {MAX_PACK})", pack.len()); exit(1); }
     kernel.extend_from_slice(&pack);
     let sectors = (kernel.len() + 511) / 512;
-    if sectors > MAX_KERNEL_SECTORS { eprintln!("mkimage: kernel+modulos com {sectors} setores (maximo {MAX_KERNEL_SECTORS})"); exit(1); }
+    let max = max_kernel_sectors();
+    if sectors > max { eprintln!("mkimage: kernel+modulos com {sectors} setores (maximo {max})"); exit(1); }
     kernel.resize(sectors * 512, 0);
     boot[508..510].copy_from_slice(&(sectors as u16).to_le_bytes());
     boot[510..512].copy_from_slice(&[0x55, 0xAA]);
