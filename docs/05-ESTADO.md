@@ -33,3 +33,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 
 ## Retomar em nova conversa (cole isto)
 > Projeto Ferrix. Leia só `CLAUDE.md`. Tarefa: <…>. Arquivo: <…>. Última coisa feita: <1 linha>.
+- 0.3.15: PS/2 com `input::service` (IRQ1/12 + timer). Mudanca da 0.3.14 no rx.c revertida (page fault no startx). NAO testado. (VIS)
+- 0.3.16: /bin/gba embutido, menu "GBA (demo)" no rx.c, ROM tools/semente/demo.gba (modo 3). NAO testado no QEMU. (VIS)

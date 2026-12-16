@@ -96,7 +96,7 @@ pub extern "C" fn kmain() -> ! {
     pit::init(); keyboard::init();
     arch::sti();
     bios::init();
-    input::init();
+    arch::cli(); input::init(); arch::sti();
     if !cfg!(feature = "qemu-exit") { fb::init() }
     let opts = if cfg!(feature = "qemu-exit") { grub::Opts::default() } else { grub::run() };   // seletor de boot (estilo GRUB)
     if opts.us { keyboard::set_layout(true) }

@@ -46,20 +46,28 @@ pub fn init() {
     }
     let ok = mouse_cmd(0xF6) && mouse_cmd(0xF4);
     HAS_MOUSE.store(ok, Ordering::Relaxed);
-    idt::set_irq_handler(12, || {
-        if unsafe { inb(0x64) } & 0x21 != 0x21 { return }
-        let b = unsafe { inb(0x60) };
-        MS.lock(|m| {
-            if m.n == 0 && b & 8 == 0 { return }                                       // fora de sincronia: espera um byte com o bit 3
-            m.pkt[m.n] = b; m.n += 1;
-            if m.n < 3 { return }
-            m.n = 0;
-            let p = m.pkt; if p[0] & 0xC0 != 0 { return }                              // overflow: descarta
-            let dx = p[1] as i32 - ((p[0] as i32) << 4 & 0x100); let dy = p[2] as i32 - ((p[0] as i32) << 3 & 0x100);
-            if dx != 0 { push(1, EV_REL, REL_X, dx) } if dy != 0 { push(1, EV_REL, REL_Y, -dy) }
-            for (bit, code) in [(1u8, BTN_LEFT), (2, BTN_RIGHT), (4, BTN_MIDDLE)] { if (p[0] ^ m.btn) & bit != 0 { push(1, EV_KEY, code, (p[0] & bit != 0) as i32) } }
-            m.btn = p[0] & 7; push(1, EV_SYN, 0, 0);
-        });
-    });
+    idt::set_irq_handler(12, service);
     pic::unmask(12);
+}
+
+/// Le um byte pendente do i8042 e entrega ao teclado ou ao mouse. Chamada pelas IRQ1/IRQ12 e pelo timer: se uma borda de IRQ
+/// se perder, o byte preso no controlador travaria os dois dispositivos para sempre. So chamar com interrupcoes desligadas.
+pub fn service() {
+    let st = unsafe { inb(0x64) };
+    if st & 1 == 0 { return }
+    let b = unsafe { inb(0x60) };
+    if st & 0x20 == 0 { crate::keyboard::feed(b) } else { mouse_byte(b) }
+}
+fn mouse_byte(b: u8) {
+    MS.lock(|m| {
+        if m.n == 0 && b & 8 == 0 { return }                                       // fora de sincronia: espera um byte com o bit 3
+        m.pkt[m.n] = b; m.n += 1;
+        if m.n < 3 { return }
+        m.n = 0;
+        let p = m.pkt; if p[0] & 0xC0 != 0 { return }                              // overflow: descarta
+        let dx = p[1] as i32 - ((p[0] as i32) << 4 & 0x100); let dy = p[2] as i32 - ((p[0] as i32) << 3 & 0x100);
+        if dx != 0 { push(1, EV_REL, REL_X, dx) } if dy != 0 { push(1, EV_REL, REL_Y, -dy) }
+        for (bit, code) in [(1u8, BTN_LEFT), (2, BTN_RIGHT), (4, BTN_MIDDLE)] { if (p[0] ^ m.btn) & bit != 0 { push(1, EV_KEY, code, (p[0] & bit != 0) as i32) } }
+        m.btn = p[0] & 7; push(1, EV_SYN, 0, 0);
+    });
 }
