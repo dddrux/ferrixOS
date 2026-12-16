@@ -2,6 +2,8 @@
 // Freestanding i386, so syscalls Linux (int 0x80). Compilar com `make userland`.
 typedef unsigned int u32; typedef unsigned char u8;
 #include "icons.h"
+#include "cursors.h"
+static int ccur;
 static long sc_f; // 6o argumento fica em variavel global (endereco absoluto): um "m" relativo a ebp quebrava o 2o xchg
 static long sc(long n,long a,long b,long c,long d,long e,long f){ long r; sc_f=f;
   __asm__ volatile("xchg %7,%%ebp; int $0x80; xchg %7,%%ebp":"=a"(r):"0"(n),"b"(a),"c"(b),"d"(c),"S"(d),"D"(e),"m"(sc_f):"memory"); return r; }
@@ -295,7 +297,7 @@ static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows
 static void cfg_load(void);
 static int app_init(Win*w,int type){
   if(type==T_NOTES){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=520;w->h=TH+330; Note*N=&nt[t]; if(pend){scpy(N->path,pend,96);pend=0;} else {scpy(N->path,home_(),96);scat(N->path,"/notas.txt",96);} note_load(N); note_title(w); }
-  else if(type==T_APPEAR){ w->w=600; w->h=TH+432; scpy(w->title,"Configuracoes",24); cfg_load(); }
+  else if(type==T_APPEAR){ w->w=600; w->h=TH+456; scpy(w->title,"Configuracoes",24); cfg_load(); }
   else if(type==T_CALC){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=240;w->h=TH+256; scpy(w->title,"Calculadora",24); Calc*c=&cl[t]; memset(c,0,sizeof*c); scpy(c->ent,"0",16); c->fresh=1; }
   else { int t=slot(type,3); if(t<0)return -1; w->ti=t; w->w=560;w->h=TH+340; scpy(w->title,"Arquivos",24); Fm*f=&fm[t]; memset(f,0,sizeof*f); scpy(f->path,home_(),96); fm_load(f); }
   return 0; }
@@ -333,14 +335,17 @@ static const char*sfind(const char*h,const char*n){ for(;*h;h++){ int i=0; while
 static int fld(const char*b,const char*k,char*o,int max){ const char*p=sfind(b,k); if(!p)return 0; while(*p&&*p!=':')p++; if(!*p)return 0; p++; while(*p==' '||*p=='\t')p++;
   int i=0; while(*p&&*p!='\n'&&i<max-1)o[i++]=*p++; while(i>0&&o[i-1]==' ')i--; o[i]=0; return i>0; }
 static int rdfile(const char*p,char*b,int n){ long fd=S2(5,p,0); if(fd<0){b[0]=0;return 0;} long r=S3(3,fd,b,n-1); S1(6,fd); if(r<0)r=0; b[r]=0; return (int)r; }
-static char i_host[24],i_cpu[44],i_mem[20],i_kern[32],i_res[20];
+static char i_host[24],i_cpu[44],i_mem[20],i_kern[32],i_res[20],i_up[24],i_free[20];
 static void cfg_load(void){ static char cb[2048],un[400]; char t[24]; int k;
   rdfile("/proc/cpuinfo",cb,sizeof cb); if(!fld(cb,"model name",i_cpu,44))scpy(i_cpu,"Desconhecido",44);
   rdfile("/proc/meminfo",cb,sizeof cb); u32 kb=0; if(fld(cb,"MemTotal",t,24)){ for(k=0;t[k]>='0'&&t[k]<='9';k++)kb=kb*10+(t[k]-'0'); }
   { u32 mib=kb/1024; char n[12]; if(mib>=1024){ u32 g=mib*10/1024; scpy(i_mem,utoa(g/10,n),20); scat(i_mem,".",20); scat(i_mem,utoa(g%10,n),20); scat(i_mem," GiB",20); }
     else { scpy(i_mem,utoa(mib,n),20); scat(i_mem," MiB",20); } }
+  { char n[12]; u32 fk=0; if(fld(cb,"HeapFree",t,24)){ for(k=0;t[k]>='0'&&t[k]<='9';k++)fk=fk*10+(t[k]-'0'); } u32 fm=fk/1024; scpy(i_free,utoa(fm,n),20); scat(i_free," MiB",20);
+    rdfile("/proc/uptime",cb,sizeof cb); u32 sec=0; for(k=0;cb[k]>='0'&&cb[k]<='9';k++)sec=sec*10+(cb[k]-'0'); i_up[0]=0;
+    if(sec>=3600){ scpy(i_up,utoa(sec/3600,n),24); scat(i_up," h ",24); } scat(i_up,utoa(sec%3600/60,n),24); scat(i_up," min ",24); scat(i_up,utoa(sec%60,n),24); scat(i_up," s",24); }
   memset(un,0,sizeof un); S1(122,un); scpy(i_host,un+65,24); if(!i_host[0])scpy(i_host,"ferrix",24);
-  scpy(i_kern,un[0]?un:"Ferrix",32); scat(i_kern," ",32); scat(i_kern,un+130,32);
+  scpy(i_kern,"Ferrix",32); rdfile("/proc/version",cb,sizeof cb); { const char*v=sfind(cb,"version "); if(v){ v+=8; scat(i_kern," ",32); int n=alen(i_kern); while(*v&&*v!=' '&&*v!='\n'&&n<31)i_kern[n++]=*v++; i_kern[n]=0; } }
   { char n[12]; scpy(i_res,utoa(W,n),20); scat(i_res," x ",20); scat(i_res,utoa(H,n),20); } }
 #define PX (cx+166)
 #define PW (cw-182)
@@ -366,11 +371,11 @@ static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||p
       text(x,y+64,wpn[i],0xd0d0d0,-1,1); } }
   else if(pg==1){ grp(PX,Y_THEME,PW,1); text(PX+12,Y_THEME+12,"Layout do teclado",0xe6e6e6,-1,1); abtn(bx,Y_THEME+8,70,24,"ABNT2",abnt2); abtn(bx+80,Y_THEME+8,70,24,"US",!abnt2); }
   else { int px=cx+150+(cw-150-6*32)/2; text(px,cy+44,"Ferrix",acc,-1,4);
-    int y1=cy+128; grp(PX,y1,PW,4); crow(PX,y1,PW,0,"Nome do dispositivo",i_host); crow(PX,y1,PW,1,"Memoria",i_mem); crow(PX,y1,PW,2,"Processador",i_cpu); crow(PX,y1,PW,3,"Tela",i_res);
-    int y2=y1+4*RH+14; grp(PX,y2,PW,4); crow(PX,y2,PW,0,"Nome do SO","Ferrix"); crow(PX,y2,PW,1,"Tipo do SO","32 bits (i686)"); crow(PX,y2,PW,2,"Kernel",i_kern); crow(PX,y2,PW,3,"Sistema de janelas","rx"); } }
+    int y1=cy+90; grp(PX,y1,PW,6); crow(PX,y1,PW,0,"Nome do dispositivo",i_host); crow(PX,y1,PW,1,"Memoria",i_mem); crow(PX,y1,PW,2,"Processador",i_cpu); crow(PX,y1,PW,3,"Tela",i_res); crow(PX,y1,PW,4,"Memoria livre",i_free); crow(PX,y1,PW,5,"Tempo ligado",i_up);
+    int y2=y1+6*RH+14; grp(PX,y2,PW,4); crow(PX,y2,PW,0,"Nome do SO","Ferrix"); crow(PX,y2,PW,1,"Tipo do SO","32 bits (i686)"); crow(PX,y2,PW,2,"Kernel",i_kern); crow(PX,y2,PW,3,"Sistema de janelas","rx"); } }
 #define IN(x,y,ww,hh) (mx>=(x)&&mx<(x)+(ww)&&my>=(y)&&my<(y)+(hh))
 static void appear_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; (void)ch;
-  for(int i=0;i<3;i++)if(IN(cx+6,cy+8+i*RH,138,30)){ w->ti=i; wdamage(wi); return; }
+  for(int i=0;i<3;i++)if(IN(cx+6,cy+8+i*RH,138,30)){ w->ti=i; if(i==2)cfg_load(); wdamage(wi); return; }
   int bx=PX+PW-12-150;
   if(w->ti==0){ if(IN(bx,Y_THEME+8,70,24)&&!light){light=1;damage(0,0,W,H);} else if(IN(bx+80,Y_THEME+8,70,24)&&light){light=0;damage(0,0,W,H);}
     for(int i=0;i<NACC;i++)if(IN(PX+12+(i%6)*65,Y_ACC+(i/6)*28,56,22)){acc=accs[i];damage(0,0,W,H);}
@@ -434,10 +439,11 @@ static void snap(int k){ int mg=(W-48-64)/80,ng=(H-PH-52-24)/88,gx=(dpx[k]-64+40
   for(int y=0;y<=ng;y++)for(int x=0;x<=mg;x++){ int u=0; for(int j=0;j<3;j++)if(j!=k&&(dpx[j]-64)/80==x&&(dpy[j]-24)/88==y)u=1; if(u)continue; int d=(x-gx)*(x-gx)+(y-gy)*(y-gy); if(d<bd){bd=d;bx=x;by=y;} }
   ddmg(k); dpx[k]=64+bx*80; dpy[k]=24+by*88; ddmg(k); }
 static int ox=-100,oy=-100,vfd=-1;
-static void blit(int x0,int y0,int x1,int y1){ for(int y=y0;y<y1;y++){ u32*d=fb+y*(PITCH/4)+x0,*s=scn+y*W+x0; unsigned n=x1-x0; u32 save[11]; int r=y-my,in=r>=0&&r<16;
-    if(in)for(int c=0;c<11;c++){int x=mx+c;if(x>=x0&&x<x1){save[c]=scn[y*W+x];char p=cur[r][c];if(p!=' ')scn[y*W+x]=p=='X'?0:0xffffff;}}
+static void blit(int x0,int y0,int x1,int y1){ int hx=cuhot[ccur][0],hy=cuhot[ccur][1],bx=mx-hx; const unsigned*cd=cudat[ccur];
+  for(int y=y0;y<y1;y++){ u32*d=fb+y*(PITCH/4)+x0,*s=scn+y*W+x0; unsigned n=x1-x0; u32 save[CS]; int r=y-(my-hy),in=r>=0&&r<CS;
+    if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1){ save[c]=scn[y*W+x]; u32 p=cd[r*CS+c]; u32 a=p>>24; if(a){ u32 g=save[c],o=0; for(int sh=0;sh<24;sh+=8){ u32 f=(p>>sh)&255,b=(g>>sh)&255; o|=((f*(a+1)+b*(255-a))>>8)<<sh; } scn[y*W+x]=o; } } }
     __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(n)::"memory");
-    if(in)for(int c=0;c<11;c++){int x=mx+c;if(x>=x0&&x<x1)scn[y*W+x]=save[c];} } }
+    if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1)scn[y*W+x]=save[c];} } }
 // ---------- papeis de parede HD: foto JPEG 1280x720 embutida + 3 cenas desenhadas na resolucao da tela ----------
 extern const u8 wall_jpg[],wall_jpg_end[];
 __asm__(".pushsection .rodata\n.balign 4\n.globl wall_jpg\nwall_jpg:\n.incbin \"userland/wall.jpg\"\n.globl wall_jpg_end\nwall_jpg_end:\n.popsection");
@@ -558,7 +564,13 @@ static void menu_key(int code){ Mn*m=&mn[menu_open-1]; int n=0; for(const MI*i=m
   if(code==103||code==108){ int d=code==108?1:-1,k=m->sel<0?(d>0?-1:0):m->sel; for(int t=0;t<n;t++){k=(k+d+n)%n; if(!SEP(m->it+k))break;} m->sel=k; mdmg(); return; }
   if((code==106||code==28)&&m->sel>=0){ const MI*it=m->it+m->sel; if(it->sub){ if(menu_open==1){open_sub(m->sel);mn[1].sel=0;mdmg();} } else if(code==28){int a=it->act;menu_close();menu_act(a);} return; }
   if(code==105&&menu_open==2){mdmg();menu_open=1;} }
-static int drag,dwin,dox,doy;
+static int drag,dwin,dox,doy,rzm,rzx,rzy,rzw,rzh,rmx,rmy;
+// redimensionar: bits 1=esq 2=dir 4=topo 8=base (bordas de 4px, cantos de 14px)
+static int rzhit(Win*w){ if(w->max||w->min)return 0; int l=mx-w->x,r=w->x+w->w-1-mx,t=my-w->y,b=w->y+w->h-1-my,m=0; if(l<0||r<0||t<0||b<0)return 0;
+  int eh=(t<3||b<4),ev=(l<4||r<4);
+  if(l<4||(l<14&&eh))m|=1; if(r<4||(r<14&&eh))m|=2; if(t<3||(t<14&&ev))m|=4; if(b<4||(b<14&&ev))m|=8; if(r<14&&b<14)m|=10; return m; }
+static int cur_pick(void){ static const char mp[11]={CU_ARROW,CU_W,CU_E,0,CU_N,CU_NW,CU_NE,0,CU_S,CU_SW,CU_SE}; int m=0;
+  if(drag==2)m=rzm; else if(!drag&&!menu_open&&my<H-PH){ int k=pick(mx,my); if(k>=0)m=rzhit(&ws[k]); } return m<11?mp[m]:0; }
 static void mouse_btn(int left,int right){
   if(left){
     if(menu_open){menu_click();return;}
@@ -568,9 +580,10 @@ static void mouse_btn(int left,int right){
     int i=pick(mx,my); if(i<0){ int k=-1; for(int q=0;q<3;q++)if(mx>=DIX(q)&&mx<DIX(q)+64&&my>=DIY(q)&&my<DIY(q)+52)k=q;
       if(dsel>=0&&dsel!=k)ddmg(dsel); if(k>=0){ long t=ms(); dsel=k; ddmg(k); if(k==dk&&t-dt<500){dk=-1;drag=0;add_win(k==0?T_FILES:k==1?T_TERM:T_NOTES);damage(0,H-PH,W,PH);return;} dk=k;dt=t; drag=3;dwin=k;dox=mx-dpx[k];doy=my-dpy[k];dmv=0; } else dsel=-1; set_focus(-1); return; }
     if(dsel>=0){ddmg(dsel);dsel=-1;} set_focus(i); Win*w=&ws[i]; damage(0,H-PH,W,PH);
+    { int m=rzhit(w); if(m){ drag=2;dwin=i;rzm=m;rzx=w->x;rzy=w->y;rzw=w->w;rzh=w->h;rmx=mx;rmy=my; return; } }
     if(my<w->y+TH){ int k=(w->x+w->w-mx-1)/20; if(mx>=w->x+w->w-61){ if(k==0)close_win(i); else if(k==1)toggle_max(i); else {w->min=1;wdamage(i);focus_top();} damage(0,H-PH,W,PH); return; }
       { long t=ms(); if(tw==i&&t-tl<400){tl=0;toggle_max(i);damage(0,H-PH,W,PH);return;} tw=i;tl=t; } if(!w->max){drag=1;dwin=i;dox=mx-w->x;doy=my-w->y;} }
-    else if(!w->max&&mx>=w->x+w->w-14&&my>=w->y+w->h-14){drag=2;dwin=i;dox=w->x;doy=w->y;} else app_click(i);
+    else app_click(i);
   }
   if(right&&!menu_open&&my<H-PH){ int k=pick(mx,my); if(k<0)open_menu(mx,my); else if(my<ws[k].y+TH){ set_focus(k); mwin=k; open_menu_w(m_win,mx,my); }
     else if(ws[k].type==T_FILES){ Win*w=&ws[k]; Fm*f=&fm[w->ti]; int top=w->y+TH+30; if(mx>=w->x+122&&my>=top&&my<w->y+w->h-20){ set_focus(k); mwin=k; int i=f->top+(my-top)/20; f->sel=i<f->ne?i:-1; wdamage(k); damage(0,H-PH,W,PH); open_menu_w(m_file,mx,my); } } }
@@ -578,8 +591,11 @@ static void mouse_btn(int left,int right){
 static void mouse_move(int dx,int dy){ mx+=dx;my+=dy;if(mx<0)mx=0;if(my<0)my=0;if(mx>=W)mx=W-1;if(my>=H)my=H-1;
   if(drag==3){ int k=dwin,nx=mx-dox,ny=my-doy; if(nx<16)nx=16; if(ny<0)ny=0; if(nx>W-48)nx=W-48; if(ny>H-PH-52)ny=H-PH-52;
     if(nx!=dpx[k]||ny!=dpy[k]){ ddmg(k); dpx[k]=nx;dpy[k]=ny; ddmg(k); dk=-1; dmv=1; } menu_hover(); return; }
-  if(drag&&ws[dwin].used){ Win*w=&ws[dwin]; wdamage(dwin); if(drag==1){w->x=mx-dox;w->y=my-doy;if(w->y<0)w->y=0;if(w->y>H-PH-TH)w->y=H-PH-TH;} else {w->w=mx-dox+6;w->h=my-doy+6;if(w->w<160)w->w=160;if(w->h<TH+60)w->h=TH+60;} wdamage(dwin); }
-  menu_hover(); }
+  if(drag&&ws[dwin].used){ Win*w=&ws[dwin]; wdamage(dwin); if(drag==1){w->x=mx-dox;w->y=my-doy;if(w->y<0)w->y=0;if(w->y>H-PH-TH)w->y=H-PH-TH;} else { int ddx=mx-rmx,ddy=my-rmy,nx=rzx,ny=rzy,nw=rzw,nh=rzh;
+      if(rzm&2)nw=rzw+ddx; if(rzm&1)nw=rzw-ddx; if(nw<160)nw=160; if(rzm&1)nx=rzx+rzw-nw;
+      if(rzm&8)nh=rzh+ddy; if(rzm&4)nh=rzh-ddy; if(nh<TH+60)nh=TH+60; if(rzm&4){ ny=rzy+rzh-nh; if(ny<0){ny=0;nh=rzy+rzh;} }
+      w->x=nx;w->y=ny;w->w=nw;w->h=nh; } wdamage(dwin); }
+  ccur=cur_pick(); menu_hover(); }
 static int hkey,hnext;
 static long ms(void){ long t[2]; S2(265,0,t); return t[0]*1000+t[1]/1000000; }
 static void key_act(int code){
@@ -615,7 +631,7 @@ int cmain(void){
     if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+35; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
     u32 t=now(); if((int)t!=last){ last=(int)t; if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
-    if(mx!=ox||my!=oy){damage(ox,oy,11,16);damage(mx,my,11,16);} if(dx1>dx0){render();ox=mx;oy=my;}
+    if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}
   }
   S1(6,fb0); return 0; }
 __asm__(".globl _start\n_start:\n xor %ebp,%ebp\n call cmain\n mov %eax,%ebx\n mov $1,%eax\n int $0x80\n");
