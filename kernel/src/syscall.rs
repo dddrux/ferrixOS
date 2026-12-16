@@ -105,6 +105,7 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         192 => sys_mmap(a, b, c, d, e, f.tf.ebp),                                      // mmap2 (192); o antigo (90) usa struct: nao suportado -> mesmos args so em mmap2
         91 => me.aspace.clone().map_or(EFAULT, |x| if x.get().unmap(a, b) { 0 } else { EINVAL }),
         125 => me.aspace.clone().map_or(EFAULT, |x| if x.get().protect(a, b, c & 7) { 0 } else { ENOMEM }),
+        500 => crate::installer::syscall(a, b, c),
         158 => { task::yield_now(); 0 }
         162 => { let mut t = [0u8; 8]; match me.aspace.clone() { Some(x) if x.get().read(a, &mut t) => { let ms = u32::from_le_bytes(t[..4].try_into().unwrap()) * 1000 + u32::from_le_bytes(t[4..].try_into().unwrap()) / 1_000_000; task::sleep_ms(ms); 0 } _ => EFAULT } }
         265 | 78 => { let t = crate::pit::ticks(); let (s, ns) = (t / 100, (t % 100) * 10_000_000); let mut o = [0u8; 8]; o[..4].copy_from_slice(&s.to_le_bytes());

@@ -19,7 +19,7 @@ static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==
 static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i]=s[i];d[i]=0;}
 static char*utoa(u32 v,char*o){char t[12];int n=0;do{t[n++]='0'+v%10;v/=10;}while(v);int i=0;while(n)o[i++]=t[--n];o[i]=0;return o;}
 
-enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
+enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA,T_INST}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
 static int W,H,PITCH; static u32*fb,*scn; static u8 font[4096];
 static int cx0,cy0,cx1,cy1;                       // retangulo de recorte
 static int dx0,dy0,dx1,dy1;                        // area suja (dx1<=dx0 = limpa)
@@ -310,7 +310,35 @@ static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows
   for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); text(cx+150,y+2,f->n[k],0xffffff,-1,1); }
   fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0)scpy(s,f->n[f->sel],44); else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }
 static void cfg_load(void); static void tasks_refresh(int tab);
+// ---------- instalador ----------
+static int ilive,istep,idisk,ipct=100,iblk,iprog,imib[4];
+static const char*isteps[]={"Bem-vindo","Disco","Particao","Resumo","Instalar","Fim"};
+static void iopen(void){ istep=0;idisk=-1;ipct=100;for(int k=0;k<4;k++){long r=S3(500,0,k,0);imib[k]=r>0?r:0;if(imib[k]&&idisk<0)idisk=k;} }
+static void inext(void){ if(istep==4)return; if(istep==5){istep=0;return;} if(istep>=1&&idisk<0)return; istep++; if(istep==4){iblk=0;iprog=0;} }
+static void itick(void){ long r=S3(500,1,idisk,iblk|(ipct<<24)); iblk++; if(r<0||r>100){iprog=-1;istep=5;} else {iprog=r;if(r==100)istep=5;} }
+static void dinst(int cx,int cy,int cw,int ch){ char b[12]; int x=cx+166;
+  fill(cx,cy,cw,ch,0x1c2530); fill(cx,cy,150,ch,0x14202e); icon32(cx+59,cy+18,IC_SYS);
+  for(int k=0;k<6;k++){ if(k==istep)fill(cx,cy+72+k*28,150,26,acc); text(cx+16,cy+77+k*28,isteps[k],k==istep?0xffffff:0xb0c0d0,-1,1); }
+  if(istep==0){ text(x,cy+40,"Instalar o Ferrix",0xffffff,-1,2); text(x,cy+96,"Copia o sistema para um disco",0xb0c0d0,-1,1); text(x,cy+116,"e cria a particao /home.",0xb0c0d0,-1,1); }
+  else if(istep==1){ text(x,cy+30,"Escolha o disco",0xffffff,-1,2); int n=0;
+    for(int k=0;k<4;k++)if(imib[k]){ fill(x,cy+80+k*36,330,28,k==idisk?acc:0x26313f); text(x+10,cy+86+k*36,"Disco",0xffffff,-1,1); text(x+58,cy+86+k*36,utoa(k,b),0xffffff,-1,1); text(x+90,cy+86+k*36,utoa(imib[k],b),0xffffff,-1,1); text(x+170,cy+86+k*36,"MiB",0xffffff,-1,1); n++; }
+    if(!n)text(x,cy+90,"Nenhum disco disponivel.",0xff8080,-1,1); }
+  else if(istep==2){ text(x,cy+30,"Particionar",0xffffff,-1,2); static const char*o[]={"Disco inteiro","Metade do disco","Um quarto do disco"}; static const int v[]={100,50,25};
+    for(int k=0;k<3;k++){ fill(x,cy+80+k*36,330,28,v[k]==ipct?acc:0x26313f); text(x+10,cy+86+k*36,o[k],0xffffff,-1,1); } }
+  else if(istep==3){ text(x,cy+30,"Resumo",0xffffff,-1,2); text(x,cy+90,"Disco:",0xb0c0d0,-1,1); text(x+64,cy+90,utoa(idisk,b),0xffffff,-1,1); text(x+90,cy+90,utoa(imib[idisk],b),0xffffff,-1,1); text(x+170,cy+90,"MiB",0xffffff,-1,1);
+    text(x,cy+116,"/home usa (%):",0xb0c0d0,-1,1); text(x+128,cy+116,utoa(ipct,b),0xffffff,-1,1);
+    text(x,cy+170,"TUDO neste disco sera apagado.",0xff8080,-1,1); }
+  else if(istep==4){ text(x,cy+30,"Instalando...",0xffffff,-1,2); fill(x,cy+120,330,14,0x26313f); fill(x,cy+120,330*iprog/100,14,acc); text(x,cy+150,"Nao desligue.",0xb0c0d0,-1,1); }
+  else if(iprog<0){ text(x,cy+60,"Falhou.",0xff8080,-1,2); text(x,cy+116,"Erro ao ler ou gravar o disco.",0xb0c0d0,-1,1); }
+  else { text(x,cy+60,"Tudo pronto.",0xffffff,-1,2); text(x,cy+116,"O Ferrix foi instalado.",0xb0c0d0,-1,1); text(x,cy+136,"Desligue, tire o pendrive e ligue.",0xb0c0d0,-1,1); }
+  if(istep!=4){ fill(cx+cw-126,cy+ch-42,110,28,acc); text(cx+cw-116,cy+ch-36,istep==3?"Instalar":istep==5?"Inicio":"Avancar",0xffffff,-1,1); }
+  if(istep>0&&istep<4){ fill(cx+cw-246,cy+ch-42,110,28,0x26313f); text(cx+cw-236,cy+ch-36,"Voltar",0xffffff,-1,1); } }
+static void iclick(int cx,int cy,int cw,int ch){
+  if(istep!=4&&my>=cy+ch-42&&my<cy+ch-14){ if(mx>=cx+cw-126&&mx<cx+cw-16)inext(); else if(istep>0&&istep<4&&mx>=cx+cw-246&&mx<cx+cw-136)istep--; }
+  else if(mx>=cx+166&&mx<cx+496&&my>=cy+80){ int k=(my-cy-80)/36; if(istep==1&&k<4&&imib[k])idisk=k; if(istep==2&&k<3)ipct=k==0?100:k==1?50:25; }
+  damage(0,0,W,H); }
 static int app_init(Win*w,int type){
+  if(type==T_INST){ w->w=530+4;w->h=TH+340;scpy(w->title,"Instalador",24);iopen();return 0; }
   if(type==T_NOTES){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=520;w->h=TH+330; Note*N=&nt[t]; if(pend){scpy(N->path,pend,96);pend=0;} else {scpy(N->path,home_(),96);scat(N->path,"/notas.txt",96);} note_load(N); note_title(w); }
   else if(type==T_TASKS){ w->w=560; w->h=TH+380; scpy(w->title,"Gerenciador de Tarefas",24); tasks_refresh(0); }
   else if(type==T_APPEAR){ w->w=600; w->h=TH+456; scpy(w->title,"Ajustes",24); cfg_load(); }
@@ -460,6 +488,7 @@ static void tasks_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; int 
   else if(tab==1&&IN(bx-160,by,160,26)){ if(tselpid<=1||tselpid==(int)S0(20))scpy(tmsg,"Processo protegido",40); else if(S2(37,tselpid,9)<0)scpy(tmsg,"Nao foi possivel finalizar",40); else scpy(tmsg,"Processo finalizado",40); tselpid=-1; tasks_refresh(1); }
   wdamage(wi); }
 static void app_click(int wi){ Win*w=&ws[wi]; int cx=w->x+2,cy=w->y+TH,cw=w->w-4,ch=w->h-TH-2,ty=w->type;
+  if(ty==T_INST){ iclick(cx,cy,cw,ch); return; }
   if(ty==T_APPEAR){ appear_click(wi,cx,cy,cw,ch); return; } if(ty==T_TASKS){ tasks_click(wi,cx,cy,cw,ch); return; }
   if(ty==T_NOTES){ Note*N=&nt[w->ti]; if(my<cy+24){ int b=mx<cx+4?-1:(mx-cx-4)/28; if(b==0){N->n=N->cur=N->top=N->dirty=0;} else if(b==1)add_win(T_FILES); else if(b==2){note_save(N); S0(36);} note_title(w); damage(0,H-PH,W,PH); }
     else if(my<cy+ch-18){ int R=N->top+(my-cy-26)/16,C=(mx-cx)/8-0; int j=nmove(N,ncols(w),R<0?0:R,C<0?0:C); N->cur=j>=0?j:N->n; } }
@@ -485,6 +514,7 @@ static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
     else for(int k=0;ln[k];k++){ int q=tt->co[s+r][k]; u32 col=q?pal256(q-1):0xd0d0d0; if(light&&q)col=(col>>1)&0x7f7f7f; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1); } }
     if(f&&bl){int r=tt->n-1-s; if(r<rows)fill(cx+4+tt->cx*8,cy+2+r*16+13,8,2,pc);} }
   else if(w->type==T_CLOCK){ fill(cx,cy,cw,ch,0x14202e); char b[12];clockstr(b,1); int tw=8*8*3; text(cx+(cw-tw)/2,cy+(ch-48)/2,b,0x7fd0ff,-1,3); }
+  else if(w->type==T_INST)dinst(cx,cy,cw,ch);
   else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch); else if(w->type==T_TASKS)dtasks(w,cx,cy,cw,ch);
   else { fill(cx,cy,cw,ch,0x1c2530); text(cx+12,cy+12,"rx 0.6 - X para o Ferrix",0xffffff,-1,1); text(cx+12,cy+36,"Gerenciador estilo Openbox",0xb0c0d0,-1,1);
     text(cx+12,cy+60,"Alt+Tab troca  Alt+F4 fecha",0xb0c0d0,-1,1); text(cx+12,cy+80,"Ctrl+Alt+T term  Alt+F1 menu",0xb0c0d0,-1,1); text(cx+12,cy+100,"Ctrl+Alt+Backspace sai",0xb0c0d0,-1,1); } }
@@ -620,6 +650,7 @@ static void apply_res(int nw,int nh){ if(nw==W&&nh==H)return; u8 v[160],f[68]; i
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
   for(int k=0;k<3;k++){ int x=dpx[k],y=dpy[k],lx=x+16-slen(dlb[k])*4; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,slen(dlb[k])*8+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
+  if(ilive){ icon32(W-70,20,IC_SYS); text(W-94,56,"Instalador",0xffffff,-1,1); }
   for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); if(menu_open)draw_menu();
   S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }
@@ -678,7 +709,9 @@ static void mouse_btn(int left,int right){
     if(my>=H-PH){ int x=164; if(mx<68){ open_menu(0,-1); return; } if(mx>=W-104&&mx<W-80){ wifi_menu(); return; }
       if(mx>=70&&mx<158){ int k=(mx-70)/22; add_win(k==0?T_TERM:k==1?T_FILES:k==2?T_NOTES:T_CALC); damage(0,H-PH,W,PH); return; }
       for(int i=0;i<MAXW;i++)if(ws[i].used){ if(mx>=x&&mx<x+120){ Win*w=&ws[i]; if(w->min){w->min=0;set_focus(i);wdamage(i);} else if(i==focus){w->min=1;wdamage(i);focus_top();} else set_focus(i); damage(0,H-PH,W,PH); return;}  x+=124; } return; }
-    int i=pick(mx,my); if(i<0){ int k=-1; for(int q=0;q<3;q++)if(mx>=DIX(q)&&mx<DIX(q)+64&&my>=DIY(q)&&my<DIY(q)+52)k=q;
+    int i=pick(mx,my);
+    if(i<0&&ilive&&mx>=W-96&&my>=16&&my<74){ int o=-1; for(int q=0;q<MAXW;q++)if(ws[q].used&&ws[q].type==T_INST)o=q; if(o<0)add_win(T_INST); else {ws[o].min=0;set_focus(o);} damage(0,0,W,H); return; }
+    if(i<0){ int k=-1; for(int q=0;q<3;q++)if(mx>=DIX(q)&&mx<DIX(q)+64&&my>=DIY(q)&&my<DIY(q)+52)k=q;
       if(dsel>=0&&dsel!=k)ddmg(dsel); if(k>=0){ long t=ms(); dsel=k; ddmg(k); if(k==dk&&t-dt<500){dk=-1;drag=0;add_win(k==0?T_FILES:k==1?T_TERM:T_NOTES);damage(0,H-PH,W,PH);return;} dk=k;dt=t; drag=3;dwin=k;dox=mx-dpx[k];doy=my-dpy[k];dmv=0; } else dsel=-1; set_focus(-1); return; }
     if(dsel>=0){ddmg(dsel);dsel=-1;} set_focus(i); Win*w=&ws[i]; damage(0,H-PH,W,PH);
     { int m=rzhit(w); if(m){ drag=2;dwin=i;rzm=m;rzx=w->x;rzy=w->y;rzw=w->w;rzh=w->h;rmx=mx;rmy=my; return; } }
@@ -723,10 +756,12 @@ int cmain(void){
   fb=(u32*)sc(192,0,PITCH*H,3,1,fb0,0); if((long)fb<0&&(long)fb>-4096)return 5;
   scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0); if((long)scn<0&&(long)scn>-4096)return 6;
   long ke=S2(5,"/dev/input/event0",0),me=S2(5,"/dev/input/event1",0);
+  ilive=S3(500,2,0,0)==1;
   mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
-    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=hkey?20:gpid>0?30:250;
+    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?1:hkey?20:gpid>0?30:250;
+    if(istep==4){ itick(); damage(0,0,W,H); }
     S3(168,p,2,to); int moved=0,dxs=0,dys=0;
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
