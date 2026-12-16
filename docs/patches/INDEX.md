@@ -1,0 +1,14 @@
+# Patches concluídos (um por linha: número · nome · resumo · doc)
+Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA na janela mais liso · driver viachrome9 2D · pendrives FAT16/32 em /mnt · lixeira · pendrive sem limite de FAT/32 GiB.
+01 · GBA tela cheia + energia · relógio µs, memcpy dword, pacing; Suspender/Reiniciar/Desligar/Sair no Iniciar · docs/patches/01-gba-tela-cheia-energia.md
+02 · Base do kernel: folga + relógio · rx.elf fora do kernel (pacote FXDT no LBA 1152), micros() por TSC, nanosleep/sleep_ms em µs (RTC 1024 Hz), sched_yield barato · docs/patches/02-base-kernel-folga-relogio.md
+03 · Wallpaper único (lago) · só o lago no desktop e no login (kernel desenha `lago.565` do pacote FXDT); cenas/lista removidas; `wall.bin` apagado · docs/patches/03-wallpaper-unico-lago.md
+04 · Fonte do sistema · atlas antialias: UI proporcional (Inter 13 px) e terminal monoespaçado (DejaVu Sans Mono), `tools/mkfont.py`, `txw()` p/ larguras; pacote FXDT passa para LBA 1152 (448 KiB) · docs/patches/04-fonte-do-sistema.md
+05 · Troca de resolução · mode_set() único no rx, confirmação de 15 s, passo de linha real (VBE 4F06), rollback no kernel · docs/patches/05-resolucao.md
+06 · Modos de vídeo + xrandr · EDID (VBE 4F15), 1024x600, libferrix, pkg/xrandr, comando no terminal do rx · docs/patches/06-xrandr.md
+07 · pkg núcleo · `kcore::pkgmgr` (versões, dependências, INDEX com sha256, instalar/remover limpo), comando `pkg` no terminal do kernel, `tools/mkindex.py` · docs/patches/07-pkg-nucleo.md
+08 · pkg update/upgrade + sudoers · fontes em /etc/pkg/fontes, cache de índice, upgrade com rollback, autoremove, pin, /etc/sudoers, Configurações > Atualizações · docs/patches/08-pkg-update-sudo.md
+10 · Energia ACPI + ventoinha (leitura) · desligar S5/reiniciar por ACPI, temperatura do C7, `ventoinha`/`acpi`, /proc/power, controle do EC só por config · docs/patches/10-energia-acpi-ventoinha.md
+09 · Jogo sem lag na janela · só linhas que mudaram, desenho direto sem recompor/vsync, 30 fps · docs/patches/09-jogo-sem-lag.md
+11 · Chrome9 engine 2D (parcial) · fill/cópia por MMIO com autoteste, `accel on|off`, console/rolagem; não testado no hardware · docs/patches/11-chrome9-engine-2d.md
+12 · F3D-1 · API 3D em ponto fixo no kcore (matrizes, clipping, raster exato), cubo em memória · docs/patches/12-f3d-nucleo.md

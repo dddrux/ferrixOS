@@ -24,6 +24,8 @@ mod rtc;
 mod shell;
 mod tty;
 mod fpk;
+mod power;
+mod accel;
 #[path = "../../pkg/lightdm/src/dm.rs"] mod dm;
 mod vfs;
 mod idt;
@@ -111,6 +113,7 @@ pub extern "C" fn kmain() -> ! {
     match home::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("home: so na memoria - {}", e) }
     match home::attach_roms() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("roms: indisponivel - {}", e) }
     discos::init();                                         // pendrives vistos pela BIOS -> /mnt
+    match uland::load() { Ok(n) => kprintln!("userland: rx {} KiB (pacote FXDT)", n / 1024), Err(e) => kprintln!("userland: {}", e) }
     let st = selftest::run();
     kmod::load_builtin();                                   // drivers internos (drv.rs)
     kelf::load_pack();                                      // modulos externos (.ko) anexados na imagem

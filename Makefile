@@ -11,14 +11,14 @@ REL     = target/i686-ferrix/release
 
 all: $(OUT)/ferrix.img
 
-# userland (rx: servidor grafico + WM + painel + terminal + relogio): gcc -m32 freestanding, copia para o kernel
+# userland (rx: servidor grafico + WM + painel + terminal + relogio): gcc -m32 freestanding. O mkimage grava userland/rx.elf no pacote de dados da imagem (fora do kernel, P02)
 userland:
 	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -Wl,-z,noseparate-code -mgeneral-regs-only -Os -w -o userland/rx.elf userland/rx.c
 	strip -s -R .comment -R .note.gnu.build-id -R .eh_frame -R .note.gnu.property userland/rx.elf
-	cp userland/rx.elf kernel/src/rx.elf
 
 $(OUT)/ferrix.img: FORCE
 	@mkdir -p $(OUT)
+	@test -f userland/rx.elf || $(MAKE) -s userland
 	cargo build -q --release -p ferrix-boot --target $(TARGET) $(BUILDSTD)
 	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFEATURES)
 	objcopy -O binary $(REL)/ferrix-boot $(OUT)/boot.bin
@@ -28,7 +28,7 @@ $(OUT)/ferrix.img: FORCE
 	@for d in modules/*/; do n=$$(basename $$d); p=mod-$$n; \
 	  cargo build -q --release -p $$p --target $(TARGET) $(BUILDSTD) || exit 1; \
 	  ld -m elf_i386 -r -u ferrix_module_init -o $(OUT)/$$n.ko $(REL)/lib$$(echo $$p | tr - _).a || exit 1; done
-	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $$(ls $(OUT)/*.ko 2>/dev/null)
+	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ @rx=userland/rx.elf @lago=userland/lago.565 $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 test-image: KFEATURES = --features qemu-exit
@@ -37,12 +37,13 @@ test-image: $(OUT)/ferrix.img
 test:
 	@sh tests/run.sh
 
-run: all gba-bin
+run: all gba-bin xrandr
 	truncate -s $$((96 + $$(du -sm rons | cut -f1)))M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
 	python3 tools/home.py $(OUT)/ferrix.img semear rons
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display sdl -serial stdio -m 128
 
 # build + commit + push (o Actions gera a release)
@@ -56,6 +57,13 @@ FORCE:
 pkg-tinygl:
 	$(MAKE) -C pkg/tinygl test
 
+# xrandr (Rust): testa a logica no PC e gera out/xrandr
+xrandr:
+	@mkdir -p $(OUT)
+	cargo test -q -p libferrix
+	cargo rustc -q --release -p xrandr --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/xrandr $(OUT)/xrandr
+
 # pacote gba: testa o nucleo no PC e gera out/pkg/gba.fpk
 gba-bin:
 	@mkdir -p $(OUT)
@@ -66,4 +74,4 @@ pkg-gba: gba-bin
 	cp $(OUT)/gba pkg/gba/rootfs/usr/bin/gba
 	python3 tools/mkfpk.py pkg/gba $(OUT)/pkg/gba.fpk
 
-.PHONY: gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE
+.PHONY: xrandr gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE

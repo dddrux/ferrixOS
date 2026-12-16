@@ -1,4 +1,4 @@
-// ---------- papeis de parede HD: foto JPEG 1280x720 embutida + 3 cenas desenhadas na resolucao da tela ----------
+// ---------- papel de parede unico: foto do lago (JPEG 1280x720 embutido) ou /home/live/wallpaper.ppm; sem imagem = gradiente ----------
 extern const u8 wall_jpg[],wall_jpg_end[];
 __asm__(".pushsection .rodata\n.balign 4\n.globl wall_jpg\nwall_jpg:\n.incbin \"userland/wall.jpg\"\n.globl wall_jpg_end\nwall_jpg_end:\n.popsection");
 static u32*bgb;
@@ -39,36 +39,7 @@ static void gen_photo(u32*d,int w,int h){ int iw=J.w,ih=J.ht,ys=(iw+15)/16*16,cs
   for(int y=0;y<h;y++){ int fy=oy_+y*sx; for(int x=0;x<w;x++){ int fx=ox_+x*sx;
       int Y=jsmp(J.pl[0],ys,iw,ih,fx,fy),cb=jsmp(J.pl[1],cs,(iw+1)/2,(ih+1)/2,fx/2-16384,fy/2-16384)-128,cr=jsmp(J.pl[2],cs,(iw+1)/2,(ih+1)/2,fx/2-16384,fy/2-16384)-128;
       d[y*w+x]=u8c(Y+((91881*cr)>>16))<<16|u8c(Y-((22554*cb+46802*cr)>>16))<<8|u8c(Y+((116130*cb)>>16)); } } }
-// ---- cenas: bordas com antialias (cobertura 0..256), sem blocos em nenhuma resolucao ----
-static int isin(u32 a){ a&=0xfffff; int b=a&0x7ffff,v=((b>>5)*((0x80000-b)>>5))>>12; return a&0x80000?-v:v; }   // +-16384, periodo 1<<20
-static int clp(int v){ return v<0?0:v>256?256:v; }
-// borda ondulada de cada coluna, em pixels*256
-static void edge(int*e,int w,int h,int base,int amp,int f1,int ph){ for(int x=0;x<w;x++){ u32 a=(u32)(x*(0x100000/16)/w)*f1; 
-      int v=isin(a+ph)*3+isin(a*2+a/3+ph*7); e[x]=h*base/1000*256+((h*amp/1000*(v>>6))>>2); } }
-static u32 grad(const u32*c,int n,int y,int h){ int t=y*(n-1)*256/h,i=t>>8; if(i>n-2){i=n-2;t=(n-1)<<8;} return lerp(c[i],c[i+1],t-(i<<8)); }
-static int eb[5][2048];
-static void gen_scene(int n,u32*d,int w,int h){ if(w>2048)return;
-  static const u32 sk1[3]={0x040818,0x0c1c40,0x1a4060},sk2[5]={0x1b1650,0x6a2c91,0xd6457a,0xff8c42,0xffd166},sk3[3]={0x0b2f7a,0x1a8fe3,0x8ff0e0};
-  static const u32 au[3]={0x35f29a,0x2ad4e8,0x9a5cf0},mt[3]={0x8a3574,0x511f60,0x22103a},wv[5]={0x2ec4b6,0x1f7fe0,0x5e60ce,0x7b1fb0,0x2a0a52};
-  if(n==2){ for(int k=0;k<3;k++)edge(eb[k],w,h,270+k*140,45,9+k*5,k*330000); edge(eb[3],w,h,880,28,21,90000); }
-  else if(n==3){ for(int k=0;k<3;k++)edge(eb[k],w,h,740+k*80,34-k*4,17+k*9,k*410000+50000); }
-  else for(int k=0;k<5;k++)edge(eb[k],w,h,480+k*105,32,12+k*3,k*230000);
-  int sx=w*62/100,sy=h*63/100,r=h*11/100; if(r<2)r=2;
-  for(int y=0;y<h;y++){ int Y=y*256; u32*o=d+y*w; u32 bg=n==2?grad(sk1,3,y,h):n==3?grad(sk2,5,y,h):grad(sk3,3,y,h);
-    for(int x=0;x<w;x++){ u32 c=bg;
-      if(n==2){ u32 hs=((u32)x*73856093u)^((u32)y*19349663u); hs^=hs>>13; hs*=0x5bd1e995; if(w>400&&(hs>>8)%1100==0)c=lerp(c,0xffffff,hs&255);
-        for(int k=0;k<3;k++){ int dy=(Y-eb[k][x])>>8,tail=dy<0?h*26/100:h*6/100; if(tail<1)tail=1; int t=256-(dy<0?-dy:dy)*256/tail; if(t<=0)continue;
-          int m=170+(isin((u32)(x*(0x100000/16)/w)*(70+k*23)+k*200000)>>8); c=lerp(c,au[k],((t*t>>8)*m)>>8); }
-        c=lerp(c,0x03060e,clp(Y-eb[3][x]+128)); }
-      else if(n==3){ int dx=x-sx,dy=y-sy,d2=dx*dx+dy*dy,g=9*r*r; if(d2<g){ int t=(g-d2)/(g/256+1); c=lerp(c,0xffc27a,(t*t)>>9); }
-        if(d2<(r+2)*(r+2))c=lerp(c,0xfff1c0,clp((r*r-d2)*128/r+128));
-        for(int k=0;k<3;k++)c=lerp(c,mt[k],clp(Y-eb[k][x]+128)); }
-      else for(int k=0;k<5;k++){ int e=Y-eb[k][x]; if(e>-128){ int sh=clp(256-(e>>8)*1024/h); u32 wc=lerp(wv[k],0xffffff,sh>200?(sh-200):0); c=lerp(c,wc,clp(e+128)); } }
-      o[x]=c; } } }
-static void gen_wp(int n,u32*d,int w,int h){ if(n==1){ if(jload())gen_photo(d,w,h); else gen_scene(4,d,w,h); } else gen_scene(n,d,w,h); }
-static u32*wp_thumb(int n){ static u32*t; static int done[NWP+1]; if(!t){ t=(u32*)sc(192,0,NWP*112*62*4,3,0x22,-1,0); if((long)t<0&&(long)t>-4096){t=0;return 0;} }
-  u32*d=t+(n-1)*112*62; if(!done[n]){ gen_wp(n,d,112,62); done[n]=1; } return d; }
-// Wallpaper 1 em HD: le /home/live/wallpaper.ppm (P6, 255) e escala (cobrir a tela) com bilinear; falhou -> usa a foto embutida.
+// Le /home/live/wallpaper.ppm (P6, 255) e escala (cobrir a tela) com bilinear; falhou -> usa a foto embutida (lago).
 static int hdwp(void){ long fd=S2(5,"/home/live/wallpaper.ppm",0); if(fd<0)return 0; long sz=S3(19,fd,0,2); S3(19,fd,0,0); if(sz<64||sz>(8<<20)){S1(6,fd);return 0;}
   u8*b=(u8*)sc(192,0,sz,3,0x22,-1,0); if((long)b<0&&(long)b>-4096){S1(6,fd);return 0;} long n=0,r; while(n<sz&&(r=S3(3,fd,b+n,sz-n))>0)n+=r; S1(6,fd);
   int ok=0; u32 v[3]; long q=2; if(n>3&&b[0]=='P'&&b[1]=='6'){ int k=0; while(k<3&&q<n){ while(q<n&&(b[q]==' '||b[q]=='\n'||b[q]=='\r'||b[q]=='\t'))q++; if(q<n&&b[q]=='#'){while(q<n&&b[q]!='\n')q++;continue;} u32 x=0; while(q<n&&b[q]>='0'&&b[q]<='9')x=x*10+b[q++]-'0'; v[k++]=x; } q++; ok=k==3&&v[2]==255&&v[0]>1&&v[1]>1&&v[0]<=4096&&v[1]<=4096&&q+(long)v[0]*v[1]*3<=n; }
@@ -78,24 +49,53 @@ static int hdwp(void){ long fd=S2(5,"/home/live/wallpaper.ppm",0); if(fd<0)retur
       o[x]=lerp(lerp(HP(x0,y0),HP(x1,y0),ax),lerp(HP(x0,y1),HP(x1,y1),ax),ay); } } }
   sc(91,(long)b,sz,0,0,0,0); return ok; }
 static void setwp(int n){ wp=n; if(n>0&&n<=NWP){ if(!bgb){ bgb=(u32*)sc(192,0,W*H*4,3,0x22,-1,0); if((long)bgb<0&&(long)bgb>-4096){bgb=0;wp=0;} }
-    if(bgb&&!(n==1&&hdwp()))gen_wp(n,bgb,W,H); } else wp=0; damage(0,0,W,H); }
+    if(bgb&&!hdwp()){ if(jload())gen_photo(bgb,W,H); else wp=0; } } else wp=0; damage(0,0,W,H); }
 static void modes_load(void){ u32 b[16]; memset(b,0,sizeof b); nmodes=0; if(S3(54,vfd,0x46F2,b)<0)return; for(int i=0;i<8;i++)if(b[2*i]&&b[2*i+1]){ mdw[nmodes]=b[2*i]; mdh[nmodes]=b[2*i+1]; nmodes++; } }
-// troca a resolucao em execucao: kernel muda o modo, aqui remapeia fb/buffers e reencaixa janelas e icones
-static void apply_res(int nw,int nh){ if(nw==W&&nh==H)return; u8 v[160],f[68]; int ow=W,oh=H,op=PITCH;
-  if(S3(54,vfd,0x46F1,nw|(nh<<16))<0)return; if(S3(54,vfd,0x4600,v)<0||S3(54,vfd,0x4602,f)<0)return;
-  W=*(int*)v; H=*(int*)(v+4); PITCH=*(int*)(f+44); menu_open=0;
+// troca de resolucao: ponto unico (mode_set). Nada desenhado com as dimensoes antigas sobrevive a troca.
+static Modo mconf; static long ms(void);
+#define ERRP(p) ((long)(p)<0&&(long)(p)>-4096)
+static int mode_set(int nw,int nh){ u8 v[160],f[68]; int ow=W,oh=H,op=PITCH;
+  if(nw==W&&nh==H)return 1;
   S2(91,fb,op*oh); S2(91,scn,ow*oh*4); if(bgb){S2(91,bgb,ow*oh*4);bgb=0;}
-  fb=(u32*)sc(192,0,PITCH*H,3,1,vfd,0); scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0);
+  int ok=S3(54,vfd,0x46F1,nw|(nh<<16))>=0;
+  for(int t=0;;t++){ // falhou em consultar/mapear: volta ao modo anterior
+    if(S3(54,vfd,0x4600,v)>=0&&S3(54,vfd,0x4602,f)>=0){ W=*(int*)v; H=*(int*)(v+4); PITCH=*(int*)(f+44);
+      fb=(u32*)sc(192,0,PITCH*H,3,1,vfd,0); scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0);
+      if(!ERRP(fb)&&!ERRP(scn))break;
+      if(!ERRP(fb))S2(91,fb,PITCH*H); if(!ERRP(scn))S2(91,scn,W*H*4); }
+    if(t)S1(1,7); // nem o modo anterior mapeia: encerra a sessao
+    ok=0; S3(54,vfd,0x46F1,ow|(oh<<16)); }
+  dx0=dy0=dx1=dy1=0; menu_open=0; // a area suja antiga pode ser maior que a tela nova
   int ah=H-PH; for(int i=0;i<MAXW;i++)if(ws[i].used){ Win*w=&ws[i];
     if(w->max){w->x=0;w->y=0;w->w=W;w->h=ah;}
-    if(w->w>W)w->w=W; if(w->h>ah)w->h=ah; if(w->x+w->w>W)w->x=W-w->w; if(w->y+w->h>ah)w->y=ah-w->h; if(w->x<0)w->x=0; if(w->y<0)w->y=0;
-    if(w->sw>W)w->sw=W; if(w->sh>ah)w->sh=ah; if(w->sx+w->sw>W)w->sx=W-w->sw; if(w->sy+w->sh>ah)w->sy=ah-w->sh; if(w->sx<0)w->sx=0; if(w->sy<0)w->sy=0; }
+    modo_encaixa(&w->x,&w->y,&w->w,&w->h,W,ah); modo_encaixa(&w->sx,&w->sy,&w->sw,&w->sh,W,ah); }
   for(int k=0;k<3;k++)snap(k); if(mx>=W)mx=W-1; if(my>=H)my=H-1; ox=mx;oy=my;
-  cfg_load(); modes_load(); setwp(wp); damage(0,0,W,H); }
+  cfg_load(); modes_load(); setwp(wp); damage(0,0,W,H); return ok; }
+static void apply_res(int nw,int nh){ int ow=W,oh=H; if(nw==W&&nh==H)return; if(mode_set(nw,nh))modo_pede(&mconf,ow,oh,ms()); }
+// outro programa (xrandr) trocou o modo: remapeia e pede confirmacao
+static void modo_externo(void){ u32 v[40]; if(S3(54,vfd,0x4600,v)<0)return; int ow=W,oh=H; if((int)v[0]==W&&(int)v[1]==H)return;
+  if(mode_set(v[0],v[1]))modo_pede(&mconf,ow,oh,ms()); }
+static void modo_fim(int manter){ mconf.on=0; if(!manter)mode_set(mconf.w,mconf.h); damage(0,0,W,H); }
+#define MDX (W/2-150)
+#define MDY (H/2-50)
+static void modo_desenha(void){ char n[4]; int s=modo_resta(&mconf,ms()),k=0; if(s>9)n[k++]='0'+s/10; n[k++]='0'+s%10; n[k]=0;
+  fill(MDX,MDY,300,100,0x24262b); fill(MDX,MDY,300,2,acc);
+  text(MDX+16,MDY+14,"Manter esta resolucao?",0xffffff,-1,1); text(MDX+16,MDY+34,"Voltando em (s):",0xb0b4bc,-1,1); text(MDX+24+txw("Voltando em (s):"),MDY+34,n,0xffffff,-1,1);
+  fill(MDX+16,MDY+62,126,26,acc); text(MDX+28,MDY+67,"Manter (Enter)",0xffffff,-1,1);
+  fill(MDX+158,MDY+62,126,26,0x3a3d44); text(MDX+170,MDY+67,"Voltar (Esc)",0xffffff,-1,1); }
+static void modo_clique(void){ if(my<MDY+62||my>=MDY+88)return; if(mx>=MDX+16&&mx<MDX+142)modo_fim(1); else if(mx>=MDX+158&&mx<MDX+284)modo_fim(0); }
+static int pwr; /* 0 normal, 1 desligando, 2 reiniciando, 3 suspenso (tela preta ate qualquer tecla/mouse) */
+// caminho curto: a area suja cabe no jogo da janela do topo e nada a cobre -> sem recompor nem esperar vsync
+static int render_jogo(void){ if(!nz||menu_open||mconf.on||pwr)return 0; Win*w=&ws[zo[nz-1]]; if(w->type!=T_GBA||w->min)return 0;
+  int x=w->x+2,y=w->y+TH,cw=w->w-4,ch=w->h-TH-2; if(dx0<x||dy0<y||dx1>x+cw||dy1>y+ch||dy1>H-PH)return 0;
+  gba_draw(x,y,cw,ch); blit(dx0,dy0,dx1,dy1); dx1=dx0=0; return 1; }
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
+  if(render_jogo())return;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
-  for(int k=0;k<3;k++){ int x=dpx[k],y=dpy[k],lx=x+16-slen(dlb[k])*4; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,slen(dlb[k])*8+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
+  for(int k=0;k<3;k++){ int x=dpx[k],y=dpy[k],lx=x+16-txw(dlb[k])/2; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,txw(dlb[k])+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
   if(ilive){ icon32(W-70,20,IC32_INST); text(W-94,56,"Instalador",0xffffff,-1,1); }
   for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); if(menu_open)draw_menu();
+  if(mconf.on)modo_desenha();
+  if(pwr){ fill(0,0,W,H,0); if(pwr<3){ const char*m=pwr==1?"Desligando...":"Reiniciando..."; text(W/2-txw(m)/2,H/2-8,m,0xffffff,-1,1); } }
   S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }

@@ -21,16 +21,17 @@ pub fn init() {
         for d in ["/bin", "/boot", "/dev", "/etc", "/home", "/home/live", "/mnt", "/proc", "/root", "/tmp", "/usr", "/usr/share", "/var", "/var/log", "/dev/input"] { f.insert(d.into(), Node::Dir); }
         for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
         for b in ["grub.cfg", "ferrix.bin", "modules.pack"] { f.insert(format!("/boot/{}", b), Node::File(Vec::new())); }
-        for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
+        for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("power", crate::power::proc_power), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
         f.insert("/etc/hostname".into(), Node::File(b"ferrix\n".to_vec()));
         f.insert("/etc/os-release".into(), Node::File(format!("NAME=\"Ferrix\"\nVERSION=\"{}\"\nID=ferrix\nPRETTY_NAME=\"Ferrix {} Live\"\nHOME_URL=\"\"\n", crate::VERSION, crate::VERSION).into_bytes()));
         f.insert("/etc/passwd".into(), Node::File(b"root:x:0:0:root:/root:/bin/sh\nlive:x:1000:1000:Live session:/home/live:/bin/sh\n".to_vec()));
         f.insert("/etc/issue".into(), Node::File(format!("Ferrix {} \\l\n", crate::VERSION).into_bytes()));
         f.insert("/etc/motd".into(), Node::File(b"Live session: only /home and /root are saved to the USB stick.\n".to_vec()));
+        f.insert("/etc/sudoers".into(), Node::File(b"# usuarios que podem usar sudo (um por linha)\nroot\nlive\n".to_vec()));
         f.insert("/etc/shells".into(), Node::File(b"/bin/sh\n".to_vec()));
         f.insert("/home/live/README".into(), Node::File(b"Welcome to Ferrix.\nType 'help' to list the built-in commands.\n".to_vec()));
         for c in crate::shell::COMMANDS { f.insert(format!("/bin/{}", c), Node::Dev); }
-        for (n, d) in crate::uland::BINS { f.insert(format!("/bin/{}", n), Node::Bin(d)); }
+        for (n, d) in crate::uland::bins() { f.insert(format!("/bin/{}", n), Node::Bin(d)); }
     })
 }
 

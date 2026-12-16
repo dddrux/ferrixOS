@@ -26,7 +26,7 @@
 1. `Grep -n "nome_da_funcao\|palavra_chave" userland/rx.c` → `Read` ±40 linhas. **Nunca ler o arquivo inteiro** (50 KB).
 2. Sem libc: só syscalls via `S0..S3`/`sc()`; `memcpy` etc. já definidos no topo. Sem SSE (`-mgeneral-regs-only`), sem float de hardware sem cuidado.
 3. `make userland` (gera `rx.elf` e copia p/ kernel) e `make run`.
-4. Ícones/papel de parede: `tools/mkicons.py`, `tools/mkwall.py` (geram `icons*.bin/h`, `wall.bin`). Não abrir os gerados.
+4. Ícones/papel de parede: `tools/mkicons.py`, `tools/mkwall.py` (geram `icons*.bin/h`, `wall.jpg` e `lago.565`). Não abrir os gerados.
 
 ## F. Item de menu do live boot / comando do shell
 - Menu `diag.rs` (teclas v/s/m/r/l/i) · shell interno `shell.rs` (comandos, aspas, `>`/`>>`) · seletor `grub.rs`. `Grep -n "'v' =>"`-style no arquivo certo.

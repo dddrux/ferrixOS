@@ -34,7 +34,10 @@ fn origin() -> (usize, usize, usize, usize) {
 }
 fn background() {
     let (w, h, _, _) = origin();
-    for y in 0..h { let t = (y * 32 / h) as u32; fb::rect(0, y, w, 1, 0x16202E + t * 0x000102) }
+    match crate::uland::lago() {
+        Some(l) => { let mut row = alloc::vec![0u32; w]; for y in 0..h { kcore::image::cover_row(l, kcore::image::LAGO_W, kcore::image::LAGO_H, w, h, y, &mut row); fb::put_row(0, y, &row) } }
+        None => for y in 0..h { let t = (y * 32 / h) as u32; fb::rect(0, y, w, 1, 0x16202E + t * 0x000102) },
+    }
     let y = h - PH;
     fb::rect(0, y, w, PH, PANEL); fb::rect(0, y, w, 1, LINE);
     fb::text(10, y + 6, "Ferrix", 0xFFFFFF, 1);

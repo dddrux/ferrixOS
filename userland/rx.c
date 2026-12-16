@@ -36,10 +36,23 @@ static u32 th(u32 c){ if(!light||c==0||c==0xf4f4f0||c==0x202020||c==acc||isacc(c
 static void rfill(int x,int y,int w,int h,u32 c){ int x1=x+w,y1=y+h; if(x<cx0)x=cx0; if(y<cy0)y=cy0; if(x1>cx1)x1=cx1; if(y1>cy1)y1=cy1;
   if(x1>x)for(int j=y;j<y1;j++){u32*p=scn+j*W+x;unsigned n=x1-x;__asm__ volatile("rep stosl":"+D"(p),"+c"(n):"a"(c):"memory");} }
 static void fill(int x,int y,int w,int h,u32 c){ lf=c; rfill(x,y,w,h,th(c)); }
+// ---- fontes (P04): atlas de alfa 8 bits gerados por tools/mkfont.py; ASCII 32..126, s==1. Outros caracteres/escalas usam a fonte bitmap 8x16 do kernel ----
+extern const u8 fui[],fmono[];
+__asm__(".pushsection .rodata\n.balign 4\n.globl fui\nfui:\n.incbin \"userland/fonte-ui.bin\"\n.globl fmono\nfmono:\n.incbin \"userland/fonte-mono.bin\"\n.popsection");
+static unsigned short fuo[96];   // deslocamento de cada glifo do UI (proporcional) dentro de fui; fuo[95]=fim
+static u32 ab(u32 d,u32 f,u32 a){ a+=a>>7; u32 rb=(((d&0xff00ff)*(256-a)+(f&0xff00ff)*a)>>8)&0xff00ff,g=(((d&0xff00)*(256-a)+(f&0xff00)*a)>>8)&0xff00; return rb|g; }
+static u32 fcol(u32 fg){ return light?(fg==0xffffff?((lf==acc||lf==0xa84a4a||lf==0x3b8f55||lf==0x2f4468)?0xffffff:0x15181c):th(fg)):fg; }
+static void gal(int x,int y,const u8*a,int w,u32 f){ if(y>=cy1||y+16<=cy0||x>=cx1||x+w<=cx0)return;
+  for(int r=0;r<16;r++){ int yy=y+r; if(yy<cy0||yy>=cy1)continue; u32*p=scn+yy*W; for(int c=0;c<w;c++){ int xx=x+c; if(xx<cx0||xx>=cx1)continue; u32 al=a[r*w+c]; if(al)p[xx]=al>250?f:ab(p[xx],f,al); } } }
+static int uadv(u8 ch){ if(ch<32||ch>126)return 8; if(!fuo[95]){ unsigned short o=95; for(int i=0;i<95;i++){ fuo[i]=o; o+=fui[i]*16; } fuo[95]=o; } return fui[ch-32]; }
 static void gch(int x,int y,u8 ch,u32 fg,long bg,int s){ if(x>=cx1||y>=cy1||x+8*s<=cx0||y+16*s<=cy0)return; if(bg>=0)fill(x,y,8*s,16*s,bg);
-  u32 f=fg; if(light)f=fg==0xffffff?((lf==acc||lf==0xa84a4a||lf==0x3b8f55||lf==0x2f4468)?0xffffff:0x15181c):th(fg);
+  u32 f=fcol(fg); if(s==1&&ch>=32&&ch<=126){ gal(x,y,fmono+(ch-32)*128,8,f); return; }
   const u8*g=font+ch*16; for(int r=0;r<16;r++){u8 b=g[r];if(!b)continue;for(int c=0;c<8;c++)if(b&(0x80>>c))rfill(x+c*s,y+r*s,s,s,f);} }
-static void text(int x,int y,const char*t,u32 fg,long bg,int s){ for(;*t;t++,x+=8*s)gch(x,y,(u8)*t,fg,bg,s); }
+static void text(int x,int y,const char*t,u32 fg,long bg,int s){
+  if(s!=1){ for(;*t;t++,x+=8*s)gch(x,y,(u8)*t,fg,bg,s); return; }
+  for(;*t;t++){ u8 c=*t; int w=uadv(c); if(c<32||c>126){ gch(x,y,c,fg,bg,1); x+=8; continue; }
+    if(bg>=0)fill(x,y,w,16,bg); if(x<cx1&&y<cy1)gal(x,y,fui+fuo[c-32],w,fcol(fg)); x+=w; } }
+static int txw(const char*t){ int n=0; for(;*t;t++)n+=uadv((u8)*t); return n; }   // largura em pixels de um texto s==1
 static void box(int x,int y,int w,int h,u32 c){ fill(x,y,w,1,c);fill(x,y+h-1,w,1,c);fill(x,y,1,h,c);fill(x+w-1,y,1,h,c); }
 
 // ---------- icones (paleta de 32 cores ARGB + 16x16 indices, 384 bytes cada) ----------
@@ -70,6 +83,8 @@ static void kinit(void){
   for(int l=0;l<2;l++){kmap[l][0][57]=kmap[l][1][57]=' ';kmap[l][0][53+0]=kmap[l][0][53];} }
 static int shift,ctrl,alt,altgr,caps;
 
+#include "modo.h"
+#include "quadro.h"
 #include "../pkg/openbox/src/janelas.c"
 #include "../pkg/terminal/src/vt.c"
 #include "../pkg/openbox/src/gerente.c"

@@ -15,7 +15,7 @@ static void graph(int x,int y,int w,int h,const u8*d){ fill(x,y,w,h,0x23272e); f
   for(int i=0;i<60;i++){ int hh=d[i]*(h-8)/100; if(hh>0)fill(x+4+i*(w-8)/60,y+h-4-hh,bw,hh,acc); } box(x,y,w,h,0x4a515c); }
 static void dtasks(Win*w,int cx,int cy,int cw,int ch){ int tab=w->ti; if(tab<0||tab>3)tab=0; char a[16],b[16]; int ix[MAXW],nw=wlist(ix);
   fill(cx,cy,cw,ch,0x2b2f36);
-  for(int i=0;i<4;i++){ int x=cx+8+i*100; fill(x,cy+6,96,24,i==tab?0x363b44:0x23272e); if(i==tab)fill(x,cy+28,96,2,acc); text(x+(96-8*alen(tab_n[i]))/2,cy+11,tab_n[i],i==tab?0xffffff:0x9aa3ad,-1,1); }
+  for(int i=0;i<4;i++){ int x=cx+8+i*100; fill(x,cy+6,96,24,i==tab?0x363b44:0x23272e); if(i==tab)fill(x,cy+28,96,2,acc); text(x+(96-txw(tab_n[i]))/2,cy+11,tab_n[i],i==tab?0xffffff:0x9aa3ad,-1,1); }
   int ly=cy+36,lh=ch-36-60,by=cy+ch-52,vis=(lh-20)/20,bx=cx+cw-8;
   if(tab<2){ fill(cx+8,ly,cw-16,lh,0x363b44); fill(cx+8,ly,cw-16,20,0x23272e);
     if(tab==0){ text(cx+16,ly+2,"Tarefa",0xb0b8c2,-1,1); text(cx+cw-140,ly+2,"Status",0xb0b8c2,-1,1);
@@ -33,7 +33,7 @@ static void dtasks(Win*w,int cx,int cy,int cw,int ch){ int tab=w->ti; if(tab<0||
   else { grp(cx+8,cy+40,cw-16,8); int y=cy+40,x=cx+8,ww=cw-16; crow(x,y,ww,0,"Wi-Fi",i_wst); crow(x,y,ww,1,"Rede sem fio",i_ssid); crow(x,y,ww,2,"Endereco IP",i_ip); crow(x,y,ww,3,"Mascara",i_mask);
     crow(x,y,ww,4,"Gateway",i_gw); crow(x,y,ww,5,"DNS",i_dns); crow(x,y,ww,6,"MAC (eth0)",i_mac); crow(x,y,ww,7,"DHCP",i_dhcp); }
   fill(cx,cy+ch-22,cw,22,0x23272e); char s[60]; scpy(s,"Processos: ",60); scat(s,utoa(npr,a),60); scat(s,"   Janelas: ",60); scat(s,utoa(nw,a),60); scat(s,"   Memoria: ",60); scat(s,utoa(mh[59],a),60); scat(s,"%",60);
-  text(cx+10,cy+ch-19,s,0x9aa3ad,-1,1); if(tmsg[0])text(cx+cw-10-8*alen(tmsg),cy+ch-19,tmsg,0xffd27f,-1,1); }
+  text(cx+10,cy+ch-19,s,0x9aa3ad,-1,1); if(tmsg[0])text(cx+cw-10-txw(tmsg),cy+ch-19,tmsg,0xffd27f,-1,1); }
 static void tasks_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; int tab=w->ti,ix[MAXW],nw=wlist(ix);
   for(int i=0;i<4;i++)if(IN(cx+8+i*100,cy+6,96,24)){ w->ti=i; tsel=-1; tselpid=-1; ttop=0; tmsg[0]=0; tasks_refresh(i); wdamage(wi); return; }
   int ly=cy+36,lh=ch-36-60,by=cy+ch-52,bx=cx+cw-8; tmsg[0]=0;

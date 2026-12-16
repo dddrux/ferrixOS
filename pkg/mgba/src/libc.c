@@ -19,6 +19,9 @@ FILE* stderr = &f_err;
 /* ---------- memoria / strings ---------- */
 void* memcpy(void* d, const void* s, size_t n) {
 	void* r = d;
+	/* rep movsl: bem mais rapido que movsb no C7 e na VRAM; cauda em bytes */
+	size_t q = n >> 2; n &= 3;
+	__asm__ volatile("rep movsl" : "+D"(d), "+S"(s), "+c"(q) : : "memory");
 	__asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
 	return r;
 }
@@ -30,6 +33,8 @@ void* memmove(void* d, const void* s, size_t n) {
 }
 void* memset(void* d, int c, size_t n) {
 	void* r = d;
+	size_t q = n >> 2; n &= 3; uint32_t w = (uint8_t) c * 0x01010101u;
+	__asm__ volatile("rep stosl" : "+D"(d), "+c"(q) : "a"(w) : "memory");
 	__asm__ volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory");
 	return r;
 }

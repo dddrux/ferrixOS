@@ -20,7 +20,7 @@ static void cpress(Calc*c,int k){ int err=0;
 static void dcalc(Win*w,int cx,int cy,int cw,int ch){ Calc*c=&cl[w->ti]; fill(cx,cy,cw,ch,0x232a35); fill(cx+6,cy+6,cw-12,38,0x101418); box(cx+6,cy+6,cw-12,38,0x4a5160);
   text(cx+cw-12-slen(c->ent)*16-2,cy+13,c->ent,0xffffff,-1,2);
   for(unsigned i=0;i<sizeof cb/sizeof*cb;i++){ int bx=cx+6+cb[i].c*58,by=cy+50+cb[i].r*38,bw=54+(cb[i].s-1)*58,k=cb[i].k; u32 col=k=='C'?0xa84a4a:k=='='?0x3b8f55:(k=='+'||k=='-'||k=='*'||k=='/')?acc:0x39414d;
-    fill(bx,by,bw,34,col); box(bx,by,bw,34,0x7d8896); int l=slen(cb[i].l); text(bx+(bw-l*8)/2,by+9,cb[i].l,0xffffff,-1,1); } }
+    fill(bx,by,bw,34,col); box(bx,by,bw,34,0x7d8896); int l=txw(cb[i].l); text(bx+(bw-l)/2,by+9,cb[i].l,0xffffff,-1,1); } }
 // Arquivos
 #define FN 80
 typedef struct{char path[96],prev[96],st[40];char n[FN][64];u8 d[FN];int ne,sel,top;long last;int ren,arm;char rn[64],old[64];}Fm; static Fm fm[3];

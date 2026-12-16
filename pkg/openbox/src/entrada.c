@@ -1,7 +1,7 @@
 // ---------- entrada ----------
 static int pick(int x,int y){ for(int k=nz-1;k>=0;k--){int i=zo[k];Win*w=&ws[i];if(!w->min&&x>=w->x&&x<w->x+w->w&&y>=w->y&&y<w->y+w->h)return i;} return -1; }
 static void toggle_max(int i){ Win*w=&ws[i]; wdamage(i); if(!w->max){w->sx=w->x;w->sy=w->y;w->sw=w->w;w->sh=w->h;w->x=0;w->y=0;w->w=W;w->h=H-PH;w->max=1;} else {w->x=w->sx;w->y=w->sy;w->w=w->sw;w->h=w->sh;w->max=0;} wdamage(i); }
-static void mgeom(Mn*m){ int h=4,w=130; for(const MI*i=m->it;i->t;i++){h+=mih(i);int l=slen(i->t)*8+56;if(l>w)w=l;} m->w=w;m->h=h; }
+static void mgeom(Mn*m){ int h=4,w=130; for(const MI*i=m->it;i->t;i++){h+=mih(i);int l=txw(i->t)+56;if(l>w)w=l;} m->w=w;m->h=h; }
 static void mdmg(void){ for(int L=0;L<menu_open;L++)damage(mn[L].x,mn[L].y,mn[L].w+1,mn[L].h+1); damage(0,H-PH,70,PH); }
 static void menu_close(void){ mdmg(); menu_open=0; }
 static int mhit(Mn*m,int px,int py){ if(px<m->x||px>=m->x+m->w||py<m->y||py>=m->y+m->h)return -2; int y=m->y+2,k=0; for(const MI*i=m->it;i->t;i++,k++){int h=mih(i);if(py<y+h)return k;y+=h;} return -1; }
@@ -20,9 +20,11 @@ static void wifi_menu(void){ int k=0; wf_read();
   if(!seq(wf_st,"nodev")){ m_wifi[k]=(MI){"-",0,0,0}; k++; m_wifi[k]=(MI){"Buscar redes",IC_SYS,200,0}; k++; if(seq(wf_st,"up")){ m_wifi[k]=(MI){"Desconectar",IC_BACK,201,0}; k++; } }
   m_wifi[k]=(MI){0,0,0,0}; open_menu_w(m_wifi,W-170,-1); }
 static void wifi_act(int a){ if(a==200)wf_cmd("scan\n"); else if(a==201)wf_cmd("disconnect\n"); else if(a>=210&&a-210<wf_n){ char c[96],*e=wsa(c,"connect\t"); e=wsa(e,wf_ap[a-210].s); wsa(e,"\t\n"); wf_cmd(c); } wf_read(); }
+/* Energia: sincroniza o HOME, mostra a tela de aviso e chama reboot(88). Se a placa nao desligar por software (ate o P10/ACPI), a mensagem fica na tela. */
+static void power(int a){ if(gpid>0)gba_stop(); pwr=a==A_OFF?1:2; damage(0,0,W,H); render(); S0(36); S3(88,0xfee1dead,672274793,a==A_OFF?0x4321FEDC:0x01234567); }
 static void menu_act(int a){ if(a==A_GBA||a==A_GBA2){ const char*r=a==A_GBA?"/home/live/sonic1.gba":"/home/live/sonic.gba";
     if(gpid>0&&r!=grom){ int st; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA)close_win(i); gba_stop(); S3(114,gpid,&st,0); gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; }
-    grom=r; add_win(T_GBA); damage(0,H-PH,W,PH); return; } if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
+    grom=r; add_win(T_GBA); damage(0,H-PH,W,PH); return; } if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_OFF||a==A_REBOOT)power(a); else if(a==A_SUSP){ pwr=3; damage(0,0,W,H); } else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
   else if(a==A_WMAX){toggle_max(mwin);} else if(a==A_WMIN){ws[mwin].min=1;wdamage(mwin);focus_top();} else if(a==A_WCLOSE)close_win(mwin); damage(0,H-PH,W,PH); }
 static void menu_hover(void){ for(int L=menu_open-1;L>=0;L--){ Mn*m=&mn[L]; int k=mhit(m,mx,my); if(k==-2)continue; const MI*it=k>=0?m->it+k:0; if(it&&SEP(it)){it=0;k=-1;}
   if(k!=m->sel){m->sel=k;mdmg();} if(L==0){ if(it&&it->sub){ if(menu_open<2||mn[1].it!=(const MI*)it->sub)open_sub(k); } else if(menu_open==2){mdmg();menu_open=1;} } return; } }
@@ -48,6 +50,7 @@ static int rzhit(Win*w){ if(w->max||w->min||w->type==T_CALC)return 0; int l=mx-w
 static int cur_pick(void){ static const char mp[11]={CU_ARROW,CU_W,CU_E,0,CU_N,CU_NW,CU_NE,0,CU_S,CU_SW,CU_SE}; int m=0;
   if(drag==2)m=rzm; else if(!drag&&!menu_open&&my<H-PH){ int k=pick(mx,my); if(k>=0)m=rzhit(&ws[k]); } return m<11?mp[m]:0; }
 static void mouse_btn(int left,int right){
+  if(mconf.on){ if(left)modo_clique(); return; }
   if(left){
     if(menu_open){menu_click();return;}
     if(my>=H-PH){ int x=164; if(mx<68){ open_menu(0,-1); return; } if(mx>=W-104&&mx<W-80){ wifi_menu(); return; }
@@ -84,6 +87,7 @@ static void key_act(int code){
   if(alt&&code==15){ for(int k=0;k<nz;k++){int i=zo[k];if(!ws[i].min&&i!=focus){set_focus(i);damage(0,H-PH,W,PH);break;}} return; }
   if(focus>=0&&!alt){ int ty=ws[focus].type; if(ty==T_TERM)term_key(focus,code); else if(ty>=T_NOTES)app_key(focus,code); } }
 static void key_ev(int code,int val){
+  if(mconf.on){ if(val==1&&(code==28||code==96))modo_fim(1); else if(val==1&&code==1)modo_fim(0); return; }
   if(focus>=0&&ws[focus].used&&ws[focus].type==T_GBA){ int b=code==44?1:code==45?2:code==14?4:code==28?8:code==106?16:code==105?32:code==103?64:code==108?128:code==31?256:code==30?512:0;
     if(b){ if(val)gkeys|=b; else gkeys&=~b; gba_send(); return; }
     if(code==1&&val==1){ close_win(focus); damage(0,H-PH,W,PH); return; } }
@@ -108,17 +112,21 @@ int cmain(void){
     if(istep==4){ int s=istep,q=iprog; itick(); // redesenha so quando a porcentagem muda, e so a janela
       if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }
     S3(168,p,2,to); int moved=0,dxs=0,dys=0;
+    if(pwr==3){ int any=0; for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[512]; S3(3,p[d].fd,b,sizeof b); any=1; } if(any){ pwr=0; damage(0,0,W,H); } if(dx1>dx0){render();ox=mx;oy=my;} continue; } // suspenso: so acorda
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
       else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8)wheel(val); moved=1; }
         else if(ty==1&&(cd==0x110||cd==0x111)){ if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==0x110,cd==0x111);} else if(cd==0x110){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
     if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(ax>10)dxs*=2; if(ay>10)dys*=2; mouse_move(dxs,dys); }
+    if(mconf.on){ if(modo_venceu(&mconf,ms()))modo_fim(0); else damage(MDX,MDY,300,100); }
     if(gpid>0){ int st;
       if(S3(114,gpid,&st,1)==gpid){ gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA){ close_win(i); damage(0,H-PH,W,PH); } }
-      else { S3(19,gfd,0,0); if(S3(3,gfd,gbuf,sizeof gbuf)==sizeof gbuf) for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min)damage(ws[i].x+2,ws[i].y+TH,ws[i].w-4,ws[i].h-TH-2); } }
+      else { S3(19,gfd,0,0); int l0,l1; // so redesenha as linhas do jogo que mudaram
+        if(S3(3,gfd,gnovo,sizeof gnovo)==sizeof gnovo&&quadro_muda(gbuf,gnovo,240,160,&l0,&l1))
+          for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min){ int d0,d1; quadro_faixa(l0,l1,160,ws[i].h-TH-2,&d0,&d1); damage(ws[i].x+2,ws[i].y+TH+d0,ws[i].w-4,d1-d0); } } }
     if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+35; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
-    u32 t=now(); if((int)t!=last){ last=(int)t; if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
+    u32 t=now(); if((int)t!=last){ last=(int)t; modo_externo(); if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
     if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}
   }
   if(gpid>0)gba_stop(); S1(6,fb0); return 0; }

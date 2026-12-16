@@ -60,6 +60,7 @@ fi
 $SUDO python3 tools/home.py "$DEV" semear tools/semente
 $SUDO python3 tools/home.py "$DEV" semear rons
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba); o menu GBA nao abrira jogos"; fi
+if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
 $SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true
 echo "ROMS: monte a particao ROMS no PC e copie os .gba nela"

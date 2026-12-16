@@ -1,4 +1,5 @@
-/* gba para o Ferrix: core mGBA freestanding. Uso: gba [-w] ROM.gba
+/* gba para o Ferrix: core mGBA freestanding. Uso: gba [-w] [-f] ROM.gba
+/* -f: grava "emu=N render=M" (por segundo) em /tmp/gba.fps.
  * -w: janela do rx (quadros em /tmp/gba.fb, teclas em /tmp/gba.keys). Sem -w: tela cheia em /dev/fb0, Esc sai. */
 #include "ma_sys.h"
 #include <string.h>
@@ -17,6 +18,7 @@ static int sc6(int n, int a, int b, int c, int d, int e) {
 #define sc(n, a, b, c) sc6(n, (int) (a), (int) (b), (int) (c), 0, 0)
 void ma_exit(int code) { sc(1, code, 0, 0); for (;;) ; }
 void ma_puts(const char* s, int n) { sc(4, 1, s, n); }
+static uint32_t us(void) { uint32_t t[2] = {0, 0}; sc(265, 0, t, 0); return t[0] * 1000000u + t[1] / 1000u; } /* so os 32 bits baixos: compare sempre por diferenca com sinal */
 static uint32_t ms(void) { uint32_t t[2] = {0, 0}; sc(265, 0, t, 0); return t[0] * 1000u + t[1] / 1000000u; }
 uint32_t ma_ticks(void) { return ms() / 10; }
 static void msleep(uint32_t v) { uint32_t t[2] = {0, v * 1000000u}; sc(162, t, 0, 0); }
@@ -53,9 +55,10 @@ static int keybit(int code) {
 
 int ferrix_main(int* sp) {
 	int argc = sp[0]; char** argv = (char**) (sp + 1);
-	int win = argc > 1 && !strcmp(argv[1], "-w");
-	if (argc < 2 + win) die("uso: gba [-w] ROM.gba\n");
-	int fd = sc(5, argv[1 + win], 0, 0);
+	int win = 0, fpsf = 0, ai = 1;
+	for (; ai < argc && argv[ai][0] == '-'; ai++) { if (!strcmp(argv[ai], "-w")) win = 1; else if (!strcmp(argv[ai], "-f")) fpsf = 1; }
+	if (argc <= ai) die("uso: gba [-w] [-f] ROM.gba\n");
+	int fd = sc(5, argv[ai], 0, 0);
 	if (fd < 0) die("gba: nao abriu a ROM\n");
 	int size = sc(19, fd, 0, 2);
 	sc(19, fd, 0, 0);
@@ -124,7 +127,8 @@ int ferrix_main(int* sp) {
 	}
 
 	uint16_t keys = 0;
-	uint32_t tgt = ms() * 1000u, shown = 0;
+	uint32_t tgt = us(), shown = 0, fsec = us(), nemu = 0, nrend = 0;
+	int ffps = fpsf ? sc(5, "/tmp/gba.fps", 1, 0) : -1;
 	int skipped = 0, first = 1, late = 0;
 	for (;;) {
 		if (win) {
@@ -140,16 +144,16 @@ int ferrix_main(int* sp) {
 		}
 		core->setKeys(core, keys & 1023);
 		uint32_t now = ms();
-		int32_t behind = (int32_t) (now * 1000u - tgt);
-		/* atrasado: emula sem renderizar (ate 4 seguidos); na janela, no maximo ~20 quadros/s */
-		int render = (behind < 17000 || skipped >= 4) && (!win || now - shown >= (behind > 100000 ? 100u : 50u));
+		int32_t behind = (int32_t) (us() - tgt);
+		/* atrasado: emula sem renderizar (ate 4 seguidos); na janela, no maximo ~30 quadros/s */
+		int render = (behind < 17000 || skipped >= 4) && (!win || now - shown >= (behind > 100000 ? 66u : 32u));
 		if (!win && skipped >= 4) render = 1;
 		gba->video.frameskip = render ? 0 : 1000;
 		gba->video.frameskipCounter = render ? 0 : 1000;
-		core->runFrame(core);
+		core->runFrame(core); nemu++;
 		mAudioBufferClear(core->getAudioBuffer(core));
 		if (render) {
-			skipped = 0; shown = now;
+			skipped = 0; shown = now; nrend++;
 			if (win) {
 				for (int i = 0; i < 240 * 160; i++) out[i] = rgb[vbuf[i]];
 				sc(19, ofd, 0, 0); sc(4, ofd, out, sizeof out);
@@ -164,10 +168,19 @@ int ferrix_main(int* sp) {
 			first = 0;
 		} else skipped++;
 		tgt += 16743;
-		behind = (int32_t) (ms() * 1000u - tgt);
-		if (behind < -2000) msleep(-behind / 1000);
-		else {
-			if (behind > 200000) tgt = ms() * 1000u;
+		behind = (int32_t) (us() - tgt);
+		if (ffps >= 0 && (int32_t) (us() - fsec) >= 1000000) {
+			char t[40]; int n = 0; uint32_t v[2] = {nemu, nrend};
+			memcpy(t, "emu=", 4); n = 4;
+			for (int k = 0; k < 2; k++) { char d[10]; int m = 0; uint32_t x = v[k]; do { d[m++] = '0' + x % 10; x /= 10; } while (x); while (m) t[n++] = d[--m]; if (!k) { memcpy(t + n, " render=", 8); n += 8; } }
+			t[n++] = '\n'; sc(19, ffps, 0, 0); sc(4, ffps, t, n); fsec += 1000000; nemu = nrend = 0;
+		}
+		if (behind < -2000) {
+			/* adiantado: dorme so a parte grossa (o timer do kernel e de 10 ms; msleep >= 10 nunca passa do pedido) e cede a CPU ate o instante certo */
+			if (behind < -12000) msleep((-behind - 2000) / 1000);
+			while ((int32_t) (us() - tgt) < 0) sc(158, 0, 0, 0);
+		} else {
+			if (behind > 200000) tgt = us();
 			/* atrasado: cede a CPU; so dorme um tick (10 ms) a cada 8 quadros */
 			if (win) { if (++late & 7) sc(158, 0, 0, 0); else msleep(1); }
 		}

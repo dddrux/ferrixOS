@@ -9,12 +9,19 @@ static void cmd_ls(Term*t,const char*p){ long fd=S2(5,p,0x10000); if(fd<0){ts(t,
   if(col)tc(t,'\n'); S1(6,fd); }
 static void cmd_cat(Term*t,const char*p){ long fd=S2(5,p,0); if(fd<0){ts(t,"cat: arquivo nao encontrado\n");return;} char b[256];long n;
   while((n=S3(3,fd,b,sizeof b))>0)for(int i=0;i<n;i++){u8 c=b[i];tc(t,(c=='\n'||c==27||(c>=32&&c<127))?c:'.');} t->es=0;t->col=0; if(t->cx)tc(t,'\n'); S1(6,fd); }
+static void modo_externo(void);
+// programa externo: saida vai para /tmp/cmd.out e e mostrada quando ele termina
+static void cmd_ext(Term*t,char**av,int ac){ char*a[9]; for(int i=0;i<ac;i++)a[i]=av[i]; a[ac]=0; char*ev[1]={0};
+  long pid=S0(2); if(pid==0){ long f=S3(5,"/tmp/cmd.out",0x241,0644); if(f>=0)S2(63,f,1); S3(11,"/home/live/xrandr",a,ev); S3(11,"/bin/xrandr",a,ev); S1(1,127); }
+  int st=0; if(pid<0||S3(114,pid,&st,0)!=pid){ ts(t,"erro ao executar\n"); return; }
+  if((st>>8)==127)ts(t,"xrandr: nao instalado\n"); else cmd_cat(t,"/tmp/cmd.out");
+  modo_externo(); }
 static void run_cmd(Term*t,char*line){
   { char*p=line; while(*p==' ')p++; if(p[0]=='s'&&p[1]=='u'&&p[2]=='d'&&p[3]=='o'&&(p[4]==' '||!p[4])){ p+=4; while(*p==' ')p++; if(!*p){ ts(t,"uso: sudo comando [args]\n"); return; }
       if(uid_==0){ run_cmd(t,p); return; } if(S1(496,1)<0){ ts(t,"sudo: sem permissao\n"); return; } run_cmd(t,p); S1(496,0); return; } }
   char*av[8];int ac=0;for(char*p=line;*p&&ac<8;){while(*p==' ')p++;if(!*p)break;av[ac++]=p;while(*p&&*p!=' ')p++;if(*p)*p++=0;} if(!ac)return;
   S1(12,t->cwd); const char*c=av[0];
-  if(seq(c,"help"))ts(t,"help sudo cores clear echo pwd cd ls cat mkdir rm touch date uname uptime term clock files notes calc about exit\n");
+  if(seq(c,"help"))ts(t,"help sudo cores clear echo pwd cd ls cat mkdir rm touch date uname uptime term clock files notes calc about xrandr exit\n");
   else if(seq(c,"clear")){t->n=0;tnl(t);}
   else if(seq(c,"echo")){for(int i=1;i<ac;i++){ts(t,av[i]);if(i<ac-1)tc(t,' ');}tc(t,'\n');}
   else if(seq(c,"cores")){ for(int i=0;i<256;i++){ t->col=i+1; tc(t,'#'); tc(t,'#'); if(i==15||(i>15&&(i-15)%36==0))tc(t,'\n'); } t->col=0; tc(t,'\n'); }
@@ -32,6 +39,7 @@ static void run_cmd(Term*t,char*line){
   else if(seq(c,"clock"))add_win(T_CLOCK);
   else if(seq(c,"files"))add_win(T_FILES); else if(seq(c,"notes"))add_win(T_NOTES); else if(seq(c,"calc"))add_win(T_CALC);
   else if(seq(c,"about")){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=5; }
+  else if(seq(c,"xrandr"))cmd_ext(t,av,ac);
   else if(seq(c,"exit"))t->pc=-1;
   else {ts(t,c);ts(t,": comando nao encontrado\n");} }
 static void term_key(int wi,int code){ Win*w=&ws[wi]; Term*t=&tm[w->ti];

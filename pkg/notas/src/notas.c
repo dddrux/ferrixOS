@@ -13,7 +13,7 @@ static void dnotes(Win*w,int cx,int cy,int cw,int ch){ Note*N=&nt[w->ti]; int f=
   for(int i=0;i<N->n;i++){ char k=N->b[i]; if(k=='\n'){r++;c=0;continue;} if(c>=cols){r++;c=0;} if(r>=N->top+rows)break; if(r>=N->top)gch(cx+4+c*8,cy+26+(r-N->top)*16,(u8)k,light?0x202020:0xd8dde3,-1,1); c++; }
   if(f&&R>=N->top&&R<N->top+rows)fill(cx+4+C*8,cy+26+(R-N->top)*16,2,16,light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f);
   fill(cx,cy+ch-18,cw,18,0x262a31); char p[48]; scpy(p,N->path,(cw-150)/8<48?(cw-150)/8:48); text(cx+6,cy+ch-17,p,0xb0c0d0,-1,1);
-  char s[28],t[12]; scpy(s,"Ln ",28); scat(s,utoa(R+1,t),28); scat(s," Col ",28); scat(s,utoa(C+1,t),28); text(cx+cw-8*slen(s)-6,cy+ch-17,s,0xb0c0d0,-1,1); }
+  char s[28],t[12]; scpy(s,"Ln ",28); scat(s,utoa(R+1,t),28); scat(s," Col ",28); scat(s,utoa(C+1,t),28); text(cx+cw-txw(s)-6,cy+ch-17,s,0xb0c0d0,-1,1); }
 // Calculadora (inteiros com 3 casas decimais, sem libgcc)
 typedef struct{int acc,op,fresh;char ent[16];}Calc; static Calc cl[2];
 static const struct{char k;u8 r,c,s;const char*l;}cb[]={{'C',0,0,1,"C"},{'<',0,1,1,"<"},{'N',0,2,1,"+/-"},{'/',0,3,1,"/"},{'7',1,0,1,"7"},{'8',1,1,1,"8"},{'9',1,2,1,"9"},{'*',1,3,1,"*"},

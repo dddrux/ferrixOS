@@ -46,6 +46,10 @@ name = "kwifi"
 version = "0.1.0"
 
 [[package]]
+name = "libferrix"
+version = "0.1.0"
+
+[[package]]
 name = "mkimage"
 version = "0.1.0"
 dependencies = [
@@ -67,3 +71,10 @@ version = "0.1.0"
 [[package]]
 name = "viachrome9"
 version = "0.1.0"
+
+[[package]]
+name = "xrandr"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]

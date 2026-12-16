@@ -170,7 +170,19 @@ pub fn freeze(root: u32, on: bool) {
 /// Chamado a cada tick vindo de ring 3 (preempcao a cada 20 ms).
 pub fn tick() { if crate::pit::ticks() % 2 == 0 && s().tasks.len() > 1 { yield_now() } }
 pub fn wait_until(mut cond: impl FnMut() -> bool) { loop { if cond() { return } cur().state = State::Waiting; schedule() } }
-pub fn sleep_ms(ms: u32) { let end = crate::pit::ticks().wrapping_add((ms / 10).max(1)); wait_until(|| (crate::pit::ticks().wrapping_sub(end) as i32) >= 0) }
+/// Dorme `us` microssegundos (sem arredondar para 10 ms): ate ~12 ms do prazo arma o timer fino (RTC 1024 Hz, erro < ~1 ms); antes disso acorda a cada tick.
+pub fn sleep_us(us: u64) {
+    let end = crate::pit::micros() + us;
+    loop {
+        let now = crate::pit::micros();
+        if now >= end { return }
+        if end - now < 12_000 { crate::pit::fine_arm(end) }
+        cur().state = State::Waiting; schedule();
+    }
+}
+pub fn sleep_ms(ms: u32) { sleep_us(ms as u64 * 1000) }
+/// `sched_yield` barato: so troca de contexto se existir outro processo pronto.
+pub fn yield_cheap() { let me = cur() as *const Task; if s().tasks.iter().any(|t| &**t as *const Task != me && t.state == State::Ready && !t.frozen) { yield_now() } }
 
 // ---- criacao ----
 pub const CLONE_VM: u32 = 0x100; pub const CLONE_SETTLS: u32 = 0x80000; pub const CLONE_THREAD: u32 = 0x10000;

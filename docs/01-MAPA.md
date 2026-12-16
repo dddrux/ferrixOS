@@ -29,7 +29,7 @@
 | Linker | `kernel/kernel.ld`, `boot/boot.ld` | kernel em 0x10000 (imagem ≤ 0x99800 (KLIMIT no Makefile)); .bss em 0x100000 (sem limite) |
 
 ## `kcore/` — lógica pura (testa no PC: `cargo test -q -p kcore`)
-`e820`, `frame` (bitmap), `heap` (buracos+fusão), `path`, `ring`, `scancode` (US/ABNT2), `elf`, `evdev`, `fbdev`, `fat` (MBR/FAT16/log), `ext2` (RO), `tar` (.fpk), `desktop` (parser `.desktop`: `parse`, `exec_args`, `is_desktop_path`). **Coloque lógica nova aqui sempre que der.**
+`f3d` (API 3D), `e820`, `frame` (bitmap), `heap` (buracos+fusão), `path`, `ring`, `scancode` (US/ABNT2), `elf`, `evdev`, `fbdev`, `fat` (MBR/FAT16/log), `ext2` (RO), `tar` (.fpk), `acpi` (RSDP/FADT/_S5_), `thermal` (trava + config da ventoinha), `sudoers`, `pkgmgr` (gerenciador `pkg`: versões, dependências, INDEX, install/remove via trait `Fs`; ligação em `kernel/src/fpk.rs`), `desktop` (parser `.desktop`: `parse`, `exec_args`, `is_desktop_path`). **Coloque lógica nova aqui sempre que der.**
 
 ## Outros crates
 | Crate | Conteúdo |
@@ -37,7 +37,7 @@
 | `knet/` | `stack.rs` ⚠(17): Eth/ARP/IPv4/ICMP/UDP/DHCP/DNS/TCP(1 conexão cliente). `tests/net.rs` |
 | `kwifi/` | `crypto.rs` ⚠(12): SHA1/HMAC/PBKDF2/AES/CCM · `eapol.rs`: 4-way WPA2 · `tests/vectors.rs` |
 | `drivers/hda2133` | som HDA: `codec.rs` ⚠(26), `audio.rs`, `corb.rs`, `stream.rs`, `pcm.rs`, `hw.rs`, `regs.rs`, `fake.rs` (teste). README próprio |
-| `drivers/viachrome9` | vídeo VIA: `hw.rs`, `fb.rs`, `mesh/tex/text/math/timing`; `font_data.rs` **não ler**. README próprio |
+| `drivers/viachrome9` | vídeo VIA: `accel.rs` (engine 2D; liga em `kernel/src/accel.rs`), `hw.rs`, `fb.rs`, `mesh/tex/text/math/timing`; `font_data.rs` **não ler**. README próprio |
 | `drivers/tg3_eth` | Ethernet Broadcom (só lê MAC/PHY/link) |
 | `drivers/tplink_wifi` | `dot11.rs` (quadros 802.11), `scan.rs`, `phy.rs` (trait `Phy`), `ids.rs` |
 | `modules/hello` + `modules/sdk.rs` | exemplo de módulo `.ko`; ABI em `abi/kapi.rs` (KApi v1: só adicionar campos no FIM) |
@@ -53,3 +53,7 @@
 - Onde uma syscall é tratada: `Grep "^\s+NN =>" kernel/src/syscall.rs`
 - Onde um driver é registrado: `Grep "kmodule!" kernel/src/drv.rs`
 - Função em userland: `Grep -n "nome(" userland/rx.c` e depois `Read` ±40 linhas
+
+- P02: `kcore/src/datapack.rs` (pacote FXDT) + `kernel/src/uland.rs` (`load`/`bins`) + `tools/mkimage` (`@nome=arquivo`) · `kcore/src/clock.rs` (TSC→µs) + `kernel/src/pit.rs` (micros, timer fino RTC) + `task::sleep_us`/`yield_cheap`.
+- P03: `kcore/src/image.rs` (`cover_row`) · `fb::put_row` · `dm.rs background()` · `uland::lago()` · `pkg/openbox/src/wallpaper.c` (só foto/ppm) · `tools/mkwall.py` gera `userland/wall.jpg` + `userland/lago.565`.
+- P04: `tools/mkfont.py` → `userland/fonte-*.bin` (incbin no `rx.c`: `gal/ab/uadv/txw/gch/text`).

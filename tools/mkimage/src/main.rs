@@ -45,14 +45,16 @@ fn partition() -> Vec<u8> {
 
 fn main() {
     let a: Vec<String> = env::args().collect();
-    if a.len() < 4 { eprintln!("uso: mkimage BOOT.bin KERNEL.bin SAIDA.img [MOD.ko ...]"); exit(2); }
+    if a.len() < 4 { eprintln!("uso: mkimage BOOT.bin KERNEL.bin SAIDA.img [@nome=arquivo ...] [MOD.ko ...]"); exit(2); }
     let mut boot = fs::read(&a[1]).expect("boot.bin");
     let mut kernel = fs::read(&a[2]).expect("kernel.bin");
     if boot.len() > 512 { eprintln!("mkimage: setor de boot com {} bytes (maximo 512)", boot.len()); exit(1); }
     boot.resize(512, 0);
     kernel.resize((kernel.len() + 15) & !15, 0);
-    let mut pack = b"FXMP".to_vec(); pack.extend_from_slice(&((a.len() - 4) as u32).to_le_bytes());
-    for p in &a[4..] {
+    // argumentos "@nome=arquivo" vao para o pacote de dados (kcore::datapack, LBA fixo, fora do kernel); os demais sao modulos .ko
+    let (dados, mods): (Vec<&String>, Vec<&String>) = a[4..].iter().partition(|x| x.starts_with('@'));
+    let mut pack = b"FXMP".to_vec(); pack.extend_from_slice(&(mods.len() as u32).to_le_bytes());
+    for p in mods.iter().copied() {
         let name = std::path::Path::new(p).file_stem().unwrap().to_string_lossy().to_string();
         if name.len() > 23 { eprintln!("mkimage: nome de modulo longo demais: {name}"); exit(1); }
         let d = fs::read(p).expect("modulo");
@@ -75,8 +77,15 @@ fn main() {
     boot[462] = 0; boot[463..466].copy_from_slice(&[0xFE, 0xFF, 0xFF]); boot[466] = kcore::home::KIND; boot[467..470].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
     boot[470..474].copy_from_slice(&(PART_LBA + PART_SECTORS).to_le_bytes()); boot[474..478].copy_from_slice(&(2 * kcore::home::SLOT_SECTORS).to_le_bytes());
     let mut img = boot; img.extend_from_slice(&kernel);
+    let blobs: Vec<(String, Vec<u8>)> = dados.iter().map(|x| { let (n, f) = x[1..].split_once('=').expect("use @nome=arquivo"); (n.to_string(), fs::read(f).unwrap_or_else(|e| { eprintln!("mkimage: {f}: {e} (rode `make userland`)"); exit(1) })) }).collect();
+    let refs: Vec<(&str, &[u8])> = blobs.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    let dp = kcore::datapack::build(&refs).unwrap_or_else(|e| { eprintln!("mkimage: pacote de dados: {e}"); exit(1) });
+    if !refs.is_empty() {
+        if img.len() > kcore::datapack::LBA as usize * 512 { eprintln!("mkimage: kernel invade o pacote de dados"); exit(1) }
+        img.resize(kcore::datapack::LBA as usize * 512, 0); img.extend_from_slice(&dp);
+    }
     img.resize(PART_LBA as usize * 512, 0);
     img.extend_from_slice(&partition());
     fs::write(&a[3], &img).expect("escrever imagem");
-    println!("mkimage: {} setores ({} modulo(s) externo(s)), imagem de {} KiB", sectors, a.len() - 4, img.len() / 1024);
+    println!("mkimage: {} setores ({} modulo(s) externo(s), {} item(ns) de dados com {} KiB), imagem de {} KiB", sectors, mods.len(), refs.len(), dp.len() / 1024, img.len() / 1024);
 }

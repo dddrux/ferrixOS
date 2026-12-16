@@ -5,6 +5,7 @@ use core::arch::asm;
 #[inline] pub unsafe fn outw(p: u16, v: u16) { asm!("out dx, ax", in("dx") p, in("ax") v, options(nomem, nostack, preserves_flags)) }
 #[inline] pub unsafe fn outl(p: u16, v: u32) { asm!("out dx, eax", in("dx") p, in("eax") v, options(nomem, nostack, preserves_flags)) }
 #[allow(dead_code)]
+#[inline] pub unsafe fn inw(p: u16) -> u16 { let v: u16; asm!("in ax, dx", in("dx") p, out("ax") v, options(nomem, nostack, preserves_flags)); v }
 #[inline] pub unsafe fn inl(p: u16) -> u32 { let v: u32; asm!("in eax, dx", in("dx") p, out("eax") v, options(nomem, nostack, preserves_flags)); v }
 #[inline] pub fn io_wait() { unsafe { outb(0x80, 0) } }
 #[inline] pub fn cli() { unsafe { asm!("cli", options(nomem, nostack)) } }
@@ -22,11 +23,13 @@ pub fn cpuid(leaf: u32) -> (u32, u32, u32, u32) {
 }
 pub fn cr2() -> u32 { let v: u32; unsafe { asm!("mov {}, cr2", out(reg) v, options(nomem, nostack)) }; v }
 pub fn reboot() -> ! {
+    crate::power::acpi_reset();   // RESET_REG do ACPI (se a BIOS declara); senao cai no 8042
     unsafe { for _ in 0..100_000 { if inb(0x64) & 2 == 0 { break } } outb(0x64, 0xFE) }   // pulso de reset do controlador de teclado
     halt_forever()
 }
 /// Desliga: portas de ACPI do QEMU/Bochs/VirtualBox; em PC real so o que o chipset aceitar, senao fica parado.
 pub fn poweroff() -> ! {
+    crate::power::acpi_off();   // S5 por ACPI (hardware real); volta se a BIOS nao ajudar
     unsafe { outw(0x604, 0x2000); outw(0xB004, 0x2000); outw(0x4004, 0x3400) }
     halt_forever()
 }

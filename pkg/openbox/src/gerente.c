@@ -5,7 +5,7 @@ static void wdamage(int i){Win*w=&ws[i];damage(w->x,w->y,w->w,w->h);}
 static void set_focus(int i){ if(focus==i)return; if(focus>=0&&ws[focus].used)wdamage(focus); focus=i; if(i>=0){raise_win(i);wdamage(i);} }
 static void focus_top(void){ for(int k=nz-1;k>=0;k--)if(!ws[zo[k]].min){set_focus(zo[k]);return;} focus=-1; }
 // emulador em janela: o gba grava cada quadro em /tmp/gba.fb e le as teclas de /tmp/gba.keys
-static const char*grom="/home/live/sonic1.gba"; static u32 gbuf[240*160]; static long gpid; static int gfd=-1,gkfd=-1; static unsigned short gkeys;
+static const char*grom="/home/live/sonic1.gba"; static u32 gbuf[240*160],gnovo[240*160]; static long gpid; static int gfd=-1,gkfd=-1; static unsigned short gkeys;
 static void gba_send(void){ if(gkfd>=0){ S3(19,gkfd,0,0); S3(4,gkfd,&gkeys,2); } }
 static int gba_start(void){ static char*av[]={"gba","-w",0,0},*ev[]={0}; av[2]=(char*)grom;
   if(gpid>0)return -1;

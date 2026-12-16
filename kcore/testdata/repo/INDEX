@@ -1,0 +1,23 @@
+name: app
+version: 0.5
+desc: Pacote de teste app
+depends: lib>=1.0,base
+file: app-0.5.fpk
+size: 10240
+sha256: bffd4b2c0182da7b557d20dcf0d8e5f4fdbdf576142456d2df42aee5c9cb686e
+
+name: base
+version: 1.0
+desc: Pacote de teste base
+depends: 
+file: base-1.0.fpk
+size: 10240
+sha256: 8917fca416189410b1e6317ff49b440ae03dd294fc44620529325bc1e5826caf
+
+name: lib
+version: 1.2
+desc: Pacote de teste lib
+depends: base>=1.0
+file: lib-1.2.fpk
+size: 10240
+sha256: 556e8bb0035b43bc95a313b15588f3a3d1214e3d8ea37933b2a2936e85412dab

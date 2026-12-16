@@ -19,6 +19,7 @@ pub trait Hal {
 }
 
 pub mod hw;
+pub mod accel;
 pub mod timing;
 pub mod math;
 pub mod mesh;

@@ -1,6 +1,6 @@
 //! Relogio de tempo real (CMOS): data e hora do hardware, em UTC (sem fuso).
 use crate::arch::{inb, outb};
-fn rd(r: u8) -> u8 { unsafe { outb(0x70, r); inb(0x71) } }
+fn rd(r: u8) -> u8 { let was = crate::arch::irq_save(); let v = unsafe { outb(0x70, r); inb(0x71) }; crate::arch::irq_restore(was); v }   // sem IRQs: o IRQ8 do timer fino (pit.rs) tambem usa 0x70/0x71
 pub struct Time { pub y: u32, pub mo: u8, pub d: u8, pub h: u8, pub mi: u8, pub s: u8 }
 pub fn now() -> Time {
     for _ in 0..100_000 { if rd(0x0A) & 0x80 == 0 { break } }

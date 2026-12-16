@@ -10,7 +10,7 @@ pub use kcore::fbdev::Mode;
 const W0: usize = 80; const H0: usize = 25; const GW: usize = 8; const GH: usize = 16;
 const PAL: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
                         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
-const WANT: [(u32, u32); 5] = [(1280, 768), (1280, 800), (1024, 768), (800, 600), (640, 480)];
+const WANT: [(u32, u32); 6] = [(1280, 768), (1280, 800), (1024, 768), (1024, 600), (800, 600), (640, 480)];
 
 struct St { on: bool, m: Mode, scale: usize, ox: usize, oy: usize, w: usize, h: usize, cur: (usize, usize), cur_on: bool, cells: Vec<u16>, wallpaper: Vec<u32>, font: [u8; 256 * GH] }
 static mut ST: St = St { on: false, m: Mode { w: 0, h: 0, bpp: 0, pitch: 0, base: 0 }, scale: 1, ox: 0, oy: 0, w: W0, h: H0, cur: (0, 0), cur_on: true, cells: Vec::new(), wallpaper: Vec::new(), font: [0; 256 * GH] };
@@ -132,24 +132,43 @@ fn list_modes() -> Vec<(u32, Mode)> {
 }
 /// Resolucoes disponiveis (maior primeiro).
 pub fn modes() -> Vec<(u32, u32)> { let mut v: Vec<(u32, u32)> = list_modes().iter().map(|(_, m)| (m.w, m.h)).collect(); v.sort_by(|a, b| (b.0 * b.1).cmp(&(a.0 * a.1))); v }
-/// Troca a resolucao em execucao (so com o framebuffer ligado). O console de texto e refeito no novo tamanho.
+/// EDID do monitor via DDC (VBE 4F15, BL=1); `None` se a BIOS nao souber.
+pub fn edid() -> Option<[u8; 128]> {
+    vbe(0x4F15, 1, 0, LOW_BUF as u32)?;
+    let mut e = [0u8; 128];
+    for (i, b) in e.iter_mut().enumerate() { *b = rd8(LOW_BUF + i) as u8 }
+    Some(e)
+}
+/// Alguns VBIOS (VIA) usam um passo de linha diferente do anunciado no modo: pergunta o real (4F06, BL=1).
+fn real_pitch(m: &mut Mode) {
+    if let Some(r) = vbe(0x4F06, 1, 0, 0) { let p = r.ebx & 0xFFFF; if p >= m.w * 4 && p < m.w * 8 { m.pitch = p } }
+}
+/// Troca a resolucao em execucao (so com o framebuffer ligado). Valida antes; se a BIOS recusar, volta ao modo anterior.
 pub fn set_mode(w: u32, h: u32) -> bool {
     let s = st(); if !s.on { return false }
-    let Some((n, m)) = list_modes().into_iter().find(|(_, m)| m.w == w && m.h == h) else { return false };
-    if vbe(0x4F02, n | 0x4000, 0, 0).is_none() { return false }
+    if (w, h) == (s.m.w, s.m.h) { return true }
+    crate::accel::off(); // o engine guarda a geometria do modo: religar com `accel on`
+    let list = list_modes();
+    let Some(&(n, mut m)) = list.iter().find(|(_, m)| m.w == w && m.h == h) else { return false };
+    if vbe(0x4F02, n | 0x4000, 0, 0).is_none() {
+        if let Some(&(old, _)) = list.iter().find(|(_, o)| o.w == s.m.w && o.h == s.m.h) { let _ = vbe(0x4F02, old | 0x4000, 0, 0); redraw() }
+        return false
+    }
+    real_pitch(&mut m);
     s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
     let (cw, ch) = (GW * s.scale, GH * s.scale);
     s.w = m.w as usize / cw; s.h = m.h as usize / ch;
     s.ox = (m.w as usize - s.w * cw) / 2; s.oy = (m.h as usize - s.h * ch) / 2;
-    s.cells = vec![0x0720; s.w * s.h]; s.wallpaper.clear();
+    s.cells = vec![0x0720; s.w * s.h]; s.cur = (0, 0); s.wallpaper.clear();
     fill_rect(0, 0, m.w as usize, m.h as usize, 0); true
 }
 
 /// Liga o framebuffer (se a BIOS tiver um modo aceitavel). Chamar depois de `bios::init` e `paging::init`; sem modo = continua em texto.
 pub fn init() {
     let s = st(); dump_font(&mut s.font);
-    let Some((n, m)) = find_mode() else { kprintln!("fb: sem modo VBE 32 bpp utilizavel, ficando em modo texto"); return };
+    let Some((n, mut m)) = find_mode() else { kprintln!("fb: sem modo VBE 32 bpp utilizavel, ficando em modo texto"); return };
     if vbe(0x4F02, n | 0x4000, 0, 0).is_none() { kprintln!("fb: BIOS recusou o modo {:#x}", n); return }
+    real_pitch(&mut m);
     s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
     let (cw, ch) = (GW * s.scale, GH * s.scale);
     s.w = m.w as usize / cw; s.h = m.h as usize / ch;                                  // console de tela cheia (160x48 em 1280x768)
@@ -162,6 +181,7 @@ pub fn init() {
 /// Volta ao modo texto 80x25 (opcao `nofb`).
 pub fn disable() {
     let s = st(); if !s.on { return }
+    crate::accel::off();
     s.on = false;
     let mut r = Regs { eax: 3, ..Default::default() }; bios::int_call(0x10, &mut r);
     for rr in 0..H0.min(s.h) { for c in 0..W0.min(s.w) { unsafe { write_volatile((0xB8000 + (rr * W0 + c) * 2) as *mut u16, s.cells[rr * s.w + c]) } } }
@@ -170,12 +190,18 @@ pub fn disable() {
 
 fn row_ptr(y: usize) -> *mut u32 { let s = st(); (s.m.base as usize + y * s.m.pitch as usize) as *mut u32 }
 /// Preenche por linha com `rep stosd` (antes: 1 `write_volatile` por pixel).
-fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { if w == 0 { return } for j in y..y + h { let p = unsafe { row_ptr(j).add(x) }; unsafe { core::arch::asm!("rep stosd", inout("ecx") w => _, inout("edi") p => _, in("eax") c, options(nostack, preserves_flags)) } } }
+fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { if w == 0 || crate::accel::fill(x, y, w, h, c) { return } for j in y..y + h { let p = unsafe { row_ptr(j).add(x) }; unsafe { core::arch::asm!("rep stosd", inout("ecx") w => _, inout("edi") p => _, in("eax") c, options(nostack, preserves_flags)) } } }
 /// Retangulo cortado na tela (para o gerenciador de login, `dm`).
 pub fn rect(x: usize, y: usize, w: usize, h: usize, c: u32) {
     let s = st(); if !s.on { return }
     let (x2, y2) = ((x + w).min(s.m.w as usize), (y + h).min(s.m.h as usize));
     if x < x2 && y < y2 { fill_rect(x, y, x2 - x, y2 - y, c) }
+}
+/// Copia uma linha de pixels 0x00RRGGBB para (x, y), cortada na tela (login: fundo do lago).
+pub fn put_row(x: usize, y: usize, px: &[u32]) {
+    let s = st(); if !s.on || y >= s.m.h as usize || x >= s.m.w as usize { return }
+    let n = px.len().min(s.m.w as usize - x);
+    unsafe { core::ptr::copy_nonoverlapping(px.as_ptr(), row_ptr(y).add(x), n) }
 }
 /// Copia de um retangulo da tela (`None` se faltar memoria).
 pub fn snapshot(x: usize, y: usize, w: usize, h: usize) -> Option<Vec<u32>> {
@@ -209,7 +235,8 @@ fn paint_background() {
 }
 
 fn draw(row: usize, col: usize) {
-    let s = st(); let v = s.cells[row * s.w + col];
+    let s = st(); if row >= s.h || col >= s.w { return }
+    let v = s.cells[row * s.w + col];
     let (ch, fg, bg) = ((v & 0xFF) as usize, PAL[((v >> 8) & 15) as usize], PAL[((v >> 12) & 15) as usize]);
     let cursor = s.cur_on && s.cur == (row, col) && phase();
     let (x0, y0, k) = (s.ox + col * GW * s.scale, s.oy + row * GH * s.scale, s.scale);
@@ -233,13 +260,15 @@ pub fn scroll(n: usize, blank: u16) {
     s.cells.copy_within(n * w.., 0);
     let nb = s.cells.len(); for c in &mut s.cells[nb - n * w..] { *c = blank }
     let bytes = w * GW * k * 4;
-    for y in 0..(h - n) * ch { unsafe { core::ptr::copy_nonoverlapping(row_ptr(s.oy + y + n * ch).add(s.ox) as *const u8, row_ptr(s.oy + y).add(s.ox) as *mut u8, bytes) } }
+    if !crate::accel::copy(s.ox, s.oy + n * ch, s.ox, s.oy, w * GW * k, (h - n) * ch) {
+        for y in 0..(h - n) * ch { unsafe { core::ptr::copy_nonoverlapping(row_ptr(s.oy + y + n * ch).add(s.ox) as *const u8, row_ptr(s.oy + y).add(s.ox) as *mut u8, bytes) } }
+    }
     for r in h - n..h { for c in 0..w { draw(r, c) } }
 }
 
 // ---- interface usada por vga.rs (so com `active()`) ----
-pub fn get(i: usize) -> u16 { st().cells[i] }
-pub fn put(i: usize, v: u16) { let s = st(); if s.cells[i] != v { s.cells[i] = v; draw(i / s.w, i % s.w) } }
+pub fn get(i: usize) -> u16 { st().cells.get(i).copied().unwrap_or(0x0720) }
+pub fn put(i: usize, v: u16) { let s = st(); if i < s.cells.len() && s.cells[i] != v { s.cells[i] = v; draw(i / s.w, i % s.w) } }
 pub fn set_cursor(row: usize, col: usize) { let s = st(); let old = s.cur; s.cur = (row, col); if old != s.cur { draw(old.0, old.1) } draw(row, col) }
 pub fn show_cursor(on: bool) { let s = st(); if s.cur_on != on { s.cur_on = on; draw(s.cur.0, s.cur.1) } }
 static mut PH: bool = true;

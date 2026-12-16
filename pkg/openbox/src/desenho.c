@@ -42,7 +42,7 @@ static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x262a31); fill(0,y,W,1,
   fill(66,y+4,1,PH-8,0x4a5160); fill(158,y+4,1,PH-8,0x4a5160); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }
   int x=164;
   for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); fill(x,y+3,120,PH-6,f?acc:0x39414d); char t[16];scpy(t,ws[i].title,13); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1);  x+=124; }
-  char b[12];clockstr(b,1); text(W-8*8-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); }
+  char b[12];clockstr(b,1); text(W-txw(b)-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); }
 static void draw_menu(void){ for(int L=0;L<menu_open;L++){ Mn*m=&mn[L]; fill(m->x,m->y,m->w,m->h,0x2b313a); box(m->x,m->y,m->w,m->h,0x7d8896); int y=m->y+2,k=0;
   for(const MI*i=m->it;i->t;i++,k++){ int h=mih(i); if(SEP(i))fill(m->x+4,y+3,m->w-8,1,0x4a5160);
     else { if(k==m->sel)fill(m->x+2,y,m->w-4,h,acc); icon(m->x+6,y+3,i->ic); text(m->x+28,y+3,i->t,0xffffff,-1,1); if(i->sub)text(m->x+m->w-16,y+3,">",0xffffff,-1,1); } y+=h; } } }

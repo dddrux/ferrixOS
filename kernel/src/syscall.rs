@@ -106,9 +106,14 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         91 => me.aspace.clone().map_or(EFAULT, |x| if x.get().unmap(a, b) { 0 } else { EINVAL }),
         125 => me.aspace.clone().map_or(EFAULT, |x| if x.get().protect(a, b, c & 7) { 0 } else { ENOMEM }),
         500 => crate::installer::syscall(a, b, c),
-        158 => { task::yield_now(); 0 }
-        162 => { let mut t = [0u8; 8]; match me.aspace.clone() { Some(x) if x.get().read(a, &mut t) => { let ms = u32::from_le_bytes(t[..4].try_into().unwrap()) * 1000 + u32::from_le_bytes(t[4..].try_into().unwrap()) / 1_000_000; task::sleep_ms(ms); 0 } _ => EFAULT } }
-        265 | 78 => { let t = crate::pit::ticks(); let (s, ns) = (t / 100, (t % 100) * 10_000_000); let mut o = [0u8; 8]; o[..4].copy_from_slice(&s.to_le_bytes());
+        158 => { task::yield_cheap(); 0 }
+        // reboot(magic1, magic2, cmd): 0x01234567 reinicia, 0x4321FEDC/0xCDEF0123 desligam (sincroniza log e HOME antes)
+        88 => if a as u32 != 0xfee1_dead { EINVAL } else { match c as u32 {
+            0x0123_4567 => { crate::klog::flush_quiet(); crate::home::save_quiet(); crate::arch::reboot() }
+            0x4321_FEDC | 0xCDEF_0123 => { crate::klog::flush_quiet(); crate::home::save_quiet(); crate::arch::poweroff() }
+            _ => EINVAL } }
+        162 => { let mut t = [0u8; 8]; match me.aspace.clone() { Some(x) if x.get().read(a, &mut t) => { let us = u32::from_le_bytes(t[..4].try_into().unwrap()) as u64 * 1_000_000 + (u32::from_le_bytes(t[4..].try_into().unwrap()) as u64 + 999) / 1000; if us == 0 { task::yield_cheap() } else { task::sleep_us(us) } 0 } _ => EFAULT } }
+        265 | 78 => { let us = crate::pit::micros(); let (s, ns) = ((us / 1_000_000) as u32, ((us % 1_000_000) * 1000) as u32); let mut o = [0u8; 8]; o[..4].copy_from_slice(&s.to_le_bytes());
                      o[4..].copy_from_slice(&(if f.tf.eax == 78 { ns / 1000 } else { ns }).to_le_bytes()); put(if f.tf.eax == 78 { a } else { b }, &o) }
         496 => if a == 1 && me.uid == 1000 { me.uid = 0; 0 } else if a == 0 && me.uid == 0 { me.uid = 1000; 0 } else { -1 },   // sudo do rx: eleva/volta (so o usuario live)
         122 => sys_uname(a),

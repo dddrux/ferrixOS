@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -64,7 +64,7 @@ pub fn exec(s: &mut Session, line: &str) -> Flow {
     if l == "sudo" || l.starts_with("sudo ") {   // roda o comando como root (so root e o usuario live 1000 estao no sudoers)
         let rest = l[4..].trim_start();
         if rest.is_empty() { tprintln!("uso: sudo comando [args]"); return Flow::Continue }
-        if s.uid != 0 && s.uid != 1000 { tprintln!("sudo: {} nao esta no arquivo sudoers", s.user); return Flow::Continue }
+        if s.uid != 0 && !sudo_ok(&s.user) { tprintln!("sudo: {} nao esta no arquivo sudoers", s.user); return Flow::Continue }
         let (u, user, home) = (s.uid, core::mem::replace(&mut s.user, String::from("root")), core::mem::replace(&mut s.home, String::from("/root")));
         s.uid = 0; let f = exec(s, rest); s.uid = u; s.user = user; s.home = home; return f;
     }
@@ -93,6 +93,9 @@ fn class_name(c: u16) -> String {
         0x0300 => "VGA compatible controller", 0x0401 => "Multimedia audio controller", 0x0403 => "Audio device", 0x0c03 => "USB controller", 0x0c05 => "SMBus", 0x0805 => "SD Host controller", _ => return format!("Class {:04x}", c) }.to_string()
 }
 
+/// `/etc/sudoers` (um usuario por linha); root sempre pode.
+fn sudo_ok(user: &str) -> bool { vfs::read("/etc/sudoers").map(|t| kcore::sudoers::allowed(t.as_bytes(), user)).unwrap_or(false) }
+
 fn path_op(s: &Session, cmd: &str, arg: &str, what: &str) -> Option<String> {
     let p = vfs::norm(&s.cwd, arg);
     if !vfs::can_write(s.uid, &p) { tprintln!("{}: cannot {} '{}': Permission denied", cmd, what, arg); None } else { Some(p) }
@@ -103,7 +106,10 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
     let args: Vec<&str> = a.iter().copied().filter(|x| !(x.starts_with('-') && x.len() > 1)).collect();
     let has = |c: char| flags.iter().any(|f| f.contains(c));
     match cmd {
-        "fpk" => crate::fpk::run(s.uid, &s.cwd, &args),
+        "accel" => crate::accel::cmd(s.uid, &args),
+        "ventoinha" => crate::power::run(s.uid, &args),
+        "acpi" => crate::power::acpi_cmd(),
+        "fpk" | "pkg" => crate::fpk::run(s.uid, &s.cwd, &args),
         "runlevel" => tprintln!("{}", crate::tty::runlevel()),
         "init" | "telinit" => match args.first().copied() {
             _ if s.uid != 0 => tprintln!("{}: precisa de root (use sudo)", cmd),
