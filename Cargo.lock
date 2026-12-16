@@ -23,6 +23,13 @@ name = "gba"
 version = "0.1.0"
 
 [[package]]
+name = "gba-fe"
+version = "0.1.0"
+dependencies = [
+ "gba",
+]
+
+[[package]]
 name = "hda2133"
 version = "0.1.0"
 

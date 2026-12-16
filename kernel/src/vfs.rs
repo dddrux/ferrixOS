@@ -215,6 +215,10 @@ pub fn mount_entry(path: &str, kind: u8, len: u32, ext: Vec<Ext>) -> bool {
     FS.lock(|f| { f.insert(path.to_string(), if kind == b'5' { Node::Dir } else { Node::Disk(DiskFile { len: len as usize, ext, cache: None }) }); });
     true
 }
+/// Monta uma entrada de /roms (particao FAT16 ROMS). Nao e `persisted`: nunca vai para o indice do HOME; escrever nela troca por copia na RAM.
+pub fn mount_ro(path: &str, dir: bool, len: u32, ext: Vec<Ext>) {
+    FS.lock(|f| { f.insert(path.to_string(), if dir { Node::Dir } else { Node::Disk(DiskFile { len: len as usize, ext, cache: None }) }); });
+}
 /// Formato antigo (tar inteiro): tira o conteudo padrao e insere cada entrada na RAM; o proximo save converte.
 pub fn restore_begin() { FS.lock(|f| { f.remove("/home/live/README"); }) }
 pub fn restore_entry(name: &str, kind: u8, data: Vec<u8>) -> bool {

@@ -105,6 +105,7 @@ pub extern "C" fn kmain() -> ! {
     if opts.nofb { fb::disable() }
     match klog::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("log: desativado - {}", e) }
     match home::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("home: so na memoria - {}", e) }
+    match home::attach_roms() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("roms: indisponivel - {}", e) }
     let st = selftest::run();
     kmod::load_builtin();                                   // drivers internos (drv.rs)
     kelf::load_pack();                                      // modulos externos (.ko) anexados na imagem

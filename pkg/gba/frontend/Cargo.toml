@@ -1,0 +1,11 @@
+[package]
+name = "gba-fe"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "gba"
+path = "src/main.rs"
+
+[dependencies]
+gba = { path = ".." }

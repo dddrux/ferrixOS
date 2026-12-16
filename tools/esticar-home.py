@@ -20,7 +20,8 @@ def main():
             o = 446 + 16 * i
             if mbr[o + 4] == KIND:
                 lba = struct.unpack("<I", mbr[o + 8:o + 12])[0]
-                n = min(total - lba, MAX - lba) & ~7
+                fim = min([struct.unpack("<I", mbr[446 + 16 * j + 8:446 + 16 * j + 12])[0] for j in range(4) if mbr[446 + 16 * j + 4] and struct.unpack("<I", mbr[446 + 16 * j + 8:446 + 16 * j + 12])[0] > lba] + [total])
+                n = min(fim - lba, MAX - lba) & ~7
                 if n < 2 * 65536:
                     sys.exit("dispositivo pequeno demais para o HOME (minimo 64 MiB depois do sistema)")
                 mbr[o + 12:o + 16] = struct.pack("<I", n)

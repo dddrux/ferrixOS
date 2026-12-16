@@ -1,0 +1,160 @@
+//! Leitor FAT16 somente leitura (particao ROMS, /roms): BPB, cadeia de clusters em extents, diretorios com nomes longos (LFN). Logica pura:
+//! o kernel le os setores (`rd`) e a FAT; aqui so se interpreta. Setores sao sempre relativos ao inicio da particao.
+use crate::homefs::Ext;
+use alloc::{format, string::String, vec, vec::Vec};
+
+fn u16le(b: &[u8]) -> u16 { u16::from_le_bytes([b[0], b[1]]) }
+fn u32le(b: &[u8]) -> u32 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) }
+
+#[derive(Clone, Copy, Debug)]
+pub struct Vol { pub spc: u32, pub fat_start: u32, pub fat_sectors: u32, pub root_start: u32, pub root_sectors: u32, pub data_start: u32, pub clusters: u32 }
+
+impl Vol {
+    /// Setor de boot de um FAT16 de 512 B/setor (4085..65524 clusters); qualquer outra coisa e `None`.
+    pub fn parse(s: &[u8]) -> Option<Vol> {
+        if s.len() < 512 || s[510] != 0x55 || s[511] != 0xAA || u16le(&s[11..]) != 512 { return None }
+        let (spc, res, nf, re, fs) = (s[13] as u32, u16le(&s[14..]) as u32, s[16] as u32, u16le(&s[17..]) as u32, u16le(&s[22..]) as u32);
+        let tot = if u16le(&s[19..]) != 0 { u16le(&s[19..]) as u32 } else { u32le(&s[32..]) };
+        if spc == 0 || !spc.is_power_of_two() || res == 0 || nf == 0 || re == 0 || fs == 0 { return None }
+        let root_sectors = (re * 32 + 511) / 512;
+        let root_start = res + nf * fs;
+        let data_start = root_start + root_sectors;
+        if tot <= data_start { return None }
+        let clusters = (tot - data_start) / spc;
+        if !(4085..65525).contains(&clusters) { return None }
+        Some(Vol { spc, fat_start: res, fat_sectors: fs, root_start, root_sectors, data_start, clusters })
+    }
+    /// Extents (juntando clusters vizinhos) da cadeia que comeca em `first`. `None` se a cadeia for quebrada ou tiver laco.
+    pub fn chain(&self, fat: &[u8], first: u32) -> Option<Vec<Ext>> {
+        let (mut v, mut c, mut n): (Vec<Ext>, u32, u32) = (Vec::new(), first, 0);
+        while (2..self.clusters + 2).contains(&c) {
+            n += 1;
+            if n > self.clusters { return None }
+            let s = self.data_start + (c - 2) * self.spc;
+            match v.last_mut() { Some(l) if l.start + l.n == s => l.n += self.spc, _ => v.push(Ext { start: s, n: self.spc }) }
+            let o = c as usize * 2;
+            c = if o + 2 <= fat.len() { u16le(&fat[o..]) as u32 } else { 0 };
+        }
+        if c >= 0xFFF8 { Some(v) } else { None }
+    }
+}
+
+pub struct Item { pub name: String, pub dir: bool, pub size: u32, pub first: u32 }
+
+/// Entradas de um diretorio (bytes crus). Junta o nome longo (se o checksum bater), ignora apagadas, rotulo, `.` e `..`.
+pub fn items(raw: &[u8]) -> Vec<Item> {
+    let (mut out, mut parts): (Vec<Item>, Vec<(u8, u8, [u16; 13])>) = (Vec::new(), Vec::new());
+    for e in raw.chunks_exact(32) {
+        match e[0] { 0 => break, 0xE5 => { parts.clear(); continue } _ => {} }
+        let attr = e[11];
+        if attr == 0x0F {
+            let mut ch = [0u16; 13];
+            for (i, o) in [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30].iter().enumerate() { ch[i] = u16le(&e[*o..]) }
+            if e[0] & 0x40 != 0 { parts.clear() }
+            parts.push((e[0] & 0x1F, e[13], ch));
+            continue;
+        }
+        if attr & 0x08 != 0 { parts.clear(); continue }
+        let sum = e[..11].iter().fold(0u8, |s, &c| ((s & 1) << 7).wrapping_add(s >> 1).wrapping_add(c));
+        let name = if !parts.is_empty() && parts.iter().all(|p| p.1 == sum) {
+            parts.sort_by_key(|p| p.0);
+            let u: Vec<u16> = parts.iter().flat_map(|p| p.2).take_while(|&c| c != 0 && c != 0xFFFF).collect();
+            char::decode_utf16(u).map(|r| r.unwrap_or('?')).collect()
+        } else {
+            let (mut b, x) = (e[..8].to_vec(), &e[8..11]);
+            if b[0] == 0x05 { b[0] = 0xE5 }
+            let t = |s: &[u8], low: bool| -> String { s.iter().take_while(|&&c| c != b' ').map(|&c| if low { c.to_ascii_lowercase() as char } else { c as char }).collect() };
+            let (nm, ex) = (t(&b, e[12] & 8 != 0), t(x, e[12] & 16 != 0));
+            if ex.is_empty() { nm } else { format!("{}.{}", nm, ex) }
+        };
+        parts.clear();
+        if name == "." || name == ".." || name.is_empty() { continue }
+        out.push(Item { name, dir: attr & 0x10 != 0, size: u32le(&e[28..]), first: u16le(&e[26..]) as u32 });
+    }
+    out
+}
+
+pub struct Node { pub path: String, pub dir: bool, pub size: u32, pub ext: Vec<Ext> }
+
+fn read_all(ext: &[Ext], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Result<Vec<u8>, &'static str> {
+    let n: u32 = ext.iter().map(|e| e.n).sum();
+    if n > 2048 { return Err("diretorio grande demais") }
+    let mut b = vec![0u8; n as usize * 512];
+    let mut o = 0;
+    for e in ext { let l = e.n as usize * 512; if !rd(e.start, &mut b[o..o + l]) { return Err("erro de leitura") } o += l }
+    Ok(b)
+}
+
+fn walk(v: &Vol, fat: &[u8], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool, raw: &[u8], pre: &str, depth: u32, out: &mut Vec<Node>) -> Result<(), &'static str> {
+    for it in items(raw) {
+        if out.len() >= 1024 { return Err("muitos arquivos") }
+        let path = format!("{}/{}", pre, it.name);
+        let ext = if it.first < 2 || (!it.dir && it.size == 0) { Some(Vec::new()) } else { v.chain(fat, it.first) };
+        let Some(ext) = ext else { continue }; // cadeia quebrada: pula so este item
+        if it.dir {
+            if depth >= 6 || ext.is_empty() { continue }
+            let sub = read_all(&ext, rd)?;
+            out.push(Node { path: path.clone(), dir: true, size: 0, ext: Vec::new() });
+            walk(v, fat, rd, &sub, &path, depth + 1, out)?;
+        } else if ext.iter().map(|e| e.n as u64 * 512).sum::<u64>() >= it.size as u64 {
+            out.push(Node { path, dir: false, size: it.size, ext });
+        }
+    }
+    Ok(())
+}
+
+/// Percorre a particao toda (ate 6 niveis, 1024 itens). `fat` = a primeira FAT inteira; `rd(setor, buf)` le setores.
+pub fn scan(v: &Vol, fat: &[u8], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Result<Vec<Node>, &'static str> {
+    let mut root = vec![0u8; v.root_sectors as usize * 512];
+    if !rd(v.root_start, &mut root) { return Err("erro de leitura da raiz") }
+    let mut out = Vec::new();
+    walk(v, fat, rd, &root, "", 0, &mut out)?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod t {
+    use super::*;
+    fn ent(name: &[u8; 11], attr: u8, first: u16, size: u32, nt: u8) -> [u8; 32] {
+        let mut e = [0u8; 32]; e[..11].copy_from_slice(name); e[11] = attr; e[12] = nt; e[26..28].copy_from_slice(&first.to_le_bytes()); e[28..32].copy_from_slice(&size.to_le_bytes()); e
+    }
+    fn lfn(name: &str, short: &[u8; 11]) -> [u8; 32] { // um unico pedaco (nome <= 13 letras)
+        let sum = short.iter().fold(0u8, |s, &c| ((s & 1) << 7).wrapping_add(s >> 1).wrapping_add(c));
+        let mut u: Vec<u16> = name.encode_utf16().collect(); u.push(0); u.resize(13, 0xFFFF);
+        let mut e = [0u8; 32]; e[0] = 0x41; e[11] = 0x0F; e[13] = sum;
+        for (i, o) in [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30].iter().enumerate() { e[*o..*o + 2].copy_from_slice(&u[i].to_le_bytes()) }
+        e
+    }
+    /// FAT16 de 1 setor/cluster: reservado 1, 2 FATs de 17, raiz 2 setores (data_start = 1+34+2 = 37), 4100 clusters.
+    fn img() -> Vec<u8> {
+        let ds = 37usize; let mut im = vec![0u8; (ds + 4100) * 512];
+        im[11..13].copy_from_slice(&512u16.to_le_bytes()); im[13] = 1; im[14..16].copy_from_slice(&1u16.to_le_bytes()); im[16] = 2;
+        im[17..19].copy_from_slice(&32u16.to_le_bytes()); im[22..24].copy_from_slice(&17u16.to_le_bytes()); im[32..36].copy_from_slice(&((ds + 4100) as u32).to_le_bytes());
+        im[43..54].copy_from_slice(b"ROMS       "); im[510] = 0x55; im[511] = 0xAA;
+        for (c, v) in [(0usize, 0xFFF8u16), (1, 0xFFFF), (2, 0xFFFF), (3, 6), (4, 0xFFFF), (6, 0xFFFF)] { im[512 + c * 2..514 + c * 2].copy_from_slice(&v.to_le_bytes()) }
+        let short = b"POKEMO~1GBA";
+        let root: Vec<[u8; 32]> = vec![ent(b"ROMS       ", 8, 0, 0, 0), ent(b"DELETED TXT", 0, 9, 5, 0), lfn("Pokemon.gba", short), ent(short, 0x20, 3, 700, 0), ent(b"SUB        ", 0x10, 2, 0, 0)];
+        let mut r = root; r[1][0] = 0xE5;
+        for (i, e) in r.iter().enumerate() { im[35 * 512 + i * 32..35 * 512 + i * 32 + 32].copy_from_slice(e) }
+        let sub = [ent(b".          ", 0x10, 2, 0, 0), ent(b"..         ", 0x10, 0, 0, 0), ent(b"INNER   GBA", 0x20, 4, 512, 0x18)];
+        for (i, e) in sub.iter().enumerate() { im[(ds) * 512 + i * 32..(ds) * 512 + i * 32 + 32].copy_from_slice(e) }
+        im
+    }
+    #[test] fn le_arvore_com_nomes_longos_e_fragmentos() {
+        let im = img(); let v = Vol::parse(&im).unwrap();
+        assert_eq!((v.data_start, v.clusters), (37, 4100));
+        let fat = &im[512..512 + 17 * 512];
+        let mut rd = |s: u32, b: &mut [u8]| { let o = s as usize * 512; b.copy_from_slice(&im[o..o + b.len()]); true };
+        let n = scan(&v, fat, &mut rd).unwrap();
+        let p: Vec<&str> = n.iter().map(|x| x.path.as_str()).collect();
+        assert_eq!(p, ["/Pokemon.gba", "/SUB", "/SUB/inner.gba"]);
+        assert_eq!(n[0].ext, [Ext { start: 38, n: 1 }, Ext { start: 41, n: 1 }]); // clusters 3 e 6: fragmentado
+        assert!(n[1].dir && n[2].size == 512 && n[2].ext == [Ext { start: 39, n: 1 }]);
+    }
+    #[test] fn rejeita_cadeia_com_laco_e_fat_invalido() {
+        let v = Vol::parse(&img()).unwrap();
+        let mut fat = vec![0u8; 512]; fat[6..8].copy_from_slice(&3u16.to_le_bytes()); // 3 -> 3
+        assert!(v.chain(&fat, 3).is_none());
+        assert!(Vol::parse(&[0u8; 512]).is_none());
+    }
+}

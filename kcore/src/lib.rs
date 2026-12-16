@@ -3,6 +3,7 @@
 extern crate alloc;
 pub mod e820;
 pub mod fat;
+pub mod fatfs;
 pub mod frame;
 pub mod heap;
 pub mod home;

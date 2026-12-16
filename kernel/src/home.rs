@@ -17,7 +17,10 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// Chamado pelo vfs a cada alteracao.
 pub fn touch(p: &str) { if p.starts_with("/home/") || p.starts_with("/root/") { DIRTY.store(true, Ordering::SeqCst) } }
 /// Setores de um arquivo apagado/substituido: so voltam a ser usados depois do proximo commit do indice (o anterior ainda os referencia).
-pub fn release(ext: &[Ext]) { ST.lock(|s| if let Some(s) = s { s.pending.extend_from_slice(ext) }) }
+/// Extents da particao ROMS (somente leitura) levam este bit em `start`: nunca entram no alocador do HOME.
+const RFLAG: u32 = 0x8000_0000;
+static RM: IrqLock<Option<(u8, u64)>> = IrqLock::new(None);
+pub fn release(ext: &[Ext]) { ST.lock(|s| if let Some(s) = s { s.pending.extend(ext.iter().copied().filter(|e| e.start & RFLAG == 0)) }) }
 
 fn buffer(n: usize) -> Result<Vec<u8>, &'static str> {
     let mut v = Vec::new(); v.try_reserve_exact(n).map_err(|_| "sem memoria")?; v.resize(n, 0); Ok(v)
@@ -27,13 +30,15 @@ fn dev() -> Result<(u8, u64), &'static str> { ST.lock(|s| s.as_ref().map(|s| (s.
 /// Le `len` bytes a partir de `off` do conteudo de um arquivo guardado em `ext` (so os setores necessarios).
 pub fn read_ext(ext: &[Ext], off: usize, len: usize) -> Result<Vec<u8>, &'static str> {
     if len == 0 { return Ok(Vec::new()) }
-    let (drive, base) = dev()?;
+    let (h, rm) = (dev(), RM.lock(|r| *r));
     let (s0, s1) = (off / 512, (off + len - 1) / 512);
     let mut buf = buffer((s1 - s0 + 1) * 512)?;
     let mut ls = 0usize;
     for e in ext {
         let (a, b) = (ls.max(s0), (ls + e.n as usize).min(s1 + 1));
-        if a < b { bios::read(drive, base + e.start as u64 + (a - ls) as u64, &mut buf[(a - s0) * 512..(b - s0) * 512]).map_err(|_| "erro de leitura do HOME")?; }
+        if a < b {
+            let (drive, base, st) = if e.start & RFLAG != 0 { let (d, x) = rm.ok_or("sem particao ROMS")?; (d, x, e.start & !RFLAG) } else { let (d, x) = h?; (d, x, e.start) };
+            bios::read(drive, base + st as u64 + (a - ls) as u64, &mut buf[(a - s0) * 512..(b - s0) * 512]).map_err(|_| "erro de leitura do HOME")?; }
         ls += e.n as usize;
     }
     if ls <= s1 { return Err("HOME inconsistente") }
@@ -203,3 +208,28 @@ fn write() -> Result<(), &'static str> {
 }
 /// `save` para os caminhos sem retorno (shell, desligar).
 pub fn save_quiet() { if let Err(e) = save() { if e != "sem particao HOME" { crate::kprintln!("home: NAO salvo - {}", e) } } }
+
+/// Monta /roms (somente leitura) com a particao FAT16 de rotulo ROMS (tipo 0x06/0x0E, criada por tools/criar-roms.py). O diretorio /roms sempre existe.
+pub fn attach_roms() -> Result<String, &'static str> {
+    vfs::mount_ro("/roms", true, 0, Vec::new());
+    let drive = bios::boot_drive();
+    let parts = kcore::fat::mbr_parts(bios::boot_sector()).ok_or("sem tabela de particoes")?;
+    let mut sec = buffer(512)?;
+    for p in parts.iter().filter(|p| (p.kind == 0x06 || p.kind == 0x0E) && p.sectors >= 4096) {
+        let lba = p.lba as u64;
+        if bios::read(drive, lba, &mut sec).is_err() || &sec[43..54] != b"ROMS       " { continue }
+        let v = kcore::fatfs::Vol::parse(&sec).ok_or("ROMS nao e FAT16")?;
+        let mut fat = buffer(v.fat_sectors as usize * 512)?;
+        bios::read(drive, lba + v.fat_start as u64, &mut fat).map_err(|_| "erro de leitura da FAT")?;
+        let mut rd = |s: u32, b: &mut [u8]| bios::read(drive, lba + s as u64, b).is_ok();
+        let mut n = 0;
+        for x in kcore::fatfs::scan(&v, &fat, &mut rd)? {
+            let ext = x.ext.iter().map(|e| Ext { start: e.start | RFLAG, n: e.n }).collect();
+            vfs::mount_ro(&format!("/roms{}", x.path), x.dir, x.size, ext);
+            if !x.dir { n += 1 }
+        }
+        RM.lock(|r| *r = Some((drive, lba)));
+        return Ok(format!("roms: {} arquivos em /roms ({} MiB, somente leitura)", n, p.sectors >> 11));
+    }
+    Err("sem particao ROMS")
+}

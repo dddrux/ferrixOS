@@ -57,6 +57,8 @@ pkg-tinygl:
 # pacote gba: testa o nucleo no PC e gera out/pkg/gba.fpk
 pkg-gba:
 	cargo test -q -p gba
+	cargo build -q --release -p gba-fe --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/gba pkg/gba/rootfs/usr/bin/gba
 	python3 tools/mkfpk.py pkg/gba $(OUT)/pkg/gba.fpk
 
 .PHONY: pkg-tinygl pkg-gba userland all test test-image run clean FORCE

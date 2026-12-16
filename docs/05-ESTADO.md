@@ -20,6 +20,7 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - Wi-Fi Broadcom (`14e4:4312` = BCM4311 G-PHY rev. 8; `14e4:4315` = BCM4312 LP-PHY rev. 1): IDs reconhecidos; faltam SSB/BCMA, firmware b43, microcódigo, PHY/MAC e associação. Rádio permanece desativado.
 - `browse http://...`: cliente textual HTTP/1.x, Content-Length e chunked, limite 8 KiB; sem TLS/HTTPS e sem seguir redirects. TCP ainda é experimental e suporta uma conexão cliente.
 - GBA (`pkg/gba`): CPU ARM/Thumb pronta (0.3.4, testada no PC); falta resto da BIOS HLE, PPU modos 0-5/sprites, DMA, timers, IRQ, som, save; falta o binário `/usr/bin/gba` (frontend userland: fb0 + evdev) e o launcher no `rx.c` que lista `usr/share/applications/*.desktop`; instalador de `.fpk` ainda não existe.
+- ROMS (`/roms`): `kcore/src/fatfs.rs` (leitor FAT16 RO com nomes longos, testado no PC) + `home::attach_roms` monta a partição de rótulo ROMS (tipo 0x06, criada por `tools/criar-roms.py`) no tmpfs como `Node::Disk` com extents marcados por `RFLAG` (bit 31); `vfs::mount_ro`. Falta testar no QEMU/pendrive. Uso: `gba /roms/jogo.gba`.
 - Webcam UVC, bateria/EC, ventoinha, emuladores (roadmap 6–7).
 - KAPI v1: `dma_alloc` assume físico==virtual.
 
