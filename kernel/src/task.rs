@@ -87,6 +87,14 @@ fn alloc_tid() -> Option<u32> {
 }
 fn add(t: Box<Task>) { irqs_off(|| s().tasks.push(t)) }
 
+/// Encerra outro processo (todas as threads do grupo `tgid`) como `kill -9`. Recusa o proprio grupo e o init.
+pub fn kill_group(tgid: u32, status: i32) -> bool {
+    if tgid <= 1 || tgid == cur().tgid { return false }
+    let found = irqs_off(|| { let mut f = false;
+        for t in s().tasks.iter_mut() { if t.tgid == tgid && t.state != State::Zombie { t.state = State::Zombie; t.status = status; t.fds.clear(); t.aspace.take(); f = true } }
+        f });
+    if found { wake_all() } found
+}
 pub fn wake_all() { for t in s().tasks.iter_mut() { if t.state == State::Waiting { t.state = State::Ready } } }
 
 /// Retorna uma fotografia dos processos sem expor referencias ao escalonador.

@@ -11,7 +11,7 @@ ICONS = [  # (ID, nome-do-png-no-tema)
  ("POWER","system-shutdown"),("FILE","text-x-generic"),("HOME","user-home"),("DESK","user-desktop"),
  ("UP","go-up"),("BACK","go-previous"),("NEWDIR","folder-new"),("DEL","edit-delete"),
  ("ACC","applications-accessories"),("SYS","applications-system"),("UTIL","applications-utilities"),
- ("EXE","application-x-executable"),("SAVE","document-save"),("OPEN","document-open"),
+ ("EXE","application-x-executable"),("TASKS","preferences-system-windows"),("STOP","process-stop"),("SAVE","document-save"),("OPEN","document-open"),
 ]
 BIG = [("HOME","user-home"),("TERM","utilities-terminal"),("NOTES","accessories-text-editor")]  # area de trabalho, 32px
 root = sys.argv[1]

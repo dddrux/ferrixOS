@@ -128,7 +128,7 @@ pub fn lseek(fd: u32, off: i32, whence: u32) -> i32 {
     if n < 0 { return EINVAL } o.off = n as u32; n as i32
 }
 
-pub const FBIO_FONT: u32 = 0x46F0;
+pub const FBIO_FONT: u32 = 0x46F0; pub const FBIO_SETMODE: u32 = 0x46F1; pub const FBIO_MODES: u32 = 0x46F2;
 pub fn ioctl(fd: u32, req: u32, arg: u32) -> i32 {
     let f = match get(fd) { Ok(f) => f, Err(e) => return e };
     match &f.get().obj {
@@ -138,7 +138,10 @@ pub fn ioctl(fd: u32, req: u32, arg: u32) -> i32 {
             match req {
                 kcore::fbdev::FBIOGET_VSCREENINFO => r(&kcore::fbdev::var_info(&m)), kcore::fbdev::FBIOGET_FSCREENINFO => r(&kcore::fbdev::fix_info(&m)),
                 kcore::fbdev::FBIOPUT_VSCREENINFO | kcore::fbdev::FBIOPAN_DISPLAY | kcore::fbdev::FBIOBLANK => 0,
-                FBIO_FONT => r(fb::font()), 0x40044620 => { fb::wait_vsync(); 0 } /* FBIO_WAITFORVSYNC */, _ => ENOTTY,
+                FBIO_FONT => r(fb::font()),
+                FBIO_SETMODE => if fb::set_mode(arg & 0xFFFF, arg >> 16) { 0 } else { EINVAL },
+                FBIO_MODES => { let mut b = [0u8; 64]; for (i, (w, h)) in fb::modes().iter().take(8).enumerate() { b[i * 8..i * 8 + 4].copy_from_slice(&w.to_le_bytes()); b[i * 8 + 4..i * 8 + 8].copy_from_slice(&h.to_le_bytes()); } r(&b) }
+                0x40044620 => { fb::wait_vsync(); 0 } /* FBIO_WAITFORVSYNC */, _ => ENOTTY,
             }
         }
         Obj::Ev(d) => {

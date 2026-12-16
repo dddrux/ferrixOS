@@ -113,7 +113,7 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         243 => match me.aspace.clone() { Some(x) => match task::tls_from_user(x.get(), a) { Ok(dsc) => { me.tls = dsc; crate::gdt::set_tls(dsc); 0 } Err(e) => e }, None => EFAULT },
         258 => { me.clear_tid = a; me.tid as i32 }
         174 | 175 | 119 | 186 | 191 => 0,                                         // sigaction/sigprocmask/sigreturn/sigaltstack/ugetrlimit: aceita e ignora (sem entrega de sinais ainda)
-        37 => if a == me.tgid { task::exit_task(b as i32 & 0x7F, true) } else { ESRCH },
+        37 => if a == me.tgid { task::exit_task(b as i32 & 0x7F, true) } else if task::kill_group(a, 128 + (b as i32 & 0x7F)) { 0 } else { ESRCH },
         n => { kprintln!("[{}] syscall {} nao implementada", me.tid, n); ENOSYS }
     };
     f.tf.eax = r as u32;

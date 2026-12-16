@@ -109,6 +109,41 @@ fn find_mode() -> Option<(u32, Mode)> {
     best.map(|(_, n, m)| (n, m))
 }
 
+/// Todos os modos aceitaveis (um por resolucao de WANT), para o app de ajustes.
+fn list_modes() -> Vec<(u32, Mode)> {
+    let (info, mi) = (LOW_BUF, LOW_BUF + 0x400);
+    let mut out: Vec<(u32, Mode)> = Vec::new();
+    unsafe { for (i, b) in b"VBE2".iter().enumerate() { write_volatile((info + i) as *mut u8, *b) } }
+    if vbe(0x4F00, 0, 0, info as u32).is_none() || rd32(info) != 0x4153_4556 { return out }
+    let p = rd32(info + 14); let list = ((p >> 16) as usize) * 16 + (p & 0xFFFF) as usize;
+    for k in 0..256 {
+        let n = rd16(list + k * 2); if n == 0xFFFF { break }
+        if vbe(0x4F01, 0, n, mi as u32).is_none() { continue }
+        let (attr, model, bpp) = (rd16(mi), rd8(mi + 27), rd8(mi + 25));
+        if attr & 0x91 != 0x91 || model != 6 || bpp != 32 { continue }
+        if (rd8(mi + 31), rd8(mi + 32), rd8(mi + 33), rd8(mi + 34), rd8(mi + 35), rd8(mi + 36)) != (8, 16, 8, 8, 8, 0) { continue }
+        let (w, h, base) = (rd16(mi + 18), rd16(mi + 20), rd32(mi + 40));
+        if !(0xC000_0000..0xFF80_0000).contains(&base) || !WANT.contains(&(w, h)) { continue }
+        if out.iter().any(|(_, m)| m.w == w && m.h == h) { continue }
+        out.push((n, Mode { w, h, bpp, pitch: rd16(mi + 16), base }));
+    }
+    out
+}
+/// Resolucoes disponiveis (maior primeiro).
+pub fn modes() -> Vec<(u32, u32)> { let mut v: Vec<(u32, u32)> = list_modes().iter().map(|(_, m)| (m.w, m.h)).collect(); v.sort_by(|a, b| (b.0 * b.1).cmp(&(a.0 * a.1))); v }
+/// Troca a resolucao em execucao (so com o framebuffer ligado). O console de texto e refeito no novo tamanho.
+pub fn set_mode(w: u32, h: u32) -> bool {
+    let s = st(); if !s.on { return false }
+    let Some((n, m)) = list_modes().into_iter().find(|(_, m)| m.w == w && m.h == h) else { return false };
+    if vbe(0x4F02, n | 0x4000, 0, 0).is_none() { return false }
+    s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
+    let (cw, ch) = (GW * s.scale, GH * s.scale);
+    s.w = m.w as usize / cw; s.h = m.h as usize / ch;
+    s.ox = (m.w as usize - s.w * cw) / 2; s.oy = (m.h as usize - s.h * ch) / 2;
+    s.cells = vec![0x0720; s.w * s.h]; s.wallpaper.clear();
+    fill_rect(0, 0, m.w as usize, m.h as usize, 0); true
+}
+
 /// Liga o framebuffer (se a BIOS tiver um modo aceitavel). Chamar depois de `bios::init` e `paging::init`; sem modo = continua em texto.
 pub fn init() {
     let s = st(); dump_font(&mut s.font);

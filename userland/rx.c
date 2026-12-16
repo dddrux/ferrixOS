@@ -19,7 +19,7 @@ static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==
 static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i]=s[i];d[i]=0;}
 static char*utoa(u32 v,char*o){char t[12];int n=0;do{t[n++]='0'+v%10;v/=10;}while(v);int i=0;while(n)o[i++]=t[--n];o[i]=0;return o;}
 
-enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
+enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
 static int W,H,PITCH; static u32*fb,*scn; static u8 font[4096];
 static int cx0,cy0,cx1,cy1;                       // retangulo de recorte
 static int dx0,dy0,dx1,dy1;                        // area suja (dx1<=dx0 = limpa)
@@ -76,14 +76,14 @@ typedef struct{char l[TL][TC];unsigned char pl[TL];int n,cx,pc;char cwd[96];unsi
 static const char*home_(void){return uid_==0?"/root":"/home/live";}
 static Win ws[MAXW]; static int zo[MAXW],nz,focus=-1; static Term tm[MAXT]; static int quit_req;
 static int mx,my; static int menu_open;       // menu_open = niveis abertos (0 fechado, 1 raiz, 2 raiz+submenu)
-enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8};
+enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8,A_TASKS};
 static int mwin,dk=-1,tw=-1; static long dt,tl;
 typedef struct{const char*t;int ic,act;const void*sub;}MI; typedef struct{const MI*it;int x,y,w,h,sel;}Mn; static Mn mn[2];
 #define SEP(m) ((m)->t[0]=='-'&&!(m)->t[1])
 static int mih(const MI*m){return SEP(m)?7:22;}
-static int wicon(int t){return t==T_TERM?IC_TERM:t==T_CLOCK?IC_CLOCK:t==T_NOTES?IC_NOTES:t==T_CALC?IC_CALC:t==T_FILES?IC_FILES:t==T_APPEAR?IC_SYS:IC_ABOUT;}
+static int wicon(int t){return t==T_TERM?IC_TERM:t==T_CLOCK?IC_CLOCK:t==T_NOTES?IC_NOTES:t==T_CALC?IC_CALC:t==T_FILES?IC_FILES:t==T_APPEAR?IC_SYS:t==T_TASKS?IC_TASKS:IC_ABOUT;}
 static const MI m_acc[]={{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"Relogio",IC_CLOCK,A_CLOCK,0},{0}};
-static const MI m_sys[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{0}};
+static const MI m_sys[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Gerenciador de Tarefas",IC_TASKS,A_TASKS,0},{0}};
 static const MI m_win[]={{"Maximizar/Restaurar",IC_UP,A_WMAX,0},{"Minimizar",IC_BACK,A_WMIN,0},{"-",0,0,0},{"Fechar",IC_DEL,A_WCLOSE,0},{0}};
 // menu do botao direito no app de arquivos (acoes 150..155)
 static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{0}};
@@ -116,7 +116,7 @@ static void wdamage(int i){Win*w=&ws[i];damage(w->x,w->y,w->w,w->h);}
 static void set_focus(int i){ if(focus==i)return; if(focus>=0&&ws[focus].used)wdamage(focus); focus=i; if(i>=0){raise_win(i);wdamage(i);} }
 static void focus_top(void){ for(int k=nz-1;k>=0;k--)if(!ws[zo[k]].min){set_focus(zo[k]);return;} focus=-1; }
 static int add_win(int type){
-  if(type==T_APPEAR)for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==T_APPEAR){ ws[k].min=0; set_focus(k); wdamage(k); return k; }
+  if(type==T_APPEAR||type==T_TASKS)for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==type){ ws[k].min=0; set_focus(k); wdamage(k); return k; }
   int i=-1;for(int k=0;k<MAXW;k++)if(!ws[k].used){i=k;break;} if(i<0)return -1; Win*w=&ws[i]; memset(w,0,sizeof*w);
   int n=nz; w->used=1;w->type=type;w->x=40+(n%8)*28;w->y=30+(n%8)*24;
   if(type==T_TERM){ int ti=-1; for(int t=0;t<MAXT;t++){int u=0;for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==T_TERM&&ws[k].ti==t)u=1; if(!u){ti=t;break;}}
@@ -160,7 +160,7 @@ static void run_cmd(Term*t,char*line){
   else if(seq(c,"term")||seq(c,"xterm"))add_win(T_TERM);
   else if(seq(c,"clock"))add_win(T_CLOCK);
   else if(seq(c,"files"))add_win(T_FILES); else if(seq(c,"notes"))add_win(T_NOTES); else if(seq(c,"calc"))add_win(T_CALC);
-  else if(seq(c,"about")){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=4; }
+  else if(seq(c,"about")){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=5; }
   else if(seq(c,"exit"))t->pc=-1;
   else {ts(t,c);ts(t,": comando nao encontrado\n");} }
 static void term_key(int wi,int code){ Win*w=&ws[wi]; Term*t=&tm[w->ti];
@@ -294,9 +294,10 @@ static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows
   for(int i=0;i<3;i++){ icon(cx+8,cy+34+i*24,si[i]); text(cx+30,cy+34+i*24,sn[i],0xd0d8e0,-1,1); }
   for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); text(cx+150,y+2,f->n[k],0xffffff,-1,1); }
   fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0)scpy(s,f->n[f->sel],44); else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }
-static void cfg_load(void);
+static void cfg_load(void); static void tasks_refresh(int tab);
 static int app_init(Win*w,int type){
   if(type==T_NOTES){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=520;w->h=TH+330; Note*N=&nt[t]; if(pend){scpy(N->path,pend,96);pend=0;} else {scpy(N->path,home_(),96);scat(N->path,"/notas.txt",96);} note_load(N); note_title(w); }
+  else if(type==T_TASKS){ w->w=560; w->h=TH+380; scpy(w->title,"Gerenciador de Tarefas",24); tasks_refresh(0); }
   else if(type==T_APPEAR){ w->w=600; w->h=TH+456; scpy(w->title,"Ajustes",24); cfg_load(); }
   else if(type==T_CALC){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=240;w->h=TH+256; scpy(w->title,"Calculadora",24); Calc*c=&cl[t]; memset(c,0,sizeof*c); scpy(c->ent,"0",16); c->fresh=1; }
   else { int t=slot(type,3); if(t<0)return -1; w->ti=t; w->w=560;w->h=TH+340; scpy(w->title,"Arquivos",24); Fm*f=&fm[t]; memset(f,0,sizeof*f); scpy(f->path,home_(),96); fm_load(f); }
@@ -323,12 +324,12 @@ static void app_key(int wi,int code){ Win*w=&ws[wi]; int ty=w->type;
     else if(code==28&&f->sel>=0)fm_open(f,f->sel); else if(code==14)fm_cd(f,".."); else if(code==111)fm_del(f); else if(code==63)fm_load(f); else if(ctrl&&kchar(code)=='n')fm_mkdir(f); else if(ctrl&&kchar(code)=='c')fm_clip(f,0); else if(ctrl&&kchar(code)=='x')fm_clip(f,1); else if(ctrl&&kchar(code)=='v')fm_paste(f);
     if(f->sel>=0){ if(f->sel<f->top)f->top=f->sel; if(f->sel>=f->top+rows)f->top=f->sel-rows+1; } }
   wdamage(wi); }
-// ---- Ajustes (layout GNOME: barra lateral + grupos). Paginas (w->ti): 0 Aparencia, 1 Teclado, 2 Rede, 3 Sistema, 4 Sobre. ----
-static void setwp(int n);
+// ---- Ajustes (layout GNOME: barra lateral + grupos). Paginas (w->ti): 0 Aparencia, 1 Teclado, 2 Tela, 3 Rede, 4 Sistema, 5 Sobre. ----
+static int ttop,tsel=-1,tselpid=-1; static void setwp(int n); static void apply_res(int nw,int nh); static void modes_load(void); static int nmodes,mdw[8],mdh[8];
 #define NWP 4
 static u32*wp_thumb(int n);
-#define NPG 5
-static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Rede","Sistema","Sobre"};
+#define NPG 6
+static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Tela","Rede","Sistema","Sobre"};
 static const char*const wpn[NWP+1]={"Padrao","Lago","Aurora","Crepusculo","Ondas"};
 static int alen(const char*s){ int n=0; while(s[n])n++; return n; }
 static void abtn(int x,int y,int w,int h,const char*t,int on){ fill(x,y,w,h,on?acc:0x39414d); box(x,y,w,h,0x7d8896); text(x+(w-8*alen(t))/2,y+(h-16)/2,t,0xffffff,-1,1); }
@@ -376,9 +377,14 @@ static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||p
       if(wp==i){ rfill(x-2,y-2,116,2,0xffffff); rfill(x-2,y+62,116,2,0xffffff); rfill(x-2,y-2,2,66,0xffffff); rfill(x+112,y-2,2,66,0xffffff); }
       text(x,y+64,wpn[i],0xd0d0d0,-1,1); } }
   else if(pg==1){ grp(PX,Y_THEME,PW,1); text(PX+12,Y_THEME+12,"Layout do teclado",0xe6e6e6,-1,1); abtn(bx,Y_THEME+8,70,24,"ABNT2",abnt2); abtn(bx+80,Y_THEME+8,70,24,"US",!abnt2); }
-  else if(pg==2){ grp(PX,Y_THEME-8,PW,2); crow(PX,Y_THEME-8,PW,0,"Wi-Fi",i_wst); crow(PX,Y_THEME-8,PW,1,"Rede sem fio",i_ssid);
+  else if(pg==2){ int y1=Y_THEME-8; grp(PX,y1,PW,1); crow(PX,y1,PW,0,"Resolucao atual",i_res);
+    text(PX,y1+RH+14,"Resolucoes disponiveis",0xb0b8c2,-1,1); int y2=y1+RH+36; fill(PX,y2,PW,(nmodes?nmodes:1)*RH,0x363b44);
+    if(!nmodes)text(PX+12,y2+9,"Nenhuma outra resolucao disponivel",0x9aa3ad,-1,1);
+    for(int i=0;i<nmodes;i++){ char t[24],n[12]; scpy(t,utoa(mdw[i],n),24); scat(t," x ",24); scat(t,utoa(mdh[i],n),24); int cu=(mdw[i]==W&&mdh[i]==H);
+      if(i)fill(PX+8,y2+i*RH,PW-16,1,0x2b2f36); text(PX+12,y2+i*RH+9,t,0xe6e6e6,-1,1); abtn(PX+PW-12-90,y2+i*RH+5,90,24,cu?"Atual":"Aplicar",cu); } }
+  else if(pg==3){ grp(PX,Y_THEME-8,PW,2); crow(PX,Y_THEME-8,PW,0,"Wi-Fi",i_wst); crow(PX,Y_THEME-8,PW,1,"Rede sem fio",i_ssid);
     int y2=Y_THEME-8+2*RH+14; grp(PX,y2,PW,6); crow(PX,y2,PW,0,"Endereco IP",i_ip); crow(PX,y2,PW,1,"Mascara",i_mask); crow(PX,y2,PW,2,"Gateway",i_gw); crow(PX,y2,PW,3,"DNS",i_dns); crow(PX,y2,PW,4,"MAC (eth0)",i_mac); crow(PX,y2,PW,5,"DHCP",i_dhcp); }
-  else if(pg==3){ int y1=Y_THEME-8; grp(PX,y1,PW,5); crow(PX,y1,PW,0,"Memoria total",i_mem); crow(PX,y1,PW,1,"Memoria livre",i_free); crow(PX,y1,PW,2,"Processos",i_proc); crow(PX,y1,PW,3,"Tempo ligado",i_up); crow(PX,y1,PW,4,"Processador",i_cpu);
+  else if(pg==4){ int y1=Y_THEME-8; grp(PX,y1,PW,5); crow(PX,y1,PW,0,"Memoria total",i_mem); crow(PX,y1,PW,1,"Memoria livre",i_free); crow(PX,y1,PW,2,"Processos",i_proc); crow(PX,y1,PW,3,"Tempo ligado",i_up); crow(PX,y1,PW,4,"Processador",i_cpu);
     int y2=y1+5*RH+14; fill(PX,y2,PW,56,0x363b44); text(PX+12,y2+8,"Uso da memoria do sistema",0xe6e6e6,-1,1); int bw=PW-24; fill(PX+12,y2+32,bw,12,0x23272e);
     u32 us=ht_kb>hf_kb?ht_kb-hf_kb:0; int fw=ht_kb>63?(int)((us>>6)*bw/(ht_kb>>6)):0; if(fw>bw)fw=bw; if(fw>0)fill(PX+12,y2+32,fw,12,acc); }
   else { int px=cx+150+(cw-150-6*32)/2; text(px,cy+44,"Ferrix",acc,-1,4);
@@ -386,14 +392,60 @@ static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||p
     int y2=y1+4*RH+14; grp(PX,y2,PW,4); crow(PX,y2,PW,0,"Nome do SO","Ferrix"); crow(PX,y2,PW,1,"Tipo do SO","32 bits (i686)"); crow(PX,y2,PW,2,"Kernel",i_kern); crow(PX,y2,PW,3,"Sistema de janelas","rx"); } }
 #define IN(x,y,ww,hh) (mx>=(x)&&mx<(x)+(ww)&&my>=(y)&&my<(y)+(hh))
 static void appear_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; (void)ch;
-  for(int i=0;i<NPG;i++)if(IN(cx+6,cy+8+i*RH,138,30)){ w->ti=i; cfg_load(); wdamage(wi); return; }
+  for(int i=0;i<NPG;i++)if(IN(cx+6,cy+8+i*RH,138,30)){ w->ti=i; cfg_load(); if(i==2)modes_load(); wdamage(wi); return; }
   int bx=PX+PW-12-150;
   if(w->ti==0){ if(IN(bx,Y_THEME+8,70,24)&&!light){light=1;damage(0,0,W,H);} else if(IN(bx+80,Y_THEME+8,70,24)&&light){light=0;damage(0,0,W,H);}
     for(int i=0;i<NACC;i++)if(IN(PX+12+(i%6)*65,Y_ACC+(i/6)*28,56,22)){acc=accs[i];damage(0,0,W,H);}
     for(int i=0;i<=NWP&&i<6;i++)if(IN(PX+12+(i%3)*128,Y_WP+8+(i/3)*80,112,62)){ setwp(i); damage(0,0,W,H); } }
-  else if(w->ti==1){ if(IN(bx,Y_THEME+8,70,24))abnt2=1; else if(IN(bx+80,Y_THEME+8,70,24))abnt2=0; wdamage(wi); } }
+  else if(w->ti==1){ if(IN(bx,Y_THEME+8,70,24))abnt2=1; else if(IN(bx+80,Y_THEME+8,70,24))abnt2=0; wdamage(wi); }
+  else if(w->ti==2){ int y2=Y_THEME-8+RH+36; for(int i=0;i<nmodes;i++)if(IN(PX+PW-12-90,y2+i*RH+5,90,24)){ apply_res(mdw[i],mdh[i]); return; } } }
+// ---- Gerenciador de Tarefas: Aplicativos (janelas do rx), Processos (/proc/tasks), Desempenho (historico) e Rede ----
+typedef struct{int pid,ppid,uid;char st;char name[20];}Pr;
+static Pr pr[64]; static int npr,nthr; static u8 mh[60],ph[60]; static char tmsg[40];
+static int pint(const char**p){ while(**p==' ')(*p)++; int v=0; while(**p>='0'&&**p<='9'){v=v*10+(**p-'0');(*p)++;} return v; }
+static void tasks_refresh(int tab){ static char tb[6144]; rdfile("/proc/tasks",tb,sizeof tb); npr=nthr=0; const char*p=tb; while(*p&&*p!='\n')p++;
+  while(*p=='\n'){ p++; if(!*p)break; int tid=pint(&p),tg=pint(&p),pp=pint(&p),ui=pint(&p); pint(&p); while(*p==' ')p++; char st=*p; while(*p&&*p!=' ')p++; while(*p==' ')p++;
+    char nm[20]; int n=0; while(*p&&*p!=' '&&*p!='\n'&&n<19)nm[n++]=*p++; nm[n]=0; while(*p&&*p!='\n')p++;
+    nthr++; if(tid==tg&&npr<64){ Pr*q=&pr[npr++]; q->pid=tg;q->ppid=pp;q->uid=ui;q->st=st;scpy(q->name,nm,20); } }
+  rdfile("/proc/meminfo",tb,sizeof tb); u32 ht=kbf(tb,"HeapTotal"),hf=kbf(tb,"HeapFree"); int pc=(ht>63&&ht>hf)?(int)(((ht-hf)>>6)*100/(ht>>6)):0; if(pc>100)pc=100;
+  memmove(mh,mh+1,59); mh[59]=pc; memmove(ph,ph+1,59); ph[59]=npr>100?100:npr; if(tab>=2)cfg_load(); }
+static const char*const tab_n[4]={"Aplicativos","Processos","Desempenho","Rede"};
+static int wlist(int*ix){ int n=0; for(int i=0;i<MAXW;i++)if(ws[i].used)ix[n++]=i; return n; }
+static void tcol(int x,int y,const char*s,int maxc,u32 c){ char t[40]; if(maxc<1)return; scpy(t,s,maxc+1<40?maxc+1:40); text(x,y,t,c,-1,1); }
+static void graph(int x,int y,int w,int h,const u8*d){ fill(x,y,w,h,0x23272e); for(int g=1;g<4;g++)fill(x,y+h*g/4,w,1,0x2f343c); int bw=(w-8)/60; if(bw<1)bw=1;
+  for(int i=0;i<60;i++){ int hh=d[i]*(h-8)/100; if(hh>0)fill(x+4+i*(w-8)/60,y+h-4-hh,bw,hh,acc); } box(x,y,w,h,0x4a515c); }
+static void dtasks(Win*w,int cx,int cy,int cw,int ch){ int tab=w->ti; if(tab<0||tab>3)tab=0; char a[16],b[16]; int ix[MAXW],nw=wlist(ix);
+  fill(cx,cy,cw,ch,0x2b2f36);
+  for(int i=0;i<4;i++){ int x=cx+8+i*100; fill(x,cy+6,96,24,i==tab?0x363b44:0x23272e); if(i==tab)fill(x,cy+28,96,2,acc); text(x+(96-8*alen(tab_n[i]))/2,cy+11,tab_n[i],i==tab?0xffffff:0x9aa3ad,-1,1); }
+  int ly=cy+36,lh=ch-36-60,by=cy+ch-52,vis=(lh-20)/20,bx=cx+cw-8;
+  if(tab<2){ fill(cx+8,ly,cw-16,lh,0x363b44); fill(cx+8,ly,cw-16,20,0x23272e);
+    if(tab==0){ text(cx+16,ly+2,"Tarefa",0xb0b8c2,-1,1); text(cx+cw-140,ly+2,"Status",0xb0b8c2,-1,1);
+      for(int r=0;r<vis;r++){ int k=ttop+r; if(k>=nw)break; int y=ly+20+r*20; Win*q=&ws[ix[k]]; if(k==tsel)fill(cx+8,y,cw-16,20,acc); icon(cx+14,y+2,wicon(q->type)); tcol(cx+34,y+2,q->title,(cw-200)/8,0xe6e6e6);
+        text(cx+cw-140,y+2,q->min?"Minimizada":(ix[k]==focus?"Em foco":"Executando"),k==tsel?0xffffff:0x9aa3ad,-1,1); }
+      abtn(bx-110,by,110,26,"Nova tarefa",0); abtn(bx-242,by,124,26,"Alternar para",0); abtn(bx-390,by,140,26,"Finalizar tarefa",0); }
+    else { text(cx+16,ly+2,"Nome",0xb0b8c2,-1,1); text(cx+cw-330,ly+2,"PID",0xb0b8c2,-1,1); text(cx+cw-270,ly+2,"Usuario",0xb0b8c2,-1,1); text(cx+cw-190,ly+2,"PPID",0xb0b8c2,-1,1); text(cx+cw-120,ly+2,"Estado",0xb0b8c2,-1,1);
+      for(int r=0;r<vis;r++){ int k=ttop+r; if(k>=npr)break; int y=ly+20+r*20; Pr*q=&pr[k]; u32 c=pr[k].pid==tselpid?0xffffff:0xe6e6e6; if(q->pid==tselpid)fill(cx+8,y,cw-16,20,acc);
+        tcol(cx+16,y+2,q->name,(cw-360)/8,c); text(cx+cw-330,y+2,utoa(q->pid,a),c,-1,1); text(cx+cw-270,y+2,q->uid?utoa(q->uid,b):"root",c,-1,1); text(cx+cw-190,y+2,utoa(q->ppid,a),c,-1,1);
+        text(cx+cw-120,y+2,q->st=='Z'?"Encerrado":q->st=='S'?"Aguardando":"Executando",c,-1,1); }
+      abtn(bx-160,by,160,26,"Finalizar processo",0); } }
+  else if(tab==2){ int bw=(cw-32)/2; char t[40]; scpy(t,"Uso de memoria  ",40); scat(t,utoa(mh[59],a),40); scat(t,"%",40); text(cx+8,cy+38,t,0xe6e6e6,-1,1); text(cx+24+bw,cy+38,"Processos",0xe6e6e6,-1,1);
+    graph(cx+8,cy+56,bw,100,mh); graph(cx+24+bw,cy+56,bw,100,ph); int y=cy+170; grp(cx+8,y,cw-16,4);
+    crow(cx+8,y,cw-16,0,"Processos",utoa(npr,a)); crow(cx+8,y,cw-16,1,"Tarefas (threads)",utoa(nthr,a)); crow(cx+8,y,cw-16,2,"Janelas abertas",utoa(nw,a)); crow(cx+8,y,cw-16,3,"Tempo ligado",i_up); }
+  else { grp(cx+8,cy+40,cw-16,8); int y=cy+40,x=cx+8,ww=cw-16; crow(x,y,ww,0,"Wi-Fi",i_wst); crow(x,y,ww,1,"Rede sem fio",i_ssid); crow(x,y,ww,2,"Endereco IP",i_ip); crow(x,y,ww,3,"Mascara",i_mask);
+    crow(x,y,ww,4,"Gateway",i_gw); crow(x,y,ww,5,"DNS",i_dns); crow(x,y,ww,6,"MAC (eth0)",i_mac); crow(x,y,ww,7,"DHCP",i_dhcp); }
+  fill(cx,cy+ch-22,cw,22,0x23272e); char s[60]; scpy(s,"Processos: ",60); scat(s,utoa(npr,a),60); scat(s,"   Janelas: ",60); scat(s,utoa(nw,a),60); scat(s,"   Memoria: ",60); scat(s,utoa(mh[59],a),60); scat(s,"%",60);
+  text(cx+10,cy+ch-19,s,0x9aa3ad,-1,1); if(tmsg[0])text(cx+cw-10-8*alen(tmsg),cy+ch-19,tmsg,0xffd27f,-1,1); }
+static void tasks_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; int tab=w->ti,ix[MAXW],nw=wlist(ix);
+  for(int i=0;i<4;i++)if(IN(cx+8+i*100,cy+6,96,24)){ w->ti=i; tsel=-1; tselpid=-1; ttop=0; tmsg[0]=0; tasks_refresh(i); wdamage(wi); return; }
+  int ly=cy+36,lh=ch-36-60,by=cy+ch-52,bx=cx+cw-8; tmsg[0]=0;
+  if(tab<2&&IN(cx+8,ly+20,cw-16,lh-20)){ int k=ttop+(my-ly-20)/20; if(tab==0){ if(k<nw)tsel=k; } else if(k<npr)tselpid=pr[k].pid; }
+  if(tab==0){ if(IN(bx-110,by,110,26)){ add_win(T_TERM); damage(0,H-PH,W,PH); }
+    else if(IN(bx-242,by,124,26)&&tsel>=0&&tsel<nw){ int j=ix[tsel]; ws[j].min=0; set_focus(j); wdamage(j); damage(0,H-PH,W,PH); }
+    else if(IN(bx-390,by,140,26)&&tsel>=0&&tsel<nw){ int j=ix[tsel]; close_win(j); tsel=-1; damage(0,H-PH,W,PH); } }
+  else if(tab==1&&IN(bx-160,by,160,26)){ if(tselpid<=1||tselpid==(int)S0(20))scpy(tmsg,"Processo protegido",40); else if(S2(37,tselpid,9)<0)scpy(tmsg,"Nao foi possivel finalizar",40); else scpy(tmsg,"Processo finalizado",40); tselpid=-1; tasks_refresh(1); }
+  wdamage(wi); }
 static void app_click(int wi){ Win*w=&ws[wi]; int cx=w->x+2,cy=w->y+TH,cw=w->w-4,ch=w->h-TH-2,ty=w->type;
-  if(ty==T_APPEAR){ appear_click(wi,cx,cy,cw,ch); return; }
+  if(ty==T_APPEAR){ appear_click(wi,cx,cy,cw,ch); return; } if(ty==T_TASKS){ tasks_click(wi,cx,cy,cw,ch); return; }
   if(ty==T_NOTES){ Note*N=&nt[w->ti]; if(my<cy+24){ int b=mx<cx+4?-1:(mx-cx-4)/28; if(b==0){N->n=N->cur=N->top=N->dirty=0;} else if(b==1)add_win(T_FILES); else if(b==2){note_save(N); S0(36);} note_title(w); damage(0,H-PH,W,PH); }
     else if(my<cy+ch-18){ int R=N->top+(my-cy-26)/16,C=(mx-cx)/8-0; int j=nmove(N,ncols(w),R<0?0:R,C<0?0:C); N->cur=j>=0?j:N->n; } }
   else if(ty==T_CALC){ for(unsigned i=0;i<sizeof cb/sizeof*cb;i++){ int bx=cx+6+cb[i].c*58,by=cy+50+cb[i].r*38,bw=54+(cb[i].s-1)*58; if(mx>=bx&&mx<bx+bw&&my>=by&&my<by+34){cpress(&cl[w->ti],cb[i].k);break;} } }
@@ -403,7 +455,7 @@ static void app_click(int wi){ Win*w=&ws[wi]; int cx=w->x+2,cy=w->y+TH,cw=w->w-4
     else if(my<cy+ch-18&&my>=cy+30){ int k=f->top+(my-cy-30)/20; if(k<f->ne){ long t=ms(); if(k==f->sel&&t-f->last<500){f->last=0;fm_open(f,k);} else {f->sel=k;f->last=t;f->st[0]=0;} } } }
   wdamage(wi); }
 static void wheel(int v){ if(focus<0)return; Win*w=&ws[focus]; if(w->type==T_FILES){ Fm*f=&fm[w->ti]; f->top-=v*3; if(f->top>f->ne-1)f->top=f->ne-1; if(f->top<0)f->top=0; }
-  else if(w->type==T_NOTES){ Note*N=&nt[w->ti]; N->top-=v*3; if(N->top<0)N->top=0; } else return; wdamage(focus); }
+  else if(w->type==T_NOTES){ Note*N=&nt[w->ti]; N->top-=v*3; if(N->top<0)N->top=0; } else if(w->type==T_TASKS){ ttop-=v*3; if(ttop<0)ttop=0; } else return; wdamage(focus); }
 
 // ---------- desenho ----------
 static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
@@ -417,7 +469,7 @@ static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
     else for(int k=0;ln[k];k++){ int q=tt->co[s+r][k]; u32 col=q?pal256(q-1):0xd0d0d0; if(light&&q)col=(col>>1)&0x7f7f7f; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1); } }
     if(f&&bl){int r=tt->n-1-s; if(r<rows)fill(cx+4+tt->cx*8,cy+2+r*16+13,8,2,pc);} }
   else if(w->type==T_CLOCK){ fill(cx,cy,cw,ch,0x14202e); char b[12];clockstr(b,1); int tw=8*8*3; text(cx+(cw-tw)/2,cy+(ch-48)/2,b,0x7fd0ff,-1,3); }
-  else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch);
+  else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch); else if(w->type==T_TASKS)dtasks(w,cx,cy,cw,ch);
   else { fill(cx,cy,cw,ch,0x1c2530); text(cx+12,cy+12,"rx 0.6 - X para o Ferrix",0xffffff,-1,1); text(cx+12,cy+36,"Gerenciador estilo Openbox",0xb0c0d0,-1,1);
     text(cx+12,cy+60,"Alt+Tab troca  Alt+F4 fecha",0xb0c0d0,-1,1); text(cx+12,cy+80,"Ctrl+Alt+T term  Alt+F1 menu",0xb0c0d0,-1,1); text(cx+12,cy+100,"Ctrl+Alt+Backspace sai",0xb0c0d0,-1,1); } }
 // ---- Wi-Fi na barra: le /proc/wifi (state/ssid/ip/ap), icone de barras e menu de redes ----
@@ -536,6 +588,19 @@ static int hdwp(void){ long fd=S2(5,"/home/live/wallpaper.ppm",0); if(fd<0)retur
   sc(91,(long)b,sz,0,0,0,0); return ok; }
 static void setwp(int n){ wp=n; if(n>0&&n<=NWP){ if(!bgb){ bgb=(u32*)sc(192,0,W*H*4,3,0x22,-1,0); if((long)bgb<0&&(long)bgb>-4096){bgb=0;wp=0;} }
     if(bgb&&!(n==1&&hdwp()))gen_wp(n,bgb,W,H); } else wp=0; damage(0,0,W,H); }
+static void modes_load(void){ u32 b[16]; memset(b,0,sizeof b); nmodes=0; if(S3(54,vfd,0x46F2,b)<0)return; for(int i=0;i<8;i++)if(b[2*i]&&b[2*i+1]){ mdw[nmodes]=b[2*i]; mdh[nmodes]=b[2*i+1]; nmodes++; } }
+// troca a resolucao em execucao: kernel muda o modo, aqui remapeia fb/buffers e reencaixa janelas e icones
+static void apply_res(int nw,int nh){ if(nw==W&&nh==H)return; u8 v[160],f[68]; int ow=W,oh=H,op=PITCH;
+  if(S3(54,vfd,0x46F1,nw|(nh<<16))<0)return; if(S3(54,vfd,0x4600,v)<0||S3(54,vfd,0x4602,f)<0)return;
+  W=*(int*)v; H=*(int*)(v+4); PITCH=*(int*)(f+44); menu_open=0;
+  S2(91,fb,op*oh); S2(91,scn,ow*oh*4); if(bgb){S2(91,bgb,ow*oh*4);bgb=0;}
+  fb=(u32*)sc(192,0,PITCH*H,3,1,vfd,0); scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0);
+  int ah=H-PH; for(int i=0;i<MAXW;i++)if(ws[i].used){ Win*w=&ws[i];
+    if(w->max){w->x=0;w->y=0;w->w=W;w->h=ah;}
+    if(w->w>W)w->w=W; if(w->h>ah)w->h=ah; if(w->x+w->w>W)w->x=W-w->w; if(w->y+w->h>ah)w->y=ah-w->h; if(w->x<0)w->x=0; if(w->y<0)w->y=0;
+    if(w->sw>W)w->sw=W; if(w->sh>ah)w->sh=ah; if(w->sx+w->sw>W)w->sx=W-w->sw; if(w->sy+w->sh>ah)w->sy=ah-w->sh; if(w->sx<0)w->sx=0; if(w->sy<0)w->sy=0; }
+  for(int k=0;k<3;k++)snap(k); if(mx>=W)mx=W-1; if(my>=H)my=H-1; ox=mx;oy=my;
+  cfg_load(); modes_load(); setwp(wp); damage(0,0,W,H); }
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
   for(int k=0;k<3;k++){ int x=dpx[k],y=dpy[k],lx=x+16-slen(dlb[k])*4; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,slen(dlb[k])*8+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
@@ -564,7 +629,7 @@ static void wifi_menu(void){ int k=0; wf_read();
   if(!seq(wf_st,"nodev")){ m_wifi[k]=(MI){"-",0,0,0}; k++; m_wifi[k]=(MI){"Buscar redes",IC_SYS,200,0}; k++; if(seq(wf_st,"up")){ m_wifi[k]=(MI){"Desconectar",IC_BACK,201,0}; k++; } }
   m_wifi[k]=(MI){0,0,0,0}; open_menu_w(m_wifi,W-170,-1); }
 static void wifi_act(int a){ if(a==200)wf_cmd("scan\n"); else if(a==201)wf_cmd("disconnect\n"); else if(a>=210&&a-210<wf_n){ char c[96],*e=wsa(c,"connect\t"); e=wsa(e,wf_ap[a-210].s); wsa(e,"\t\n"); wf_cmd(c); } wf_read(); }
-static void menu_act(int a){ if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?2:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
+static void menu_act(int a){ if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
   else if(a==A_WMAX){toggle_max(mwin);} else if(a==A_WMIN){ws[mwin].min=1;wdamage(mwin);focus_top();} else if(a==A_WCLOSE)close_win(mwin); damage(0,H-PH,W,PH); }
 static void menu_hover(void){ for(int L=menu_open-1;L>=0;L--){ Mn*m=&mn[L]; int k=mhit(m,mx,my); if(k==-2)continue; const MI*it=k>=0?m->it+k:0; if(it&&SEP(it)){it=0;k=-1;}
   if(k!=m->sel){m->sel=k;mdmg();} if(L==0){ if(it&&it->sub){ if(menu_open<2||mn[1].it!=(const MI*)it->sub)open_sub(k); } else if(menu_open==2){mdmg();menu_open=1;} } return; } }
@@ -578,7 +643,7 @@ static void menu_key(int code){ Mn*m=&mn[menu_open-1]; int n=0; for(const MI*i=m
 static int drag,dwin,dox,doy,rzm,rzx,rzy,rzw,rzh,rmx,rmy;
 // tamanho minimo por app (calculadora tem layout fixo e nao redimensiona)
 static void minsz(Win*w,int*mw,int*mh){ int t=w->type; *mw=160; *mh=TH+60;
-  if(t==T_APPEAR){*mw=520;*mh=TH+456;} else if(t==T_NOTES){*mw=320;*mh=TH+160;} else if(t==T_FILES){*mw=400;*mh=TH+200;} else if(t==T_TERM){*mw=240;*mh=TH+100;} }
+  if(t==T_APPEAR){*mw=520;*mh=TH+456;} else if(t==T_NOTES){*mw=320;*mh=TH+160;} else if(t==T_FILES){*mw=400;*mh=TH+200;} else if(t==T_TERM){*mw=240;*mh=TH+100;} else if(t==T_TASKS){*mw=480;*mh=TH+300;} }
 // ao soltar a janela na borda: topo=maximiza, esquerda/direita=metade da tela (restaura com duplo clique no titulo ou botao maximizar)
 static void wsnap(int i){ Win*w=&ws[i]; if(!w->used||w->max||w->type==T_CALC)return; int z=my<=2?0:mx<=2?1:mx>=W-3?2:-1; if(z<0)return;
   int mw,mh; minsz(w,&mw,&mh); if(z&&W/2<mw)return; wdamage(i); w->sx=w->x;w->sy=w->y;w->sw=w->w;w->sh=w->h; w->y=0;w->h=H-PH;
@@ -619,7 +684,7 @@ static int hkey,hnext;
 static long ms(void){ long t[2]; S2(265,0,t); return t[0]*1000+t[1]/1000000; }
 static void key_act(int code){
   if(alt&&code==59){ if(menu_open)menu_close(); else open_menu(0,-1); return; } if(menu_open){menu_key(code);return;}
-  if(alt&&ctrl&&code==14){quit_req=1;return;} if(alt&&ctrl&&code==20){add_win(T_TERM);return;} if(alt&&ctrl&&code==37){abnt2=!abnt2;return;}
+  if(alt&&ctrl&&code==14){quit_req=1;return;} if(alt&&ctrl&&code==20){add_win(T_TERM);return;} if(alt&&ctrl&&code==83){add_win(T_TASKS);return;} if(alt&&ctrl&&code==37){abnt2=!abnt2;return;}
   if(alt&&code==62){ if(focus>=0)close_win(focus); damage(0,H-PH,W,PH); return; }
   if(alt&&code==15){ for(int k=0;k<nz;k++){int i=zo[k];if(!ws[i].min&&i!=focus){set_focus(i);damage(0,H-PH,W,PH);break;}} return; }
   if(focus>=0&&!alt){ int ty=ws[focus].type; if(ty==T_TERM)term_key(focus,code); else if(ty>=T_NOTES)app_key(focus,code); } }
@@ -649,7 +714,7 @@ int cmain(void){
     if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(ax>10)dxs*=2; if(ay>10)dys*=2; mouse_move(dxs,dys); }
     if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+35; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
-    u32 t=now(); if((int)t!=last){ last=(int)t; if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
+    u32 t=now(); if((int)t!=last){ last=(int)t; if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
     if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}
   }
   S1(6,fb0); return 0; }

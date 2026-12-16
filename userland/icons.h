@@ -20,9 +20,11 @@
 #define IC_SYS 17
 #define IC_UTIL 18
 #define IC_EXE 19
-#define IC_SAVE 20
-#define IC_OPEN 21
-#define IC_N 22
+#define IC_TASKS 20
+#define IC_STOP 21
+#define IC_SAVE 22
+#define IC_OPEN 23
+#define IC_N 24
 #define IC32_HOME 0
 #define IC32_TERM 1
 #define IC32_NOTES 2
