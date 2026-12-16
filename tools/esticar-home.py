@@ -12,6 +12,7 @@ def main():
         sys.exit(__doc__)
     with open(sys.argv[1], "r+b") as f:
         total = f.seek(0, os.SEEK_END) // 512
+        if os.environ.get("FERRIX_DISCO_MIB"): total = min(total, int(os.environ["FERRIX_DISCO_MIB"]) * 2048)  # pendrive com capacidade falsa: limite o uso ao tamanho real
         f.seek(0)
         mbr = bytearray(f.read(512))
         if mbr[510:512] != b"\x55\xaa":

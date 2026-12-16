@@ -5,24 +5,19 @@
 extern crate alloc;
 use alloc::vec::Vec;
 use core::alloc::{GlobalAlloc, Layout};
-use core::arch::{asm, global_asm};
+use core::arch::global_asm;
 use gba::{key, Gba, H, W};
 
 global_asm!(".globl _start", "_start:", "mov eax, esp", "push eax", "call fe_main");
 
-/// int 0x80 com ate 3 argumentos (ebx nao pode ser operando: passa por esi + xchg).
-unsafe fn sc(n: i32, a: u32, b: u32, c: u32) -> i32 {
-    let r: i32;
-    asm!("xchg ebx, esi", "int 0x80", "xchg ebx, esi", inout("eax") n => r, inout("esi") a => _, in("ecx") b, in("edx") c);
-    r
-}
-/// mmap2(0, len, PROT_RW, MAP_SHARED, fd, 0): precisa de ebx/ebp zerados (nao sao operandos validos).
-unsafe fn mmap_fd(len: u32, fd: i32) -> i32 {
-    let r: i32;
-    asm!("push ebx", "push ebp", "xor ebx, ebx", "xor ebp, ebp", "int 0x80", "pop ebp", "pop ebx",
-        inout("eax") 192i32 => r, in("ecx") len, in("edx") 3u32, in("esi") 1u32, in("edi") fd);
-    r
-}
+// int 0x80 com 6 argumentos (cdecl: n, ebx, ecx, edx, esi, edi, ebp). Em global_asm porque o LLVM reserva esi/ebx no i686.
+global_asm!(".globl fe_sc", "fe_sc:", "push ebx", "push esi", "push edi", "push ebp",
+    "mov eax, [esp+20]", "mov ebx, [esp+24]", "mov ecx, [esp+28]", "mov edx, [esp+32]", "mov esi, [esp+36]", "mov edi, [esp+40]", "mov ebp, [esp+44]",
+    "int 0x80", "pop ebp", "pop edi", "pop esi", "pop ebx", "ret");
+extern "C" { fn fe_sc(n: i32, a: u32, b: u32, c: u32, d: u32, e: u32, f: u32) -> i32; }
+unsafe fn sc(n: i32, a: u32, b: u32, c: u32) -> i32 { fe_sc(n, a, b, c, 0, 0, 0) }
+/// mmap2(0, len, PROT_RW, MAP_SHARED, fd, 0)
+unsafe fn mmap_fd(len: u32, fd: i32) -> i32 { fe_sc(192, 0, len, 3, 1, fd as u32, 0) }
 fn say(s: &str) { unsafe { sc(4, 1, s.as_ptr() as u32, s.len() as u32); } }
 fn quit(code: u32) -> ! { unsafe { sc(1, code, 0, 0); } loop {} }
 fn die(s: &str) -> ! { say(s); quit(1) }
