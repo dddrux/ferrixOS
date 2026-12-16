@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -60,6 +60,14 @@ fn tokenize(line: &str) -> Vec<String> {
 }
 
 pub fn exec(s: &mut Session, line: &str) -> Flow {
+    let l = line.trim_start();
+    if l == "sudo" || l.starts_with("sudo ") {   // roda o comando como root (so root e o usuario live 1000 estao no sudoers)
+        let rest = l[4..].trim_start();
+        if rest.is_empty() { tprintln!("uso: sudo comando [args]"); return Flow::Continue }
+        if s.uid != 0 && s.uid != 1000 { tprintln!("sudo: {} nao esta no arquivo sudoers", s.user); return Flow::Continue }
+        let (u, user, home) = (s.uid, core::mem::replace(&mut s.user, String::from("root")), core::mem::replace(&mut s.home, String::from("/root")));
+        s.uid = 0; let f = exec(s, rest); s.uid = u; s.user = user; s.home = home; return f;
+    }
     let mut t = tokenize(line);
     let mut redir = None;
     if let Some(i) = t.iter().position(|x| x == ">" || x == ">>") {

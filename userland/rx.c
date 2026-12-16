@@ -141,9 +141,11 @@ static void cmd_ls(Term*t,const char*p){ long fd=S2(5,p,0x10000); if(fd<0){ts(t,
 static void cmd_cat(Term*t,const char*p){ long fd=S2(5,p,0); if(fd<0){ts(t,"cat: arquivo nao encontrado\n");return;} char b[256];long n;
   while((n=S3(3,fd,b,sizeof b))>0)for(int i=0;i<n;i++){u8 c=b[i];tc(t,(c=='\n'||c==27||(c>=32&&c<127))?c:'.');} t->es=0;t->col=0; if(t->cx)tc(t,'\n'); S1(6,fd); }
 static void run_cmd(Term*t,char*line){
+  { char*p=line; while(*p==' ')p++; if(p[0]=='s'&&p[1]=='u'&&p[2]=='d'&&p[3]=='o'&&(p[4]==' '||!p[4])){ p+=4; while(*p==' ')p++; if(!*p){ ts(t,"uso: sudo comando [args]\n"); return; }
+      if(uid_==0){ run_cmd(t,p); return; } if(S1(496,1)<0){ ts(t,"sudo: sem permissao\n"); return; } run_cmd(t,p); S1(496,0); return; } }
   char*av[8];int ac=0;for(char*p=line;*p&&ac<8;){while(*p==' ')p++;if(!*p)break;av[ac++]=p;while(*p&&*p!=' ')p++;if(*p)*p++=0;} if(!ac)return;
   S1(12,t->cwd); const char*c=av[0];
-  if(seq(c,"help"))ts(t,"help cores clear echo pwd cd ls cat mkdir rm touch date uname uptime term clock files notes calc about exit\n");
+  if(seq(c,"help"))ts(t,"help sudo cores clear echo pwd cd ls cat mkdir rm touch date uname uptime term clock files notes calc about exit\n");
   else if(seq(c,"clear")){t->n=0;tnl(t);}
   else if(seq(c,"echo")){for(int i=1;i<ac;i++){ts(t,av[i]);if(i<ac-1)tc(t,' ');}tc(t,'\n');}
   else if(seq(c,"cores")){ for(int i=0;i<256;i++){ t->col=i+1; tc(t,'#'); tc(t,'#'); if(i==15||(i>15&&(i-15)%36==0))tc(t,'\n'); } t->col=0; tc(t,'\n'); }
@@ -402,7 +404,7 @@ static void appear_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; (vo
 // ---- Gerenciador de Tarefas: Aplicativos (janelas do rx), Processos (/proc/tasks), Desempenho (historico) e Rede ----
 typedef struct{int pid,ppid,uid;char st;char name[20];}Pr;
 static Pr pr[64]; static int npr,nthr; static u8 mh[60],ph[60]; static char tmsg[40];
-static int pint(const char**p){ while(**p==' ')(*p)++; int v=0; while(**p>='0'&&**p<='9'){v=v*10+(**p-'0');(*p)++;} return v; }
+static int pint(const char**p){ while(**p==' ')(*p)++; int v=0; while(**p>='0'&&**p<='9'){ if(v<100000000)v=v*10+(**p-'0'); (*p)++; } return v; }
 static void tasks_refresh(int tab){ static char tb[6144]; rdfile("/proc/tasks",tb,sizeof tb); npr=nthr=0; const char*p=tb; while(*p&&*p!='\n')p++;
   while(*p=='\n'){ p++; if(!*p)break; int tid=pint(&p),tg=pint(&p),pp=pint(&p),ui=pint(&p); pint(&p); while(*p==' ')p++; char st=*p; while(*p&&*p!=' ')p++; while(*p==' ')p++;
     char nm[20]; int n=0; while(*p&&*p!=' '&&*p!='\n'&&n<19)nm[n++]=*p++; nm[n]=0; while(*p&&*p!='\n')p++;
@@ -425,7 +427,7 @@ static void dtasks(Win*w,int cx,int cy,int cw,int ch){ int tab=w->ti; if(tab<0||
       abtn(bx-110,by,110,26,"Nova tarefa",0); abtn(bx-242,by,124,26,"Alternar para",0); abtn(bx-390,by,140,26,"Finalizar tarefa",0); }
     else { text(cx+16,ly+2,"Nome",0xb0b8c2,-1,1); text(cx+cw-330,ly+2,"PID",0xb0b8c2,-1,1); text(cx+cw-270,ly+2,"Usuario",0xb0b8c2,-1,1); text(cx+cw-190,ly+2,"PPID",0xb0b8c2,-1,1); text(cx+cw-120,ly+2,"Estado",0xb0b8c2,-1,1);
       for(int r=0;r<vis;r++){ int k=ttop+r; if(k>=npr)break; int y=ly+20+r*20; Pr*q=&pr[k]; u32 c=pr[k].pid==tselpid?0xffffff:0xe6e6e6; if(q->pid==tselpid)fill(cx+8,y,cw-16,20,acc);
-        tcol(cx+16,y+2,q->name,(cw-360)/8,c); text(cx+cw-330,y+2,utoa(q->pid,a),c,-1,1); text(cx+cw-270,y+2,q->uid?utoa(q->uid,b):"root",c,-1,1); text(cx+cw-190,y+2,utoa(q->ppid,a),c,-1,1);
+        tcol(cx+16,y+2,q->name,(cw-360)/8,c); text(cx+cw-330,y+2,utoa(q->pid,a),c,-1,1); text(cx+cw-270,y+2,q->uid?utoa(q->uid,b):"root",c,-1,1); text(cx+cw-190,y+2,(q->ppid>0&&q->ppid<100000)?utoa(q->ppid,a):"-",c,-1,1);
         text(cx+cw-120,y+2,q->st=='Z'?"Encerrado":q->st=='S'?"Aguardando":"Executando",c,-1,1); }
       abtn(bx-160,by,160,26,"Finalizar processo",0); } }
   else if(tab==2){ int bw=(cw-32)/2; char t[40]; scpy(t,"Uso de memoria  ",40); scat(t,utoa(mh[59],a),40); scat(t,"%",40); text(cx+8,cy+38,t,0xe6e6e6,-1,1); text(cx+24+bw,cy+38,"Processos",0xe6e6e6,-1,1);

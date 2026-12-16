@@ -109,6 +109,7 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         162 => { let mut t = [0u8; 8]; match me.aspace.clone() { Some(x) if x.get().read(a, &mut t) => { let ms = u32::from_le_bytes(t[..4].try_into().unwrap()) * 1000 + u32::from_le_bytes(t[4..].try_into().unwrap()) / 1_000_000; task::sleep_ms(ms); 0 } _ => EFAULT } }
         265 | 78 => { let t = crate::pit::ticks(); let (s, ns) = (t / 100, (t % 100) * 10_000_000); let mut o = [0u8; 8]; o[..4].copy_from_slice(&s.to_le_bytes());
                      o[4..].copy_from_slice(&(if f.tf.eax == 78 { ns / 1000 } else { ns }).to_le_bytes()); put(if f.tf.eax == 78 { a } else { b }, &o) }
+        496 => if a == 1 && me.uid == 1000 { me.uid = 0; 0 } else if a == 0 && me.uid == 0 { me.uid = 1000; 0 } else { -1 },   // sudo do rx: eleva/volta (so o usuario live)
         122 => sys_uname(a),
         243 => match me.aspace.clone() { Some(x) => match task::tls_from_user(x.get(), a) { Ok(dsc) => { me.tls = dsc; crate::gdt::set_tls(dsc); 0 } Err(e) => e }, None => EFAULT },
         258 => { me.clear_tid = a; me.tid as i32 }
