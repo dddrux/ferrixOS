@@ -30,15 +30,26 @@ impl Vol {
         Some(Vol { spc, fat_start: res, fat_sectors: fs, root_start, root_sectors, data_start, clusters, fat32, root_cluster })
     }
     /// Extents (juntando clusters vizinhos) da cadeia que comeca em `first`. `None` se a cadeia for quebrada ou tiver laco.
-    pub fn chain(&self, fat: &[u8], first: u32) -> Option<Vec<Ext>> {
+    /// Entrada `c` da FAT dentro de uma FAT inteira em memoria (0 = fora da FAT).
+    pub fn entry(&self, fat: &[u8], c: u32) -> u32 {
+        if self.fat32 { let o = c as usize * 4; if o + 4 <= fat.len() { u32le(&fat[o..]) & 0x0FFF_FFFF } else { 0 } }
+        else { let o = c as usize * 2; if o + 2 <= fat.len() { u16le(&fat[o..]) as u32 } else { 0 } }
+    }
+    /// Offset em bytes da entrada `c` dentro da FAT (para ler so o setor necessario) e tamanho da entrada.
+    pub fn entry_pos(&self, c: u32) -> (u64, usize) { let w = if self.fat32 { 4 } else { 2 }; (c as u64 * w as u64, w) }
+    /// Decodifica a entrada a partir de `w` bytes lidos (ver `entry_pos`).
+    pub fn entry_of(&self, b: &[u8]) -> u32 { if self.fat32 { u32le(b) & 0x0FFF_FFFF } else { u16le(b) as u32 } }
+    /// Extents (juntando clusters vizinhos) da cadeia que comeca em `first`, com a FAT inteira em memoria.
+    pub fn chain(&self, fat: &[u8], first: u32) -> Option<Vec<Ext>> { self.chain_fn(&mut |c| self.entry(fat, c), first) }
+    /// Igual a `chain`, mas a FAT e consultada sob demanda por `next(cluster) -> proximo` (0 = erro de leitura): FAT de qualquer tamanho.
+    pub fn chain_fn(&self, next: &mut dyn FnMut(u32) -> u32, first: u32) -> Option<Vec<Ext>> {
         let (mut v, mut c, mut n): (Vec<Ext>, u32, u32) = (Vec::new(), first, 0);
         while (2..self.clusters + 2).contains(&c) {
             n += 1;
             if n > self.clusters { return None }
             let s = self.data_start + (c - 2) * self.spc;
             match v.last_mut() { Some(l) if l.start + l.n == s => l.n += self.spc, _ => v.push(Ext { start: s, n: self.spc }) }
-            c = if self.fat32 { let o = c as usize * 4; if o + 4 <= fat.len() { u32le(&fat[o..]) & 0x0FFF_FFFF } else { 0 } }
-                else { let o = c as usize * 2; if o + 2 <= fat.len() { u16le(&fat[o..]) as u32 } else { 0 } };
+            c = next(c);
         }
         if c >= if self.fat32 { 0x0FFF_FFF8 } else { 0xFFF8 } { Some(v) } else { None }
     }
@@ -92,17 +103,17 @@ fn read_all(ext: &[Ext], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Result<V
     Ok(b)
 }
 
-fn walk(v: &Vol, fat: &[u8], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool, raw: &[u8], pre: &str, depth: u32, out: &mut Vec<Node>) -> Result<(), &'static str> {
+fn walk(v: &Vol, next: &mut dyn FnMut(u32) -> u32, rd: &mut dyn FnMut(u32, &mut [u8]) -> bool, raw: &[u8], pre: &str, depth: u32, out: &mut Vec<Node>) -> Result<(), &'static str> {
     for it in items(raw) {
         if out.len() >= MAX_NODES { return Ok(()) } // lista parcial em vez de falhar o volume todo
         let path = format!("{}/{}", pre, it.name);
-        let ext = if it.first < 2 || (!it.dir && it.size == 0) { Some(Vec::new()) } else { v.chain(fat, it.first) };
+        let ext = if it.first < 2 || (!it.dir && it.size == 0) { Some(Vec::new()) } else { v.chain_fn(next, it.first) };
         let Some(ext) = ext else { continue }; // cadeia quebrada: pula so este item
         if it.dir {
             if depth >= 6 || ext.is_empty() { continue }
             let sub = read_all(&ext, rd)?;
             out.push(Node { path: path.clone(), dir: true, size: 0, ext: Vec::new() });
-            walk(v, fat, rd, &sub, &path, depth + 1, out)?;
+            walk(v, next, rd, &sub, &path, depth + 1, out)?;
         } else if ext.iter().map(|e| e.n as u64 * 512).sum::<u64>() >= it.size as u64 {
             out.push(Node { path, dir: false, size: it.size, ext });
         }
@@ -111,11 +122,13 @@ fn walk(v: &Vol, fat: &[u8], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool, raw: &[
 }
 
 /// Percorre a particao toda (ate 6 niveis, `MAX_NODES` itens). `fat` = a primeira FAT inteira; `rd(setor, buf)` le setores.
-pub fn scan(v: &Vol, fat: &[u8], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Result<Vec<Node>, &'static str> {
-    let root = if v.fat32 { read_all(&v.chain(fat, v.root_cluster).ok_or("raiz FAT32 quebrada")?, rd).map_err(|_| "erro de leitura da raiz")? }
+pub fn scan(v: &Vol, fat: &[u8], rd: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Result<Vec<Node>, &'static str> { scan_with(v, &mut |c| v.entry(fat, c), rd) }
+/// `scan` com a FAT lida sob demanda (`next`, ver `Vol::chain_fn`).
+pub fn scan_with(v: &Vol, next: &mut dyn FnMut(u32) -> u32, rd: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Result<Vec<Node>, &'static str> {
+    let root = if v.fat32 { read_all(&v.chain_fn(next, v.root_cluster).ok_or("raiz FAT32 quebrada")?, rd).map_err(|_| "erro de leitura da raiz")? }
         else { let mut r = vec![0u8; v.root_sectors as usize * 512]; if !rd(v.root_start, &mut r) { return Err("erro de leitura da raiz") } r };
     let mut out = Vec::new();
-    walk(v, fat, rd, &root, "", 0, &mut out)?;
+    walk(v, next, rd, &root, "", 0, &mut out)?;
     Ok(out)
 }
 
@@ -193,5 +206,17 @@ mod t {
     #[test] fn fat32_rejeita_contagem_de_clusters_incoerente() {
         let mut im = img32(); im[32..36].copy_from_slice(&(552u32 + 5000).to_le_bytes()); // poucos clusters para FAT32
         assert!(Vol::parse(&im).is_none());
+    }
+
+    #[test] fn scan_com_fat_sob_demanda_igual_a_fat_inteira() {
+        for (im, f0, fs) in [(img32(), 32usize, 520usize), (img(), 1, 17)] {
+            let v = Vol::parse(&im).unwrap(); let fat = &im[f0 * 512..(f0 + fs) * 512];
+            let mut rd = |s: u32, b: &mut [u8]| { let o = s as usize * 512; b.copy_from_slice(&im[o..o + b.len()]); true };
+            let a = scan(&v, fat, &mut rd).unwrap();
+            let mut lidas = 0;
+            let mut next = |c: u32| { let (o, w) = v.entry_pos(c); lidas += 1; let o = f0 * 512 + o as usize; v.entry_of(&im[o..o + w]) };
+            let b = scan_with(&v, &mut next, &mut rd).unwrap();
+            assert!(lidas > 0 && a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| x.path == y.path && x.ext == y.ext && x.size == y.size));
+        }
     }
 }

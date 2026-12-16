@@ -6,18 +6,20 @@ use alloc::{format, string::{String, ToString}, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use kcore::{fat::mbr_parts, fatfs, homefs::Ext};
 
-/// Bit 30 de `Ext::start` = setor de um volume de /mnt (bits 26..29: indice do volume, bits 0..25: setor relativo ao volume, ate 32 GiB). O bit 31 (ROMS) fica 0.
+/// Bit 30 de `Ext::start` = extent de um volume de /mnt: bits 26..29 = indice do volume, bits 0..25 = numero do 1o cluster (ate 64 Mi clusters = 256 GiB com 4 KiB, 2 TiB com 32 KiB; `map` converte em setor). O bit 31 (ROMS) fica 0.
 pub const UFLAG: u32 = 0x4000_0000;
-const SECT_MASK: u32 = 0x03FF_FFFF;
+const CL_MASK: u32 = 0x03FF_FFFF;
 const MAX_VOLS: usize = 16;
-const FAT_MAX: usize = 16 << 20;
 
-struct Mnt { drive: u8, lba: u64, name: String, scanned: bool }
+struct Mnt { drive: u8, lba: u64, name: String, scanned: bool, v: fatfs::Vol }
 static V: IrqLock<Vec<Mnt>> = IrqLock::new(Vec::new());
 static LAST: AtomicU32 = AtomicU32::new(0);
 
-/// (drive da BIOS, setor inicial da particao) do volume `slot`, para `home::read_ext`.
-pub fn dev(slot: usize) -> Option<(u8, u64)> { V.lock(|v| v.get(slot).map(|m| (m.drive, m.lba))) }
+/// (drive da BIOS, setor absoluto) do inicio de um extent de /mnt (`Ext::start` com `UFLAG`), para `home::read_ext`.
+pub fn map(start: u32) -> Option<(u8, u64)> {
+    let (slot, c) = (((start >> 26) & 15) as usize, (start & CL_MASK) as u64);
+    V.lock(|v| v.get(slot).filter(|_| c >= 2).map(|m| (m.drive, m.lba + m.v.data_start as u64 + (c - 2) * m.v.spc as u64)))
+}
 
 fn buf(n: usize) -> Result<Vec<u8>, &'static str> { let mut b = Vec::new(); b.try_reserve_exact(n).map_err(|_| "sem memoria")?; b.resize(n, 0); Ok(b) }
 
@@ -52,7 +54,7 @@ pub fn rescan() {
             let base = if l.is_empty() || l == "NO NAME" { format!("usb{}", found.len()) } else { l };
             let mut name = base.clone(); let mut k = 2;
             while found.iter().any(|m| m.name == name) { name = format!("{} ({})", base, k); k += 1 }
-            found.push(Mnt { drive, lba, name, scanned: false });
+            found.push(Mnt { drive, lba, name, scanned: false, v });
         }
     }
     let same = V.lock(|v| v.len() == found.len() && v.iter().zip(found.iter()).all(|(a, b)| a.drive == b.drive && a.lba == b.lba && a.name == b.name));
@@ -73,18 +75,25 @@ pub fn ensure(path: &str) {
 }
 
 fn scan_vol(slot: usize, name: &str) -> Result<(), &'static str> {
-    let (drive, lba) = dev(slot).ok_or("volume sumiu")?;
-    let mut sec = buf(512)?;
-    bios::read(drive, lba, &mut sec).map_err(|_| "erro de leitura")?;
-    let v = fatfs::Vol::parse(&sec).ok_or("nao e FAT16/FAT32")?;
-    let fb = v.fat_sectors as usize * 512;
-    if fb > FAT_MAX { return Err("FAT grande demais") }
-    let mut fat = buf(fb)?;
-    bios::read(drive, lba + v.fat_start as u64, &mut fat).map_err(|_| "erro ao ler a FAT")?;
+    let (drive, lba, v) = V.lock(|m| m.get(slot).map(|m| (m.drive, m.lba, m.v))).ok_or("volume sumiu")?;
+    // FAT lida sob demanda (so os setores que as cadeias tocam), em janelas de 16 setores: funciona com FAT de qualquer tamanho
+    let mut win = buf(16 * 512)?; let mut base = u32::MAX;
+    let mut next = |c: u32| -> u32 {
+        let (o, w) = v.entry_pos(c); let w0 = ((o / 512) as u32) & !15;
+        if w0 >= v.fat_sectors { return 0 }
+        if base != w0 {
+            let n = (v.fat_sectors - w0).min(16) as usize;
+            if bios::read(drive, lba + v.fat_start as u64 + w0 as u64, &mut win[..n * 512]).is_err() { base = u32::MAX; return 0 }
+            base = w0;
+        }
+        let off = (o - w0 as u64 * 512) as usize;
+        v.entry_of(&win[off..off + w])
+    };
     let mut rd = |s: u32, b: &mut [u8]| bios::read(drive, lba + s as u64, b).is_ok();
-    for x in fatfs::scan(&v, &fat, &mut rd)? {
-        if !x.ext.iter().all(|e| e.start as u64 + e.n as u64 <= SECT_MASK as u64 + 1) { continue } // alem de 32 GiB do volume: nao enderecavel
-        let ext = x.ext.iter().map(|e| Ext { start: e.start | UFLAG | ((slot as u32) << 26), n: e.n }).collect();
+    for x in fatfs::scan_with(&v, &mut next, &mut rd)? {
+        let cl = |e: &Ext| (e.start - v.data_start) / v.spc + 2;
+        if !x.ext.iter().all(|e| cl(e) <= CL_MASK) { continue } // cluster alem do enderecavel: pula so este arquivo
+        let ext = x.ext.iter().map(|e| Ext { start: cl(e) | UFLAG | ((slot as u32) << 26), n: e.n }).collect();
         vfs::mount_ro(&format!("/mnt/{}{}", name, x.path), x.dir, x.size, ext);
     }
     Ok(())
