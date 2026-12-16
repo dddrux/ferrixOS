@@ -1,0 +1,63 @@
+static void fm_load(Fm*f){ f->ne=0;f->sel=-1;f->top=0;f->st[0]=0;f->ren=0;f->arm=-1; static char buf[2048];
+  for(int pass=0;pass<2;pass++){ long fd=S2(5,f->path,0x10000); if(fd<0){scpy(f->st,"nao foi possivel abrir",40);return;} long n;
+    while((n=S3(220,fd,buf,sizeof buf))>0)for(int o=0;o<n;){ int rl=*(unsigned short*)(buf+o+16); char*nm=buf+o+19; u8 ty=buf[o+18]; o+=rl;
+      if(nm[0]=='.'&&(!nm[1]||(nm[1]=='.'&&!nm[2])))continue; if((ty==4)!=(pass==0))continue; if(f->ne<FN){scpy(f->n[f->ne],nm,64);f->d[f->ne++]=ty==4;} }
+    S1(6,fd); } }
+static void fm_go(Fm*f,const char*p){ char t[96]; scpy(t,p,96); scpy(f->prev,f->path,96); scpy(f->path,t,96); fm_load(f); }
+static void fm_cd(Fm*f,const char*nm){ int l=slen(f->path); scpy(f->prev,f->path,96);
+  if(seq(nm,"..")){ while(l>1&&f->path[l-1]!='/')l--; if(l>1)l--; f->path[l]=0; } else { if(l>1)f->path[l++]='/'; scpy(f->path+l,nm,96-l); } fm_load(f); }
+static void fm_full(Fm*f,int k,char*o){ scpy(o,f->path,96); if(slen(o)>1)scat(o,"/",96); scat(o,f->n[k],96); }
+static void fm_open(Fm*f,int k){ if(f->d[k]){fm_cd(f,f->n[k]);return;} static char t[96]; fm_full(f,k,t); pend=t; add_win(T_NOTES); }
+// apaga arquivo ou pasta inteira: reabre a pasta a cada item, pois apagar muda as posicoes
+static int rm_tree(const char*p,int depth){ long fd=S2(5,p,0); if(fd<0||depth>6)return -1; char buf[512]; long n=S3(220,fd,buf,sizeof buf);
+  if(n<0){ S1(6,fd); return (int)S1(10,p); }
+  while(n>0){ char c[96]; c[0]=0; for(int o=0;o<n;){ int rl=*(unsigned short*)(buf+o+16); char*nm=buf+o+19; o+=rl;
+        if(nm[0]=='.'&&(!nm[1]||(nm[1]=='.'&&!nm[2])))continue; if(slen(p)+slen(nm)+2>96){S1(6,fd);return -1;} scpy(c,p,96); scat(c,"/",96); scat(c,nm,96); break; }
+    if(!c[0]){ n=S3(220,fd,buf,sizeof buf); continue; }
+    S1(6,fd); if(rm_tree(c,depth+1))return -1; fd=S2(5,p,0); if(fd<0)return -1; n=S3(220,fd,buf,sizeof buf); }
+  S1(6,fd); return (int)S1(40,p); }
+static void fm_del(Fm*f){ if(f->sel<0)return; char t[96]; fm_full(f,f->sel,t);
+  if(f->d[f->sel]&&f->arm!=f->sel){ f->arm=f->sel; scpy(f->st,"apagar pasta e conteudo? repita Excluir",44); return; }
+  int r=rm_tree(t,0); int sv=(int)S0(36); fm_load(f); scpy(f->st,r?"falhou (sem permissao?)":sv<0?"excluido; NAO salvo no pendrive":"excluido",40); }
+static void fm_mkdir(Fm*f){ char t[96],nm[16]; for(int i=0;i<9;i++){ scpy(nm,"nova_pasta",16); if(i){char d[2]={'1'+i,0};scat(nm,d,16);} scpy(t,f->path,96); if(slen(t)>1)scat(t,"/",96); scat(t,nm,96);
+    if(S1(39,t)>=0){ S0(36); fm_load(f); for(int k=0;k<f->ne;k++)if(seq(f->n[k],nm))f->sel=k; return; } } scpy(f->st,"mkdir falhou",40); }
+// copiar / recortar / colar
+static char clip[96]; static int clip_cut;
+static const char*bname(const char*p);
+static void fm_clip(Fm*f,int cut){ if(f->sel<0)return; fm_full(f,f->sel,clip); clip_cut=cut; scpy(f->st,cut?"recortado":"copiado",40); }
+static int cpath(char*o,const char*d,const char*n){ if(slen(d)+slen(n)+2>96)return -1; scpy(o,d,96); if(slen(o)>1)scat(o,"/",96); scat(o,n,96); return 0; }
+static int exists(const char*p){ long fd=S2(5,p,0); if(fd<0)return 0; S1(6,fd); return 1; }
+static int copy_tree(const char*s,const char*d,int depth){ long in=S2(5,s,0); if(in<0||depth>6)return -1;
+  char buf[512]; long n=S3(220,in,buf,sizeof buf); int r=0;
+  if(n<0){ long out=S3(5,d,0x241,0644); if(out<0)r=-1; else { if(S3(187,out,in,0)<0)r=-1; S1(6,out); } }
+  else { if(S1(39,d)<0)r=-1; while(!r&&n>0){ for(int o=0;o<n&&!r;){ int rl=*(unsigned short*)(buf+o+16); char*nm=buf+o+19; o+=rl;
+        if(nm[0]=='.'&&(!nm[1]||(nm[1]=='.'&&!nm[2])))continue; char a[96],b[96]; if(cpath(a,s,nm)||cpath(b,d,nm))r=-1; else r=copy_tree(a,b,depth+1); } n=S3(220,in,buf,sizeof buf); } }
+  S1(6,in); return r; }
+// nome livre em `dir`: nome, nome(2), nome(3)... mantendo a extensao
+static int free_name(char*o,const char*dir,const char*nm){ if(cpath(o,dir,nm))return -1; int dot=slen(nm); for(int i=slen(nm)-1;i>0;i--)if(nm[i]=='.'){dot=i;break;}
+  for(int k=2;exists(o);k++){ if(k>9)return -1; char t[96],s[4]={'(',(char)('0'+k),')',0}; if(slen(nm)>60)return -1; scpy(t,nm,dot+1); scat(t,s,96); scat(t,nm+dot,96); if(cpath(o,dir,t))return -1; } return 0; }
+static void fm_paste(Fm*f){ if(!clip[0]){scpy(f->st,"nada para colar",40);return;} char d[96]; const char*nm=bname(clip); int l=slen(clip),in=1; for(int i=0;i<l;i++)if(f->path[i]!=clip[i]){in=0;break;}
+  if(in&&(f->path[l]=='/'||!f->path[l])){scpy(f->st,"destino dentro da propria pasta",40);return;}
+  if(clip_cut){ char same[96]; if(!cpath(same,f->path,nm)&&seq(same,clip)){scpy(f->st,"ja esta aqui",40);return;} }
+  int r=free_name(d,f->path,nm); if(!r)r=clip_cut?(int)S2(38,clip,d):copy_tree(clip,d,0); if(!r&&clip_cut)clip[0]=0;
+  int sv=(int)S0(36); fm_load(f); scpy(f->st,r?"falhou ao colar":sv<0?"colado; NAO salvo no pendrive":"colado",40); }
+static void fm_ren_show(Fm*f){ scpy(f->st,"nome: ",40); int l=slen(f->rn); scat(f->st,f->rn+(l>30?l-30:0),40); scat(f->st,"_",40); }
+static void fm_ren(Fm*f){ if(f->sel<0)return; scpy(f->old,f->n[f->sel],64); scpy(f->rn,f->old,64); f->ren=1; fm_ren_show(f); }
+static void fm_ren_key(Fm*f,int code){ int l=slen(f->rn),ch=kchar(code);
+  if(code==1){ f->ren=0; f->st[0]=0; return; }
+  if(code==14){ if(l)f->rn[l-1]=0; fm_ren_show(f); return; }
+  if(code!=28){ if(ch>=32&&ch<127&&ch!='/'&&l<62){ f->rn[l]=ch; f->rn[l+1]=0; } fm_ren_show(f); return; }
+  f->ren=0; if(seq(f->rn,f->old)){f->st[0]=0;return;} char a[96],b[96];
+  if(!l||seq(f->rn,".")||seq(f->rn,"..")||cpath(a,f->path,f->old)||cpath(b,f->path,f->rn)){scpy(f->st,"nome invalido",40);return;}
+  if(exists(b)){scpy(f->st,"ja existe esse nome",40);return;}
+  int r=(int)S2(38,a,b); int sv=(int)S0(36); fm_load(f); scpy(f->st,r?"falhou ao renomear":sv<0?"renomeado; NAO salvo no pendrive":"renomeado",40); }
+static void fm_menu(int a){ Win*w=&ws[mwin]; if(!w->used||w->type!=T_FILES)return; Fm*f=&fm[w->ti];
+  if(a==150){ if(f->sel>=0)fm_open(f,f->sel); } else if(a==151)fm_clip(f,0); else if(a==152)fm_clip(f,1); else if(a==153)fm_paste(f); else if(a==154)fm_del(f); else if(a==156)fm_ren(f); else fm_mkdir(f);
+  wdamage(mwin); }
+static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows=(ch-48)/20; if(f->top>f->ne-rows)f->top=f->ne-rows; if(f->top<0)f->top=0;
+  fill(cx,cy,cw,ch,0x1c2530); fill(cx,cy,cw,28,0x2b313a); static const u8 tb[]={IC_BACK,IC_UP,IC_HOME,IC_NEWDIR,IC_DEL}; for(int i=0;i<5;i++)icon(cx+8+i*28,cy+6,tb[i]);
+  fill(cx+148,cy+4,cw-154,20,0x101418); box(cx+148,cy+4,cw-154,20,0x4a5160); char p[64]; scpy(p,f->path,(cw-166)/8<64?(cw-166)/8:64); text(cx+154,cy+6,p,0xffffff,-1,1);
+  fill(cx,cy+28,120,ch-46,0x232a35); static const char*sn[]={"Home","Sistema","Tmp"}; static const u8 si[]={IC_HOME,IC_DESK,IC_FILES};
+  for(int i=0;i<3;i++){ icon(cx+8,cy+34+i*24,si[i]); text(cx+30,cy+34+i*24,sn[i],0xd0d8e0,-1,1); }
+  for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); text(cx+150,y+2,f->n[k],0xffffff,-1,1); }
+  fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0)scpy(s,f->n[f->sel],44); else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }

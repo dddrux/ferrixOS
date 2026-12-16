@@ -1,6 +1,6 @@
 //! Teclado PS/2 (scancode set 1) -> teclas. Layouts: US e ABNT2 (pt-BR). Teclas mortas viram o proprio simbolo.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Key { Char(char), Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete, Insert, F(u8), AltF(u8) }
+pub enum Key { Char(char), Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete, Insert, F(u8), AltF(u8), CtrlAltF(u8) }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Layout { Us, Abnt2 }
 
@@ -57,7 +57,7 @@ impl Decoder {
             (0x38, r) => { self.alt = !r; return None }
             (0x3B..=0x44 | 0x57 | 0x58, false) => {
                 let n = if code <= 0x44 { code - 0x3A } else { code - 0x57 + 11 };
-                return Some(if self.alt { Key::AltF(n) } else { Key::F(n) });
+                return Some(if self.alt && self.ctrl { Key::CtrlAltF(n) } else if self.alt { Key::AltF(n) } else { Key::F(n) });
             }
             (0x3A, false) => { self.caps = !self.caps; return None }
             (_, true) => return None,
@@ -92,6 +92,10 @@ mod tests {
         let mut d = Decoder::new(Layout::Us);
         assert_eq!(d.feed(0x3B), Some(Key::F(1))); assert_eq!(d.feed(0x58), Some(Key::F(12)));
         assert_eq!(d.feed(0x38), None); assert_eq!(d.feed(0x3C), Some(Key::AltF(2))); assert_eq!(d.feed(0xB8), None); assert_eq!(d.feed(0x3C), Some(Key::F(2)));
+    }
+    #[test] fn ctrl_alt_f() {
+        let mut d = Decoder::new(Layout::Us);
+        assert_eq!(d.feed(0x1D), None); assert_eq!(d.feed(0x38), None); assert_eq!(d.feed(0x41), Some(Key::CtrlAltF(7)));
     }
     #[test] fn abnt2_specials() {
         let mut d = Decoder::new(Layout::Abnt2);

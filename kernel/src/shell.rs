@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -103,7 +103,17 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
     let args: Vec<&str> = a.iter().copied().filter(|x| !(x.starts_with('-') && x.len() > 1)).collect();
     let has = |c: char| flags.iter().any(|f| f.contains(c));
     match cmd {
+        "fpk" => crate::fpk::run(s.uid, &s.cwd, &args),
+        "runlevel" => tprintln!("{}", crate::tty::runlevel()),
+        "init" | "telinit" => match args.first().copied() {
+            _ if s.uid != 0 => tprintln!("{}: precisa de root (use sudo)", cmd),
+            Some("0") => { klog::flush_quiet(); crate::home::save_quiet(); arch::poweroff() }
+            Some("6") => { klog::flush_quiet(); crate::home::save_quiet(); arch::reboot() }
+            Some(n @ ("3" | "5")) => if !crate::tty::set_runlevel(n == "5") { tprintln!("{}: feche o desktop antes (ou sem framebuffer)", cmd) },
+            _ => tprintln!("uso: {} 0|3|5|6", cmd),
+        },
         "startx" => {
+            if crate::dm::active() { tprintln!("startx: ja ha um desktop aberto (Ctrl+Alt+F7)") } else
             if !crate::fb::active() { tprintln!("startx: sem framebuffer (modo texto). Boote sem 'nofb' em uma placa com VBE 32 bpp.") }
             else {
                 console::set_quiet(true);

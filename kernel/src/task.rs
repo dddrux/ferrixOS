@@ -21,7 +21,7 @@ pub struct TaskInfo {
 
 pub struct Task {
     pub tid: u32, pub tgid: u32, pub ppid: u32, pub state: State, esp: u32, ktop: u32, _kstack: Vec<u8>,
-    pub aspace: Option<Aspace>, pub status: i32, pub cwd: String, pub uid: u32, pub gid: u32, pub tls: u64, pub clear_tid: u32, pub name: String, pub fds: Vec<Option<FileRef>>,
+    pub aspace: Option<Aspace>, pub status: i32, pub cwd: String, pub uid: u32, pub gid: u32, pub tls: u64, pub clear_tid: u32, pub name: String, pub fds: Vec<Option<FileRef>>, pub frozen: bool,
 }
 struct Sched { tasks: Vec<Box<Task>>, cur: *mut Task, next: u32 }
 static mut SCHED: Sched = Sched { tasks: Vec::new(), cur: core::ptr::null_mut(), next: 1 };
@@ -60,7 +60,7 @@ extern "C" { fn switch_to(old: *mut u32, new: u32); fn ret_from_fork(); }
 
 /// Tarefa 0 = o proprio contexto de boot (shell/tty), que usa a pilha do kernel original.
 pub fn init() {
-    let t = Box::new(Task { tid: 0, tgid: 0, ppid: NOBODY, state: State::Running, esp: 0, ktop: 0, _kstack: Vec::new(), aspace: None, status: 0, cwd: "/".into(), uid: 0, gid: 0, tls: 0, clear_tid: 0, name: "kernel".into(), fds: Vec::new() });
+    let t = Box::new(Task { tid: 0, tgid: 0, ppid: NOBODY, state: State::Running, esp: 0, ktop: 0, _kstack: Vec::new(), aspace: None, status: 0, cwd: "/".into(), uid: 0, gid: 0, tls: 0, clear_tid: 0, name: "kernel".into(), fds: Vec::new(), frozen: false });
     let sc = s(); sc.tasks.push(t); let p: *mut Task = &mut **sc.tasks.last_mut().unwrap(); sc.cur = p;
 }
 
@@ -74,7 +74,7 @@ fn new_task(tid: u32, tgid: u32, ppid: u32, aspace: Option<Aspace>, uf: &UFrame,
         sp = sp.sub(1); sp.write(0);                                  // "argumento" de isr_dispatch, descartado por ret_from_fork
         sp = sp.sub(1); sp.write(ret_from_fork as *const () as u32);
         sp = sp.sub(4); for i in 0..4 { sp.add(i).write(0) }          // edi esi ebx ebp
-        Box::new(Task { tid, tgid, ppid, state: State::Ready, esp: sp as u32, ktop: top as u32, _kstack: ks, aspace, status: 0, cwd, uid: 0, gid: 0, tls: 0, clear_tid: 0, name, fds: Vec::new() })
+        Box::new(Task { tid, tgid, ppid, state: State::Ready, esp: sp as u32, ktop: top as u32, _kstack: ks, aspace, status: 0, cwd, uid: 0, gid: 0, tls: 0, clear_tid: 0, name, fds: Vec::new(), frozen: false })
     }
 }
 fn alloc_tid() -> Option<u32> {
@@ -134,7 +134,7 @@ pub fn schedule() {
         reap_orphans();
         let me = sc.cur; let n = sc.tasks.len();
         let start = sc.tasks.iter().position(|t| &**t as *const Task == me as *const Task).unwrap_or(0);
-        if let Some(i) = (1..=n).map(|k| (start + k) % n).find(|&i| sc.tasks[i].state == State::Ready) {
+        if let Some(i) = (1..=n).map(|k| (start + k) % n).find(|&i| sc.tasks[i].state == State::Ready && !sc.tasks[i].frozen) {
             let next: *mut Task = &mut *sc.tasks[i];
             unsafe {
                 (*next).state = State::Running;
@@ -154,7 +154,19 @@ pub fn schedule() {
 }
 pub fn yield_now() { cur().state = State::Ready; schedule() }
 /// Chamado pelo shell/teclado em vez de `hlt`: dorme ate a proxima IRQ e cede a CPU se houver outro processo pronto.
-pub fn idle() { arch::hlt(); if s().tasks.iter().any(|t| t.state == State::Ready) { yield_now() } }
+pub fn idle() { arch::hlt(); if ready() { yield_now() } }
+fn ready() -> bool { s().tasks.iter().any(|t| t.state == State::Ready && !t.frozen) }
+/// Como `idle`, mas so dorme se ninguem estiver pronto (para quem vigia uma sessao grafica sem atrasa-la).
+pub fn relax() { if !ready() { arch::hlt() } if ready() { yield_now() } }
+/// Congela ou solta o processo `root`, suas threads e todos os descendentes (troca de terminal).
+pub fn freeze(root: u32, on: bool) {
+    irqs_off(|| {
+        let mut ids = vec![root];
+        let mut i = 0;
+        while i < ids.len() { let p = ids[i]; i += 1; for t in s().tasks.iter() { if t.ppid == p && t.tid == t.tgid && !ids.contains(&t.tgid) { ids.push(t.tgid) } } }
+        for t in s().tasks.iter_mut() { if ids.contains(&t.tgid) { t.frozen = on } }
+    })
+}
 /// Chamado a cada tick vindo de ring 3 (preempcao a cada 20 ms).
 pub fn tick() { if crate::pit::ticks() % 2 == 0 && s().tasks.len() > 1 { yield_now() } }
 pub fn wait_until(mut cond: impl FnMut() -> bool) { loop { if cond() { return } cur().state = State::Waiting; schedule() } }

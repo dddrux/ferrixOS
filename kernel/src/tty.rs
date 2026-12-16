@@ -1,5 +1,5 @@
-//! Terminais virtuais (tty1..tty6, Alt+F1..F6), login no estilo Linux e editor de linha (historico, setas, Tab, Ctrl+C/D/L/U).
-use crate::{console, grub::Opts, keyboard, shell::{self, Flow, Session}, tprint, tprintln, vfs};
+//! Terminais virtuais (tty1..tty6, Ctrl+Alt+F1..F6; tty7 = login grafico, ver dm.rs), login no estilo Linux e editor de linha (historico, setas, Tab, Ctrl+C/D/L/U).
+use crate::{console, dm, fb, grub::Opts, keyboard, shell::{self, Flow, Session}, tprint, tprintln, vfs};
 use alloc::{format, string::{String, ToString}, vec, vec::Vec};
 use kcore::scancode::Key;
 
@@ -14,7 +14,29 @@ const USERS: [User; 2] = [
     User { name: "live", uid: 1000, salt: b"fx$l1ve#3", hash: [0x40, 0xb1, 0x13, 0x81, 0x0b, 0xac, 0x72, 0xcb, 0x13, 0xc4, 0xe3, 0xb7, 0xae, 0x96, 0x4b, 0x5c, 0xe3, 0xb1, 0x04, 0xea, 0xe9, 0x67, 0x1b, 0x41, 0x25, 0x6c, 0xc1, 0x77, 0x5c, 0x8e, 0xc4, 0x2d], home: "/home/live" },
 ];
 
-enum St { Fresh, Login, Pass(usize), Shell }
+pub fn user(i: usize) -> (u32, &'static str) { (USERS[i].uid, USERS[i].home) }
+/// Confere a senha (TTY e greeter); a cada falha a espera cresce.
+pub fn auth(name: &str, pass: &str) -> Option<usize> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let found = USERS.iter().position(|u| u.name == name);
+    let u = &USERS[found.unwrap_or(0)];
+    let h = kcore::sha256::salted(u.salt, pass.as_bytes());
+    if found.is_some() && kcore::sha256::ct_eq(&h, &u.hash) { FAILS.store(0, Relaxed); return found }
+    let n = FAILS.fetch_add(1, Relaxed).min(4) + 1; keyboard::sleep_ms(2000 * n);
+    None
+}
+
+static LEVEL: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(3);
+static GOTO_DM: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+pub fn runlevel() -> u8 { LEVEL.load(core::sync::atomic::Ordering::Relaxed) }
+/// Runlevel 3 (so texto) ou 5 (login grafico). Recusa com o desktop aberto ou sem framebuffer.
+pub fn set_runlevel(graphical: bool) -> bool {
+    use core::sync::atomic::Ordering::Relaxed;
+    if dm::active() || (graphical && !fb::active()) { return false }
+    LEVEL.store(if graphical { 5 } else { 3 }, Relaxed); GOTO_DM.store(graphical, Relaxed); true
+}
+
+enum St { Fresh, Login, Pass(String), Shell }
 struct Tty {
     id: usize, st: St, started: bool,
     scr: Vec<u16>, row: usize, col: usize,
@@ -110,19 +132,16 @@ impl Tty {
     }
 
     fn submit(&mut self, l: String) {
-        match self.st {
+        match core::mem::replace(&mut self.st, St::Fresh) {
             St::Login => {
                 if l.trim().is_empty() { self.login_prompt(); return }
-                let i = USERS.iter().position(|u| u.name == l.trim()).unwrap_or(usize::MAX);
-                self.st = St::Pass(i); tprint!("Password: "); self.mark()
+                self.st = St::Pass(l.trim().to_string()); tprint!("Password: "); self.mark()
             }
-            St::Pass(i) => {
-                let u = &USERS[i.min(USERS.len() - 1)];
-                let h = kcore::sha256::salted(u.salt, l.as_bytes());
-                if i < USERS.len() && kcore::sha256::ct_eq(&h, &u.hash) { FAILS.store(0, core::sync::atomic::Ordering::Relaxed); self.login_as(i); self.welcome() }
-                else { let n = FAILS.fetch_add(1, core::sync::atomic::Ordering::Relaxed).min(4) + 1; keyboard::sleep_ms(2000 * n); tprintln!("Login incorrect\n"); self.login_prompt() }
+            St::Pass(name) => {
+                match auth(&name, &l) { Some(i) => { self.login_as(i); self.welcome() } None => { tprintln!("Login incorrect\n"); self.login_prompt() } }
             }
             St::Shell => {
+                self.st = St::Shell;
                 let t = l.trim().to_string();
                 if !t.is_empty() {
                     if self.sess.hist.last() != Some(&t) { self.sess.hist.push(t.clone()) }
@@ -163,21 +182,49 @@ impl Tty {
     }
 }
 
-/// Loop principal: nunca volta. `Alt+F1..F6` troca de terminal; as demais teclas vao ao terminal ativo.
+/// Loop principal: nunca volta. Boot grafico abre o greeter (tty7); `Ctrl+Alt+F1..F6` (ou Alt+Fn no texto) troca de terminal
+/// e `Ctrl+Alt+F7` volta ao greeter ou a sessao aberta. `single`, `text`, `3` ou sem framebuffer = so texto, como antes.
 pub fn run(opts: &Opts) -> ! {
     vfs::init();
     console::set_quiet(false); console::set_attr(7, 0); console::show_cursor(true);
     let mut t: Vec<Tty> = (0..N).map(Tty::new).collect();
     let mut cur = 0;
-    t[0].start(opts.single);
+    let graphical = fb::active() && !opts.single && !opts.cmdline.split_whitespace().any(|a| a == "text" || a == "3");
+    let mut greeter = graphical;
+    if graphical { LEVEL.store(5, core::sync::atomic::Ordering::Relaxed) }
+    if !graphical { t[0].start(opts.single) }
+    let mut msg = String::new();
+    let mut gui: Option<dm::Session> = None;
     loop {
+        if greeter {
+            let mut next = None;
+            match gui.as_mut() {
+                Some(g) => match g.front() { dm::Front::Tty(n) => next = Some(n), dm::Front::Ended(m) => { msg = m; gui = None } },
+                None => match dm::greet(&msg) {
+                    dm::Out::Login(i) => match dm::start(i) { Ok(g) => { gui = Some(g); msg.clear() } Err(e) => msg = e },
+                    dm::Out::Tty(n) => next = Some(n),
+                },
+            }
+            if let Some(n) = next {
+                greeter = false; cur = n; msg.clear();
+                console::set_quiet(false); console::set_attr(7, 0); console::show_cursor(true);
+                if t[cur].started { console::restore(&t[cur].scr, t[cur].row, t[cur].col); fb::redraw() }
+                else { console::clear(); fb::redraw(); t[cur].start(false) }
+            }
+            continue;
+        }
         match keyboard::wait_key() {
-            Key::AltF(n) if (1..=N as u8).contains(&n) && n as usize - 1 != cur => {
+            Key::AltF(7) | Key::CtrlAltF(7) if fb::active() && runlevel() == 5 => { let (r, c) = console::save(&mut t[cur].scr); t[cur].row = r; t[cur].col = c; greeter = true }
+            Key::AltF(n) | Key::CtrlAltF(n) if (1..=N as u8).contains(&n) => {
+                if n as usize - 1 == cur { continue }
                 let (r, c) = console::save(&mut t[cur].scr); t[cur].row = r; t[cur].col = c;
                 cur = n as usize - 1; console::set_attr(7, 0);
                 if t[cur].started { console::restore(&t[cur].scr, t[cur].row, t[cur].col) } else { t[cur].start(false) }
             }
-            k => t[cur].key(k),
+            k => {
+                t[cur].key(k);
+                if GOTO_DM.swap(false, core::sync::atomic::Ordering::Relaxed) { let (r, c) = console::save(&mut t[cur].scr); t[cur].row = r; t[cur].col = c; greeter = true }
+            }
         }
     }
 }

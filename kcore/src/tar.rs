@@ -37,6 +37,8 @@ impl<'a> Iterator for Iter<'a> {
         Some(Ok(Entry { name, kind, mode, link: cstr(&h[157..257]), data }))
     }
 }
+/// Nome que um pacote pode instalar: relativo, dentro de `usr/`, sem `..`, `.` ou partes vazias.
+pub fn safe_path(n: &str) -> bool { (n == "usr" || n.starts_with("usr/")) && n.split('/').all(|p| !p.is_empty() && p != "." && p != "..") }
 /// Valor de `chave` no manifesto.
 pub fn field<'a>(manifest: &'a str, key: &str) -> Option<&'a str> {
     manifest.lines().find_map(|l| { let (k, v) = l.split_once(':')?; if k.trim() == key { Some(v.trim()) } else { None } })
@@ -65,5 +67,6 @@ pub fn field<'a>(manifest: &'a str, key: &str) -> Option<&'a str> {
         assert_eq!(v[2].data, b"\x7fELFxx");
         assert_eq!(field(core::str::from_utf8(v[0].data).unwrap(), "version"), Some("1.2"));
     }
+    #[test] fn paths() { assert!(safe_path("usr/bin/x")); for p in ["etc/passwd", "/usr/x", "usr/../etc", "usr//x", "usrx"] { assert!(!safe_path(p), "{}", p) } }
     #[test] fn bad_sum() { let mut t = build(&[("a", b'0', b"x")]); t[0] ^= 1; assert!(entries(&t).next().unwrap().is_err()) }
 }

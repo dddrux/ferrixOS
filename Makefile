@@ -6,7 +6,7 @@ BUILDSTD = -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compile
 BUILDSTD += $(shell RUSTC_BOOTSTRAP=1 cargo -Z help 2>/dev/null | grep -q json-target-spec && echo -Zjson-target-spec)
 OUT     = out
 # fim maximo (fisico) do kernel + reserva de modulos: o boot le em modo real a partir de 0x10000. Fonte unica: repassado ao mkimage (FERRIX_KLIMIT). Maximo aceito: 0x9F000.
-KLIMIT ?= 0x99800
+KLIMIT ?= 0x9E000
 REL     = target/i686-ferrix/release
 
 all: $(OUT)/ferrix.img

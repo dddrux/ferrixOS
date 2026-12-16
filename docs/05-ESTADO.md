@@ -41,3 +41,7 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - 0.3.20: GBA abre em janela no rx (T_GBA; /tmp/gba.fb e gba.keys; `gba -w`). NAO testado: `make pkg-gba`. (VIS)
 - 0.3.21: submenu GBA com Sonic Advance (sonic1.gba) e Sonic Advance 2 (sonic.gba). NAO testado. (VIS)
 - 0.3.21: corrigido "gba: nao abriu a ROM" (binario velho sem `-w`). gba nao e mais embutido no kernel: `make run` compila e poe em /home/live/gba. ROMs ficam em `./rons`.
+- 0.3.22: greeter estilo LightDM (`dm.rs`, tty7), boot grafico por padrao (`text`/`3`/`single` = texto), Ctrl+Alt+F1..F7. Falta: trocar de VT com o desktop aberto, init estilo Linux (PID 1/inittab), mouse no greeter. (VIS)
+- 0.3.23: fontes separados em pkg/<nome>/src (openbox, lightdm, terminal, notas, calculadora, arquivos, instalador, configuracoes, tarefas); rx.c so inclui. Ainda um binario so. rx.elf identico ao anterior. Falta: processos separados e instalador .fpk. (VIS)
+- 0.3.24: Ctrl+Alt+F1..F6 com o desktop aberto (congela a sessao, guarda a tela; F7 volta), mouse no greeter, KLIMIT 0x9D000. Falta: init estilo Linux, apps como binarios separados, lightdm fora do kernel, instalador .fpk. (VIS)
+- 0.3.25: runlevels estilo SysV (`init 0|3|5|6`, `runlevel`; sem PID 1 em userland) e `fpk list|install|remove` (`fpk.rs`, so /usr, some ao reiniciar). Falta: PID 1 real, lightdm fora do kernel, apps como binarios separados. (VIS)

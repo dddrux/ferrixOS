@@ -22,6 +22,8 @@ mod grub;
 mod rtc;
 mod shell;
 mod tty;
+mod fpk;
+#[path = "../../pkg/lightdm/src/dm.rs"] mod dm;
 mod vfs;
 mod idt;
 mod keyboard;
@@ -128,5 +130,6 @@ fn boot_report(st: (u32, u32)) {
     kmod::rows(|rows| for r in rows { match r.st { kmod::St::Ok => ok(&alloc::format!("Loaded {} module {}.", r.kind, r.name)), kmod::St::Fail => bad(&alloc::format!("Loading {} module {}.", r.kind, r.name)), kmod::St::Absent => {} } });
     ok("Mounted tmpfs on /."); ok("Reached target Multi-User System.");
     ok("Started Getty on tty1-tty6.");
+    if fb::active() { ok("Started Display Manager on tty7."); }
     keyboard::sleep_ms(600);
 }

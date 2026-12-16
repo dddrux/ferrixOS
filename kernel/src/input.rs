@@ -23,6 +23,12 @@ pub fn pending(dev: usize) -> bool { QS[dev].lock(|q| !q.is_empty()) }
 pub fn pop(dev: usize) -> Option<[u8; 16]> { QS[dev].lock(|q| q.pop()) }
 pub fn has_mouse() -> bool { HAS_MOUSE.load(Ordering::Relaxed) }
 
+/// Ao voltar para a sessao grafica: joga fora o que chegou nos terminais e solta Ctrl/Alt (o servidor nao viu soltarem).
+pub fn resume() {
+    for q in &QS { q.lock(|q| while q.pop().is_some() {}) }
+    for code in [29, 97, 56, 100] { push(0, EV_KEY, code, 0) }
+    push(0, EV_SYN, 0, 0);
+}
 /// Chamado pela IRQ1 com cada byte de scancode (set 1).
 pub fn kbd_scancode(sc: u8) {
     if sc == 0xE0 { E0.store(true, Ordering::Relaxed); return }

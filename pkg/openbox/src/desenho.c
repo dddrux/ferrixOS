@@ -1,0 +1,52 @@
+// ---------- desenho ----------
+static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
+  fill(x,y,w->w,w->h,f?0x2f4468:0x50555c); fill(x+1,y+1,w->w-2,TH-1,f?acc:0x6b727b);
+  char t[24];scpy(t,w->title,((w->w-90)/8)<24?(w->w-90)/8:24); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
+  const char*gl="_+x"; for(int k=0;k<3;k++){int bx=x+w->w-20*(3-k)-1; fill(bx,y+3,17,15,k==2?0xa84a4a:0x7d8896); gch(bx+4,y+2,gl[k],0xffffff,-1,1);}
+  int cx=x+2,cy=y+TH,cw=w->w-4,ch=w->h-TH-2;
+  if(w->type==T_GBA){ if(cw>0&&ch>0) for(int py=cy>cy0?cy:cy0;py<cy+ch&&py<cy1;py++){ const u32*src=gbuf+(py-cy)*160/ch*240; for(int px=cx>cx0?cx:cx0;px<cx+cw&&px<cx1;px++)scn[py*W+px]=src[(px-cx)*240/cw]; } }
+  else if(w->type==T_TERM){ Term*tt=&tm[w->ti]; fill(cx,cy,cw,ch,light?0xf4f4f0:0x101418); u32 pc=light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f; int rows=(ch-4)/16,cols=(cw-8)/8; if(cols>TC-1)cols=TC-1; if(rows<1)rows=1;
+    int s=tt->n-rows;if(s<0)s=0; for(int r=0;s+r<tt->n&&r<rows;r++){ char ln[TC+1];memcpy(ln,tt->l[s+r],TC);ln[cols]=0; unsigned pl=tt->pl[s+r]; if(pl&&pl<=(unsigned)cols){ unsigned c=0; while(c<pl&&ln[c]!=':')c++;
+      for(int k=0;ln[k];k++){u32 col=(unsigned)k<c?0x55ff55:(unsigned)k==c?0xffffff:(unsigned)k<pl-2?pc:0xffffff; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1);} }
+    else for(int k=0;ln[k];k++){ int q=tt->co[s+r][k]; u32 col=q?pal256(q-1):0xd0d0d0; if(light&&q)col=(col>>1)&0x7f7f7f; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1); } }
+    if(f&&bl){int r=tt->n-1-s; if(r<rows)fill(cx+4+tt->cx*8,cy+2+r*16+13,8,2,pc);} }
+  else if(w->type==T_CLOCK){ fill(cx,cy,cw,ch,0x14202e); char b[12];clockstr(b,1); int tw=8*8*3; text(cx+(cw-tw)/2,cy+(ch-48)/2,b,0x7fd0ff,-1,3); }
+  else if(w->type==T_INST)dinst(cx,cy,cw,ch);
+  else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch); else if(w->type==T_TASKS)dtasks(w,cx,cy,cw,ch);
+  else { fill(cx,cy,cw,ch,0x1c2530); text(cx+12,cy+12,"rx 0.6 - X para o Ferrix",0xffffff,-1,1); text(cx+12,cy+36,"Gerenciador estilo Openbox",0xb0c0d0,-1,1);
+    text(cx+12,cy+60,"Alt+Tab troca  Alt+F4 fecha",0xb0c0d0,-1,1); text(cx+12,cy+80,"Ctrl+Alt+T term  Alt+F1 menu",0xb0c0d0,-1,1); text(cx+12,cy+100,"Ctrl+Alt+Backspace sai",0xb0c0d0,-1,1); } }
+// ---- Wi-Fi na barra: le /proc/wifi (state/ssid/ip/ap), icone de barras e menu de redes ----
+static char wf_st[8]="nodev",wf_ssid[34]; static int wf_n,wf_h; static struct{char s[34];int b,sec;}wf_ap[8];
+static int wpre(const char*s,const char*p){ while(*p)if(*s++!=*p++)return 0; return 1; }
+static int wf_bars(void){ for(int i=0;i<wf_n;i++)if(seq(wf_ssid,wf_ap[i].s))return wf_ap[i].b; return 2; }
+static int wf_read(void){ static char b[900]; long n=-1,fd=S2(5,"/proc/wifi",0); if(fd>=0){n=S3(3,fd,b,899);S1(6,fd);} if(n<0)n=0; b[n]=0;
+  char st[8]="nodev",ss[34]=""; int c=0,h=0; wf_n=0;
+  for(char*p=b;*p;){ char*e=p; while(*e&&*e!='\n')e++; int last=!*e; *e=0;
+    if(wpre(p,"state "))scpy(st,p+6,8); else if(wpre(p,"ssid "))scpy(ss,p+5,34);
+    else if(wpre(p,"ap ")&&wf_n<8&&p[3]&&p[4]&&p[5]&&p[6]){ wf_ap[wf_n].b=p[3]-'0'; wf_ap[wf_n].sec=p[5]-'0'; scpy(wf_ap[wf_n].s,p+7,34); wf_n++; }
+    if(last)break; p=e+1; }
+  for(const char*q=b;*q;q++)h=h*31+*q; c=h!=wf_h; wf_h=h; scpy(wf_st,st,8); scpy(wf_ssid,ss,34); return c; }
+static void wf_icon(int x,int y){ int up=seq(wf_st,"up"),busy=seq(wf_st,"scan")||seq(wf_st,"conn"),nb=up?wf_bars():busy?4:0;
+  u32 on=up?0x7fd0ff:0xe0a030,off=0x59616e; for(int i=0;i<4;i++)fill(x+3+i*5,y+PH-9-(i*3+3)+3,3,i*3+3,i<nb?on:off); }
+static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x262a31); fill(0,y,W,1,0x4a5160);
+  fill(3,y+3,62,PH-6,menu_open?acc:0x39414d); icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);
+  fill(66,y+4,1,PH-8,0x4a5160); fill(158,y+4,1,PH-8,0x4a5160); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }
+  int x=164;
+  for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); fill(x,y+3,120,PH-6,f?acc:0x39414d); char t[16];scpy(t,ws[i].title,13); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1);  x+=124; }
+  char b[12];clockstr(b,1); text(W-8*8-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); }
+static void draw_menu(void){ for(int L=0;L<menu_open;L++){ Mn*m=&mn[L]; fill(m->x,m->y,m->w,m->h,0x2b313a); box(m->x,m->y,m->w,m->h,0x7d8896); int y=m->y+2,k=0;
+  for(const MI*i=m->it;i->t;i++,k++){ int h=mih(i); if(SEP(i))fill(m->x+4,y+3,m->w-8,1,0x4a5160);
+    else { if(k==m->sel)fill(m->x+2,y,m->w-4,h,acc); icon(m->x+6,y+3,i->ic); text(m->x+28,y+3,i->t,0xffffff,-1,1); if(i->sub)text(m->x+m->w-16,y+3,">",0xffffff,-1,1); } y+=h; } } }
+static const char*cur[]={"X          ","XX         ","X.X        ","X..X       ","X...X      ","X....X     ","X.....X    ","X......X   ","X.......X  ","X........X ","X.....XXXXX","X..X..X    ","X.X X..X   ","XX  X..X   ","X    X..X  ","     XX    "};
+#define DIX(k) (dpx[k]-16)
+#define DIY(k) (dpy[k])
+static void ddmg(int k){ damage(DIX(k)-2,DIY(k)-2,68,58); }
+static void snap(int k){ int mg=(W-48-64)/80,ng=(H-PH-52-24)/88,gx=(dpx[k]-64+40)/80,gy=(dpy[k]-24+44)/88,bx=0,by=0,bd=1<<30; if(mg<0)mg=0; if(ng<0)ng=0; if(gx>mg)gx=mg; if(gy>ng)gy=ng;
+  for(int y=0;y<=ng;y++)for(int x=0;x<=mg;x++){ int u=0; for(int j=0;j<3;j++)if(j!=k&&(dpx[j]-64)/80==x&&(dpy[j]-24)/88==y)u=1; if(u)continue; int d=(x-gx)*(x-gx)+(y-gy)*(y-gy); if(d<bd){bd=d;bx=x;by=y;} }
+  ddmg(k); dpx[k]=64+bx*80; dpy[k]=24+by*88; ddmg(k); }
+static int ox=-100,oy=-100,vfd=-1;
+static void blit(int x0,int y0,int x1,int y1){ int hx=cuhot[ccur][0],hy=cuhot[ccur][1],bx=mx-hx; const unsigned*cd=cudat[ccur];
+  for(int y=y0;y<y1;y++){ u32*d=fb+y*(PITCH/4)+x0,*s=scn+y*W+x0; unsigned n=x1-x0; u32 save[CS]; int r=y-(my-hy),in=r>=0&&r<CS;
+    if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1){ save[c]=scn[y*W+x]; u32 p=cd[r*CS+c]; u32 a=p>>24; if(a){ u32 g=save[c],o=0; for(int sh=0;sh<24;sh+=8){ u32 f=(p>>sh)&255,b=(g>>sh)&255; o|=((f*(a+1)+b*(255-a))>>8)<<sh; } scn[y*W+x]=o; } } }
+    __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(n)::"memory");
+    if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1)scn[y*W+x]=save[c];} } }
