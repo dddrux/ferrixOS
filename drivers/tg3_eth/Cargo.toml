@@ -1,0 +1,7 @@
+[package]
+name = "tg3_eth"
+version = "0.1.0"
+edition = "2021"
+description = "Ethernet Broadcom NetXtreme (tg3), PCI 14e4:169c (BCM5788, HP 2133). ETAPA 1: identificacao, MAC e link (PHY). TX/RX ainda nao."
+publish = false
+[lib]

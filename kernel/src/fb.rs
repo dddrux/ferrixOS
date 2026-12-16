@@ -1,0 +1,183 @@
+//! Framebuffer linear via VBE 2.0 (BIOS, pelo thunk de `bios`). O console de texto 80x25 continua igual: `vga.rs` entrega cada celula
+//! (CP437 + atributo VGA) para ca e o glifo 8x16 e desenhado no framebuffer, centralizado e com escala inteira.
+//! A fonte vem da propria placa: antes de trocar o modo, le-se o plano 2 da VGA (256 glifos x 32 bytes).
+//! So aceita modos 32 bpp BGRX com LFB acima de 0xC0000000 (la o kernel mapeia MMIO sob demanda, ver paging::kernel_fault).
+use crate::{arch::{inb, outb}, bios::{self, Regs, LOW_BUF}, kprintln};
+use alloc::{format, string::String, vec, vec::Vec};
+use core::ptr::{read_volatile, write_volatile};
+pub use kcore::fbdev::Mode;
+
+const W0: usize = 80; const H0: usize = 25; const GW: usize = 8; const GH: usize = 16;
+const PAL: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
+                        0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
+const WANT: [(u32, u32); 5] = [(1280, 768), (1280, 800), (1024, 768), (800, 600), (640, 480)];
+
+struct St { on: bool, m: Mode, scale: usize, ox: usize, oy: usize, w: usize, h: usize, cur: (usize, usize), cur_on: bool, cells: Vec<u16>, wallpaper: Vec<u32>, font: [u8; 256 * GH] }
+static mut ST: St = St { on: false, m: Mode { w: 0, h: 0, bpp: 0, pitch: 0, base: 0 }, scale: 1, ox: 0, oy: 0, w: W0, h: H0, cur: (0, 0), cur_on: true, cells: Vec::new(), wallpaper: Vec::new(), font: [0; 256 * GH] };
+fn st() -> &'static mut St { unsafe { &mut *core::ptr::addr_of_mut!(ST) } }
+
+pub fn active() -> bool { st().on }
+/// Colunas x linhas do console (a tela inteira em celulas de 8x16, com escala inteira se a tela for grande).
+pub fn dims() -> (usize, usize) { (st().w, st().h) }
+/// Fonte 8x16 da VGA (256 glifos x 16 bytes), para quem desenha texto no framebuffer (ioctl de /dev/fb0).
+pub fn font() -> &'static [u8] { &st().font[..] }
+pub fn mode() -> Option<Mode> { if st().on { Some(st().m) } else { None } }
+
+/// Instala um wallpaper RGB; a imagem fica centralizada sem distorcao e e mantida como fundo do console.
+pub fn set_wallpaper(w: usize, h: usize, pixels: &[u32]) -> Result<(), &'static str> {
+    let s = st(); if !s.on { return Err("framebuffer desativado") }
+    if w == 0 || h == 0 || w.checked_mul(h) != Some(pixels.len()) || w > 1280 || h > 720 { return Err("imagem invalida") }
+    let sw=s.m.w as usize; let sh=s.m.h as usize; let count=sw.checked_mul(sh).filter(|&n| n <= 1280*800).ok_or("modo de video invalido")?;
+    let mut bg=Vec::new(); bg.try_reserve_exact(count).map_err(|_| "memoria insuficiente")?; bg.resize(count, 0);
+    let (dw,dh)=crate::image::fit(w,h,sw,sh);
+    let img=crate::image::downscale(w,h,dw,dh,|x,y| pixels.get(y*w+x).copied())?;
+    let (ox,oy)=((sw-dw)/2,(sh-dh)/2);
+    for y in 0..dh { bg[(oy+y)*sw+ox..(oy+y)*sw+ox+dw].copy_from_slice(&img[y*dw..(y+1)*dw]) }
+    s.wallpaper=bg; redraw(); Ok(())
+}
+pub fn clear_wallpaper() { st().wallpaper.clear(); redraw(); }
+use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
+static VSYNC: AtomicU8 = AtomicU8::new(0); // 0 nao testado, 1 ok, 2 sem resposta
+static WC: AtomicU8 = AtomicU8::new(0);    // 0 nao testado, 1 ligado, 2 CPU sem PAT
+/// Framebuffer em write-combining: troca a entrada 1 do PAT (WT, que o kernel nao usa) por WC. So vale para o mapeamento do fb.
+pub fn wc_for(phys: u32) -> bool {
+    let Some(m) = mode() else { return false };
+    if phys < m.base || phys - m.base >= m.pitch * m.h { return false }
+    if WC.load(Relaxed) == 0 {
+        let pat = unsafe { core::arch::x86::__cpuid(1) }.edx & (1 << 16) != 0;
+        if pat { unsafe {
+            let (lo, hi): (u32, u32);
+            core::arch::asm!("rdmsr", in("ecx") 0x277u32, out("eax") lo, out("edx") hi);
+            core::arch::asm!("wbinvd", "wrmsr", "wbinvd", in("ecx") 0x277u32, in("eax") (lo & !0xFF00) | 0x0100, in("edx") hi);
+        }}
+        WC.store(if pat { 1 } else { 2 }, Relaxed);
+    }
+    WC.load(Relaxed) == 1
+}
+/// Espera o inicio do retraco vertical (VGA input status 1, porta 0x3DA, bit 3). Se a placa nao responde, desiste e nao tenta mais.
+pub fn wait_vsync() {
+    if VSYNC.load(Relaxed) == 2 { return }
+    let wait = |on: bool| (0..100_000).any(|_| (unsafe { crate::arch::inb(0x3DA) } & 8 != 0) == on);
+    VSYNC.store(if wait(false) && wait(true) { 1 } else { 2 }, Relaxed);
+}
+pub fn info() -> String {
+    let st = |v: &AtomicU8, no: &'static str| match v.load(Relaxed) { 0 => "nao testado (rode startx antes)", 1 => "ok", _ => no };
+    match mode() { Some(m) => format!("vsync: {}\nwrite-combining: {}\n{}x{}x{} pitch {} base {:#010x}\ntexto {}x{} escala {} borda ({},{})\n", st(&VSYNC, "sem resposta em 0x3DA"), st(&WC, "CPU sem PAT"), m.w, m.h, m.bpp, m.pitch, m.base, self::st().w, self::st().h, self::st().scale, self::st().ox, self::st().oy), None => String::from("off\n") }
+}
+
+/// Le a fonte 8x16 da VGA (plano 2) enquanto a placa ainda esta em modo texto.
+fn dump_font(font: &mut [u8; 256 * GH]) {
+    unsafe {
+        let rd = |p: u16, i: u8| { outb(p, i); inb(p + 1) };
+        let (s2, s4, g4, g5, g6) = (rd(0x3C4, 2), rd(0x3C4, 4), rd(0x3CE, 4), rd(0x3CE, 5), rd(0x3CE, 6));
+        outb(0x3C4, 2); outb(0x3C5, 0x04); outb(0x3C4, 4); outb(0x3C5, 0x07);
+        outb(0x3CE, 4); outb(0x3CF, 0x02); outb(0x3CE, 5); outb(0x3CF, 0x00); outb(0x3CE, 6); outb(0x3CF, 0x04);
+        for c in 0..256usize { for y in 0..GH { font[c * GH + y] = read_volatile((0xA0000 + c * 32 + y) as *const u8) } }
+        outb(0x3C4, 2); outb(0x3C5, s2); outb(0x3C4, 4); outb(0x3C5, s4);
+        outb(0x3CE, 4); outb(0x3CF, g4); outb(0x3CE, 5); outb(0x3CF, g5); outb(0x3CE, 6); outb(0x3CF, g6);
+    }
+}
+
+fn vbe(ax: u32, bx: u32, cx: u32, di: u32) -> Option<Regs> {
+    let mut r = Regs { eax: ax, ebx: bx, ecx: cx, edi: di, ..Default::default() };
+    bios::int_call(0x10, &mut r);
+    if r.eax & 0xFFFF == 0x004F { Some(r) } else { None }
+}
+fn rd16(a: usize) -> u32 { unsafe { read_volatile(a as *const u16) as u32 } }
+fn rd8(a: usize) -> u32 { unsafe { read_volatile(a as *const u8) as u32 } }
+fn rd32(a: usize) -> u32 { unsafe { read_volatile(a as *const u32) } }
+
+/// Procura o melhor modo de `WANT` (na ordem). Devolve (numero do modo, Mode).
+fn find_mode() -> Option<(u32, Mode)> {
+    let (info, mi) = (LOW_BUF, LOW_BUF + 0x400);
+    unsafe { for (i, b) in b"VBE2".iter().enumerate() { write_volatile((info + i) as *mut u8, *b) } }
+    vbe(0x4F00, 0, 0, info as u32)?;
+    if rd32(info) != 0x4153_4556 { return None }                       // "VESA"
+    let p = rd32(info + 14); let list = ((p >> 16) as usize) * 16 + (p & 0xFFFF) as usize;
+    let mut best: Option<(usize, u32, Mode)> = None;
+    for k in 0..256 {
+        let n = rd16(list + k * 2); if n == 0xFFFF { break }
+        if vbe(0x4F01, 0, n, mi as u32).is_none() { continue }
+        let (attr, model, bpp) = (rd16(mi), rd8(mi + 27), rd8(mi + 25));
+        if attr & 0x91 != 0x91 || model != 6 || bpp != 32 { continue }          // suportado + grafico + LFB, cor direta, 32 bpp
+        if (rd8(mi + 31), rd8(mi + 32), rd8(mi + 33), rd8(mi + 34), rd8(mi + 35), rd8(mi + 36)) != (8, 16, 8, 8, 8, 0) { continue }   // BGRX
+        let (w, h, base) = (rd16(mi + 18), rd16(mi + 20), rd32(mi + 40));
+        if !(0xC000_0000..0xFF80_0000).contains(&base) { continue }
+        let Some(rank) = WANT.iter().position(|&x| x == (w, h)) else { continue };
+        if best.map_or(true, |(r, _, _)| rank < r) { best = Some((rank, n, Mode { w, h, bpp, pitch: rd16(mi + 16), base })) }
+    }
+    best.map(|(_, n, m)| (n, m))
+}
+
+/// Liga o framebuffer (se a BIOS tiver um modo aceitavel). Chamar depois de `bios::init` e `paging::init`; sem modo = continua em texto.
+pub fn init() {
+    let s = st(); dump_font(&mut s.font);
+    let Some((n, m)) = find_mode() else { kprintln!("fb: sem modo VBE 32 bpp utilizavel, ficando em modo texto"); return };
+    if vbe(0x4F02, n | 0x4000, 0, 0).is_none() { kprintln!("fb: BIOS recusou o modo {:#x}", n); return }
+    s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
+    let (cw, ch) = (GW * s.scale, GH * s.scale);
+    s.w = m.w as usize / cw; s.h = m.h as usize / ch;                                  // console de tela cheia (160x48 em 1280x768)
+    s.ox = (m.w as usize - s.w * cw) / 2; s.oy = (m.h as usize - s.h * ch) / 2;        // so sobra a fracao de celula
+    s.cells = vec![0x0720; s.w * s.h];
+    for r in 0..H0.min(s.h) { for c in 0..W0.min(s.w) { s.cells[r * s.w + c] = unsafe { read_volatile((0xB8000 + (r * W0 + c) * 2) as *const u16) } } }   // o que ja estava na tela de texto
+    s.on = true; fill_rect(0, 0, m.w as usize, m.h as usize, 0); redraw();
+    kprintln!("fb: {}x{}x{} em {:#010x}, console {}x{} escala {}", m.w, m.h, m.bpp, m.base, s.w, s.h, s.scale);
+}
+/// Volta ao modo texto 80x25 (opcao `nofb`).
+pub fn disable() {
+    let s = st(); if !s.on { return }
+    s.on = false;
+    let mut r = Regs { eax: 3, ..Default::default() }; bios::int_call(0x10, &mut r);
+    for rr in 0..H0.min(s.h) { for c in 0..W0.min(s.w) { unsafe { write_volatile((0xB8000 + (rr * W0 + c) * 2) as *mut u16, s.cells[rr * s.w + c]) } } }
+    s.w = W0; s.h = H0;
+}
+
+fn row_ptr(y: usize) -> *mut u32 { let s = st(); (s.m.base as usize + y * s.m.pitch as usize) as *mut u32 }
+fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { for j in y..y + h { let p = row_ptr(j); for i in x..x + w { unsafe { write_volatile(p.add(i), c) } } } }
+/// Redesenha o console inteiro (depois que um programa, como o servidor grafico, usou o framebuffer).
+pub fn redraw() { let s = st(); if !s.on { return } paint_background(); for i in 0..s.w * s.h { draw(i / s.w, i % s.w) } }
+fn paint_background() {
+    let s=st(); if !s.on { return }
+    if s.wallpaper.len()==(s.m.w as usize).saturating_mul(s.m.h as usize) {
+        for y in 0..s.m.h as usize { let dst=row_ptr(y); let src=y*s.m.w as usize; for x in 0..s.m.w as usize { unsafe{write_volatile(dst.add(x),s.wallpaper[src+x])} } }
+    } else { fill_rect(0,0,s.m.w as usize,s.m.h as usize,0); }
+}
+
+fn draw(row: usize, col: usize) {
+    let s = st(); let v = s.cells[row * s.w + col];
+    let (ch, fg, bg) = ((v & 0xFF) as usize, PAL[((v >> 8) & 15) as usize], PAL[((v >> 12) & 15) as usize]);
+    let cursor = s.cur_on && s.cur == (row, col) && phase();
+    let (x0, y0, k) = (s.ox + col * GW * s.scale, s.oy + row * GH * s.scale, s.scale);
+    for gy in 0..GH {
+        let bits = s.font[ch * GH + gy]; let inv = cursor && gy >= GH - 2;
+        for dy in 0..k {
+            let p = unsafe { row_ptr(y0 + gy * k + dy).add(x0) };
+            for gx in 0..GW { for dx in 0..k {
+                let c = if ((bits >> (7 - gx)) & 1 != 0) != inv { fg } else {
+                    let px=x0+gx*k+dx; let py=y0+gy*k+dy;
+                    if bg == 0 && s.wallpaper.len()==(s.m.w as usize).saturating_mul(s.m.h as usize) { s.wallpaper[py*s.m.w as usize+px] } else { bg }
+                };
+                unsafe { write_volatile(p.add(gx * k + dx), c) }
+            }}
+        }
+    }
+}
+/// Rola `n` linhas para cima copiando linhas de pixels; a de baixo fica com `blank`.
+pub fn scroll(n: usize, blank: u16) {
+    let s = st(); let (w, h) = (s.w, s.h); let (ch, k) = (GH * s.scale, s.scale);
+    s.cells.copy_within(n * w.., 0);
+    let nb = s.cells.len(); for c in &mut s.cells[nb - n * w..] { *c = blank }
+    let bytes = w * GW * k * 4;
+    for y in 0..(h - n) * ch { unsafe { core::ptr::copy_nonoverlapping(row_ptr(s.oy + y + n * ch).add(s.ox) as *const u8, row_ptr(s.oy + y).add(s.ox) as *mut u8, bytes) } }
+    for r in h - n..h { for c in 0..w { draw(r, c) } }
+}
+
+// ---- interface usada por vga.rs (so com `active()`) ----
+pub fn get(i: usize) -> u16 { st().cells[i] }
+pub fn put(i: usize, v: u16) { let s = st(); if s.cells[i] != v { s.cells[i] = v; draw(i / s.w, i % s.w) } }
+pub fn set_cursor(row: usize, col: usize) { let s = st(); let old = s.cur; s.cur = (row, col); if old != s.cur { draw(old.0, old.1) } draw(row, col) }
+pub fn show_cursor(on: bool) { let s = st(); if s.cur_on != on { s.cur_on = on; draw(s.cur.0, s.cur.1) } }
+static mut PH: bool = true;
+fn phase() -> bool { (crate::pit::ticks() / 50) & 1 == 0 }
+/// Pisca o cursor (~1 Hz): chamado do laco de espera de teclas.
+pub fn blink() { if !st().on { return } let p = phase(); unsafe { if PH != p { PH = p; let s = st(); if s.cur_on { draw(s.cur.0, s.cur.1) } } } }

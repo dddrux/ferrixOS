@@ -1,0 +1,32 @@
+# Estado do projeto (atualize ao fim de cada tarefa, máx. 5 linhas por item)
+
+## Feito (versão do sistema: 0.3.1, em `kernel/Cargo.toml` — subir a cada patch)
+Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · processos/fork/exec/wait · syscalls Linux i386 · tmpfs/proc/dev · AF_UNIX · evdev · VBE fb · TTY/login/shell · seletor tipo GRUB · log persistente em FAT16 · módulos internos e `.ko` · userland `rx` (GUI/WM/terminal) · knet (ARP/IP/ICMP/UDP/DHCP/DNS/TCP 1 conexão) · kwifi (WPA2) · ext2 RO e tar/.fpk em `kcore` · tinygl portado · parser `.desktop` (`kcore::desktop`) · `pkg/gba` (base do emulador GBA + `gba.desktop`, `tools/mkfpk.py`).
+
+- 0.3.2: `/home` e `/root` persistem na partição HOME (MBR 0xDA, `kcore::home`, tar A/B de 32 MiB); copiar/recortar/colar no app Arquivos (Ctrl+C/X/V e botão direito). (VIS)
+
+- 0.3.3: renomear (F2) e excluir pastas no app Arquivos; `tools/home.py` lista/coloca/extrai o HOME pelo PC. (VIS)
+- 0.3.4: HOME acima de 32 MiB: slots A/B = metade da partição 0xDA (`kcore::home::slot_sectors`), `tools/esticar-home.py` estica a partição até o fim do pendrive (chamado por `gravar-usb.sh` e `make run`); leitura/gravação em fluxo (`kernel/src/home.rs`, pico de RAM ~1x o home); heap até 96 MiB, limitado ao mapeamento direto de 128 MiB (`mem.rs`). Limite real = RAM (home vive no tmpfs) e cada save regrava o home inteiro. NAO testado no QEMU (sem rust-src no ambiente): rode `make test`.
+- 0.3.5: HOME em disco (`kcore::homefs`: índice A/B + extents COW; só o índice fica na RAM, cache ≤8 MiB/arquivo; migra o tar antigo no 1º save). `tools/home.py` entende o formato novo (`semear` copia `tools/semente/` p/ /home/live sem sobrescrever; `gravar-usb.sh` e `make run` já semeiam). Papel de parede padrão = imagem 1 do `wall.bin` v2 (72x40, 5 imagens, `rx.c` chama `setwp(1)`). NAO compilado/testado no QEMU: `make test`; se estourar o limite de .bss, limite do .bss = 0x9E000; wall.bin foi reduzido p/ caber.
+- 0.3.9: comando `neofetch` no shell (logo Ferrix + CPU/RAM/uptime). (VIS)
+- 0.3.10: segurança do login: senhas com SHA-256 salgado (`kcore::sha256`, teste no PC), comparação em tempo constante, espera crescente a cada falha (2–10 s). Recovery (`single`) segue sem senha, de propósito. (VIS)
+- 0.3.11: console entende ANSI SGR (`ESC[..m`: 0,1,22,30-37,39,90-97) em `console::vga_str`; `neofetch` colorido em amarelo (logo radioativo, rótulos, paleta). (VIS)
+
+## Falta / não implementado
+- Instalação em disco (`installer.rs`) · driver de disco ATA/USB-storage (só INT 13h via BIOS) · pilha USB.
+- tg3 BCM5788 (`14e4:169c`): BAR/MAC/PHY/link diagnosticados; ainda faltam reset, DMA, anéis TX/RX, IRQ e implementação `net::Nic`. MAC inválido/BAR zerado agora são rejeitados.
+- Wi-Fi Broadcom (`14e4:4312` = BCM4311 G-PHY rev. 8; `14e4:4315` = BCM4312 LP-PHY rev. 1): IDs reconhecidos; faltam SSB/BCMA, firmware b43, microcódigo, PHY/MAC e associação. Rádio permanece desativado.
+- `browse http://...`: cliente textual HTTP/1.x, Content-Length e chunked, limite 8 KiB; sem TLS/HTTPS e sem seguir redirects. TCP ainda é experimental e suporta uma conexão cliente.
+- GBA (`pkg/gba`): CPU ARM/Thumb pronta (0.3.4, testada no PC); falta resto da BIOS HLE, PPU modos 0-5/sprites, DMA, timers, IRQ, som, save; falta o binário `/usr/bin/gba` (frontend userland: fb0 + evdev) e o launcher no `rx.c` que lista `usr/share/applications/*.desktop`; instalador de `.fpk` ainda não existe.
+- Webcam UVC, bateria/EC, ventoinha, emuladores (roadmap 6–7).
+- KAPI v1: `dma_alloc` assume físico==virtual.
+
+## Armadilhas
+- README.md está **defasado** (fala "etapa 1"); a verdade são `docs/` e o código.
+- Código denso: linhas longas, vários comandos por linha — use `Edit` com trecho único.
+- Assembly **só** em `global_asm!` (e `stubs.S`). Sem assets.
+- `abi/kapi.rs`: só adicionar no fim.
+- Hardware real: HP 2133 (VIA C7-M, Chrome9 `1106:3371`, HDA `1106:3288`, tg3 `14e4:169c`).
+
+## Retomar em nova conversa (cole isto)
+> Projeto Ferrix. Leia só `CLAUDE.md`. Tarefa: <…>. Arquivo: <…>. Última coisa feita: <1 linha>.

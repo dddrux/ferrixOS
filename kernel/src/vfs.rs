@@ -1,0 +1,265 @@
+//! Sistema de arquivos virtual em memoria (tmpfs) com /proc, /etc e /dev gerados na hora. Nao ha disco: tudo some ao desligar.
+use crate::{arch, kmod, mem, pit, shell, sync::IrqLock};
+use alloc::{collections::BTreeMap, format, string::{String, ToString}, vec::Vec};
+use core::sync::atomic::{AtomicUsize, Ordering};
+use kcore::homefs::Ext;
+
+#[derive(Clone, Copy, PartialEq, Eq)] pub enum Kind { Dir, File, Dev }
+/// `File` = conteudo so na RAM (novo/alterado, ainda nao gravado); `Disk` = gravado no pendrive, com cache opcional na RAM.
+enum Node { Dir, File(Vec<u8>), Disk(DiskFile), Proc(fn() -> String), Dev, Bin(&'static [u8]) }
+static FS: IrqLock<BTreeMap<String, Node>> = IrqLock::new(BTreeMap::new());
+
+pub fn norm(cwd: &str, p: &str) -> String {
+    let mut b = [0u8; 256];
+    match kcore::path::normalize(cwd, p, &mut b) { Ok(n) => String::from_utf8_lossy(&b[..n]).into_owned(), Err(_) => "/".to_string() }
+}
+fn parent(p: &str) -> &str { match p.rfind('/') { Some(0) | None => "/", Some(i) => &p[..i] } }
+
+pub fn init() {
+    FS.lock(|f| {
+        f.insert("/".into(), Node::Dir);
+        for d in ["/bin", "/boot", "/dev", "/etc", "/home", "/home/live", "/proc", "/root", "/tmp", "/usr", "/usr/share", "/var", "/var/log", "/dev/input"] { f.insert(d.into(), Node::Dir); }
+        for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
+        for b in ["grub.cfg", "ferrix.bin", "modules.pack"] { f.insert(format!("/boot/{}", b), Node::File(Vec::new())); }
+        for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
+        f.insert("/etc/hostname".into(), Node::File(b"ferrix\n".to_vec()));
+        f.insert("/etc/os-release".into(), Node::File(format!("NAME=\"Ferrix\"\nVERSION=\"{}\"\nID=ferrix\nPRETTY_NAME=\"Ferrix {} Live\"\nHOME_URL=\"\"\n", crate::VERSION, crate::VERSION).into_bytes()));
+        f.insert("/etc/passwd".into(), Node::File(b"root:x:0:0:root:/root:/bin/sh\nlive:x:1000:1000:Live session:/home/live:/bin/sh\n".to_vec()));
+        f.insert("/etc/issue".into(), Node::File(format!("Ferrix {} \\l\n", crate::VERSION).into_bytes()));
+        f.insert("/etc/motd".into(), Node::File(b"Live session: only /home and /root are saved to the USB stick.\n".to_vec()));
+        f.insert("/etc/shells".into(), Node::File(b"/bin/sh\n".to_vec()));
+        f.insert("/home/live/README".into(), Node::File(b"Welcome to Ferrix.\nType 'help' to list the built-in commands.\n".to_vec()));
+        for c in crate::shell::COMMANDS { f.insert(format!("/bin/{}", c), Node::Dev); }
+        for (n, d) in crate::uland::BINS { f.insert(format!("/bin/{}", n), Node::Bin(d)); }
+    })
+}
+
+pub fn kind(p: &str) -> Option<Kind> { FS.lock(|f| f.get(p).map(|n| match n { Node::Dir => Kind::Dir, Node::Dev => Kind::Dev, _ => Kind::File })) }
+pub fn read(p: &str) -> Result<String, &'static str> {
+    if let Some(v) = fetch_disk(p, usize::MAX)? { return Ok(String::from_utf8_lossy(&v).into_owned()) }
+    FS.lock(|f| match f.get(p) { None => Err("No such file or directory"), Some(Node::Dir) => Err("Is a directory"), Some(Node::File(s)) => Ok(String::from_utf8_lossy(s).into_owned()), Some(Node::Proc(g)) => Ok(g()), Some(Node::Dev) | Some(Node::Bin(_)) | Some(Node::Disk(_)) => Ok(String::new()) })
+}
+/// Conteudo bruto (executaveis embutidos incluidos), para exec e read() dos processos de usuario.
+pub fn read_bytes(p: &str) -> Result<Vec<u8>, &'static str> {
+    if let Some(v) = fetch_disk(p, usize::MAX)? { return Ok(v) }
+    FS.lock(|f| match f.get(p) { None => Err("No such file or directory"), Some(Node::Dir) => Err("Is a directory"), Some(Node::File(s)) => Ok(s.clone()), Some(Node::Proc(g)) => Ok(g().into_bytes()), Some(Node::Bin(b)) => Ok(b.to_vec()), Some(Node::Dev) | Some(Node::Disk(_)) => Ok(Vec::new()) })
+}
+/// Le bytes com limite antes de clonar o arquivo, evitando alocacao descontrolada em consumidores como o visualizador.
+fn copy_limited(bytes: &[u8], max: usize) -> Result<Vec<u8>, &'static str> {
+    if bytes.len() > max { return Err("File too large") }
+    let mut out=Vec::new(); out.try_reserve_exact(bytes.len()).map_err(|_| "Out of memory")?; out.extend_from_slice(bytes); Ok(out)
+}
+pub fn read_bytes_limited(p: &str, max: usize) -> Result<Vec<u8>, &'static str> {
+    if let Some(v) = fetch_disk(p, max)? { return Ok(v) }
+    FS.lock(|f| match f.get(p) {
+        None => Err("No such file or directory"), Some(Node::Dir) => Err("Is a directory"),
+        Some(Node::File(s)) => copy_limited(s, max),
+        Some(Node::Proc(g)) => { let s=g(); copy_limited(s.as_bytes(), max) },
+        Some(Node::Bin(b)) => copy_limited(b, max),
+        Some(Node::Dev) | Some(Node::Disk(_)) => Ok(Vec::new()),
+    })
+}
+pub fn list(p: &str) -> Result<Vec<(String, Kind)>, &'static str> {
+    match kind(p) { None => return Err("No such file or directory"), Some(Kind::Dir) => {} Some(_) => return Ok(Vec::new()) }
+    let pre = if p == "/" { "/".to_string() } else { format!("{}/", p) };
+    Ok(FS.lock(|f| f.iter().filter(|(k, _)| k.len() > pre.len() && k.starts_with(&pre) && !k[pre.len()..].contains('/'))
+        .map(|(k, n)| (k[pre.len()..].to_string(), match n { Node::Dir => Kind::Dir, Node::Dev => Kind::Dev, _ => Kind::File })).collect()))
+}
+
+/// Quem pode escrever onde: root em qualquer lugar (menos /proc, /dev); os demais so em /tmp e no proprio home.
+pub fn can_write(uid: u32, p: &str) -> bool {
+    if p == "/proc/wifi" { return true }
+    if p.starts_with("/proc") || p.starts_with("/dev") || p == "/" { return false }
+    uid == 0 || p == "/tmp" || p.starts_with("/tmp/") || p == "/home/live" || p.starts_with("/home/live/")
+}
+fn check_parent(p: &str) -> Result<(), &'static str> {
+    match kind(parent(p)) { Some(Kind::Dir) => Ok(()), Some(_) => Err("Not a directory"), None => Err("No such file or directory") }
+}
+pub fn mkdir(p: &str) -> Result<(), &'static str> {
+    check_parent(p)?; if kind(p).is_some() { return Err("File exists") }
+    FS.lock(|f| { f.insert(p.to_string(), Node::Dir); }); crate::home::touch(p); Ok(())
+}
+pub fn write(p: &str, data: &str, append: bool) -> Result<(), &'static str> {
+    if p == "/proc/wifi" { crate::net::command(data); return Ok(()) }
+    write_bytes(p, data.as_bytes(), append)
+}
+/// Escreve bytes sem conversao UTF-8; necessario para imagens e outros arquivos binarios.
+pub fn write_bytes(p: &str, data: &[u8], append: bool) -> Result<(), &'static str> {
+    if p == "/proc/wifi" { let text=core::str::from_utf8(data).map_err(|_| "Invalid UTF-8")?; crate::net::command(text); return Ok(()) }
+    if data.len() > 32 * 1024 * 1024 { return Err("File too large") }
+    check_parent(p)?;
+    if append { if let Some(mut all) = fetch_disk(p, 32 << 20)? { if all.len() + data.len() > 32 << 20 { return Err("File too large") } all.try_reserve(data.len()).map_err(|_| "Out of memory")?; all.extend_from_slice(data); return write_bytes(p, &all, false) } }
+    crate::home::touch(p);
+    FS.lock(|f| match f.get_mut(p) {
+        Some(Node::Dir) => Err("Is a directory"), Some(Node::Proc(_)) | Some(Node::Bin(_)) => Err("Permission denied"), Some(Node::Dev) => Ok(()),
+        Some(n @ Node::Disk(_)) => { let mut v = Vec::new(); v.try_reserve_exact(data.len()).map_err(|_| "Out of memory")?; v.extend_from_slice(data); let old = core::mem::replace(n, Node::File(v)); rel(&old); Ok(()) }
+        Some(Node::File(s)) => { if append { let total=s.len().checked_add(data.len()).filter(|&n| n<=32*1024*1024).ok_or("File too large")?; s.try_reserve(total-s.len()).map_err(|_| "Out of memory")?; s.extend_from_slice(data) } else { let mut replacement=Vec::new(); replacement.try_reserve_exact(data.len()).map_err(|_| "Out of memory")?; replacement.extend_from_slice(data); *s=replacement; } Ok(()) }
+        None => { let mut bytes=Vec::new(); bytes.try_reserve_exact(data.len()).map_err(|_| "Out of memory")?; bytes.extend_from_slice(data); f.insert(p.to_string(), Node::File(bytes)); Ok(()) }
+    })
+}
+pub fn rm(p: &str, recursive: bool) -> Result<(), &'static str> {
+    crate::home::touch(p);
+    match kind(p) {
+        None => Err("No such file or directory"), Some(Kind::Dir) if !recursive => Err("Is a directory"),
+        Some(Kind::Dir) => { let pre = format!("{}/", p); FS.lock(|f| { let ks: Vec<String> = f.keys().filter(|k| *k == p || k.starts_with(&pre)).cloned().collect(); for k in ks { if let Some(n) = f.remove(&k) { rel(&n) } } }); Ok(()) }
+        Some(_) => { FS.lock(|f| { if let Some(n) = f.remove(p) { rel(&n) } }); Ok(()) }
+    }
+}
+
+// ---- /home e /root em disco (inicio do bloco) ----
+#[derive(Clone)] struct DiskFile { len: usize, ext: Vec<Ext>, cache: Option<Vec<u8>> }
+static CACHED: AtomicUsize = AtomicUsize::new(0);
+const CACHE_FILE_MAX: usize = 8 << 20;
+fn cache_budget() -> usize { (shell::boot().heap_kib as usize * 1024 / 4).max(8 << 20) }
+fn persisted(k: &str) -> bool { k.starts_with("/home/") || k.starts_with("/root/") }
+/// Devolve ao HOME os setores de um no que sumiu (so reutilizados depois do proximo commit do indice).
+fn rel(n: &Node) { if let Node::Disk(d) = n { crate::home::release(&d.ext) } }
+
+enum Got { No, Data(Vec<u8>), Cold(Vec<Ext>, usize) }
+fn peek(p: &str, max: usize) -> Result<Got, &'static str> {
+    FS.lock(|f| match f.get(p) {
+        Some(Node::Disk(d)) => {
+            if d.len > max { return Err("File too large") }
+            match &d.cache {
+                Some(c) => { let mut v = Vec::new(); v.try_reserve_exact(c.len()).map_err(|_| "Out of memory")?; v.extend_from_slice(c); Ok(Got::Data(v)) }
+                None => Ok(Got::Cold(d.ext.clone(), d.len)),
+            }
+        }
+        _ => Ok(Got::No),
+    })
+}
+/// Conteudo de um arquivo gravado no pendrive (le do disco se nao estiver em cache). `None` se `p` nao e `Disk`.
+fn fetch_disk(p: &str, max: usize) -> Result<Option<Vec<u8>>, &'static str> {
+    match peek(p, max)? {
+        Got::No => Ok(None),
+        Got::Data(v) => Ok(Some(v)),
+        Got::Cold(ext, len) => { let v = crate::home::read_ext(&ext, 0, len)?; cache_put(p, &ext, &v); Ok(Some(v)) }
+    }
+}
+fn cache_put(p: &str, ext: &[Ext], v: &[u8]) {
+    if v.len() > CACHE_FILE_MAX { return }
+    let ok = FS.lock(|f| match f.get_mut(p) {
+        Some(Node::Disk(d)) if d.cache.is_none() && d.ext == ext && d.len == v.len() => { let mut c = Vec::new(); if c.try_reserve_exact(v.len()).is_err() { return false } c.extend_from_slice(v); d.cache = Some(c); true }
+        _ => false,
+    });
+    if ok && CACHED.fetch_add(v.len(), Ordering::Relaxed) + v.len() > cache_budget() { trim() }
+}
+/// Solta caches (os arquivos continuam no pendrive) ate sobrar 3/4 do orcamento.
+fn trim() {
+    let goal = cache_budget() / 4 * 3;
+    FS.lock(|f| {
+        let mut tot: usize = f.values().map(|n| if let Node::Disk(DiskFile { cache: Some(c), .. }) = n { c.len() } else { 0 }).sum();
+        for n in f.values_mut() { if tot <= goal { break } if let Node::Disk(d) = n { if let Some(c) = d.cache.take() { tot -= c.len() } } }
+        CACHED.store(tot, Ordering::Relaxed);
+    })
+}
+/// Tamanho sem ler o conteudo.
+pub fn size(p: &str) -> Option<usize> {
+    FS.lock(|f| f.get(p).map(|n| match n { Node::File(s) => s.len(), Node::Disk(d) => d.len, Node::Proc(g) => g().len(), Node::Bin(b) => b.len(), _ => 0 }))
+}
+/// Le `n` bytes a partir de `off` (le so os setores necessarios de um arquivo no pendrive).
+pub fn read_range(p: &str, off: usize, n: usize) -> Result<Vec<u8>, &'static str> {
+    let cold = FS.lock(|f| match f.get(p) { Some(Node::Disk(d)) if d.cache.is_none() => Some((d.ext.clone(), d.len)), _ => None });
+    if let Some((ext, len)) = cold {
+        if off >= len { return Ok(Vec::new()) }
+        return crate::home::read_ext(&ext, off, n.min(len - off));
+    }
+    let d = read_bytes(p)?;
+    if off >= d.len() { return Ok(Vec::new()) }
+    Ok(d[off..d.len().min(off + n)].to_vec())
+}
+
+/// Caminhos de /home e /root que so existem na RAM (novos ou alterados) e precisam ser gravados.
+pub fn persisted_files() -> Result<Vec<String>, &'static str> {
+    FS.lock(|f| { let mut v = Vec::new(); for (k, n) in f.iter() { if persisted(k) && matches!(n, Node::File(_)) { v.try_reserve(1).map_err(|_| "sem memoria")?; v.push(k.clone()) } } Ok(v) })
+}
+pub fn file_snapshot(p: &str) -> Result<Option<Vec<u8>>, &'static str> {
+    FS.lock(|f| match f.get(p) {
+        Some(Node::File(d)) => { let mut v = Vec::new(); v.try_reserve_exact(d.len()).map_err(|_| "sem memoria")?; v.extend_from_slice(d); Ok(Some(v)) }
+        _ => Ok(None),
+    })
+}
+/// Depois de gravar `snap` em `ext`: o no passa a `Disk` (a RAM do conteudo e liberada, ou fica como cache se for pequeno).
+/// `false` se o arquivo mudou durante a gravacao (continua na RAM, sera gravado de novo).
+pub fn file_committed(p: &str, snap: Vec<u8>, ext: Vec<Ext>) -> bool {
+    let (ok, kept) = FS.lock(|f| match f.get_mut(p) {
+        Some(n) => { let same = matches!(n, Node::File(s) if *s == snap); if !same { return (false, 0) }
+            let len = snap.len(); let keep = len <= CACHE_FILE_MAX;
+            *n = Node::Disk(DiskFile { len, ext, cache: if keep { Some(snap) } else { None } }); (true, if keep { len } else { 0 }) }
+        None => (false, 0),
+    });
+    if kept > 0 && CACHED.fetch_add(kept, Ordering::Relaxed) + kept > cache_budget() { trim() }
+    ok
+}
+/// Corpo do indice (todas as pastas e arquivos ja gravados) + `true` se sobrou arquivo so na RAM. `max` em bytes.
+pub fn index_body(max: usize) -> Result<(Vec<u8>, bool), &'static str> {
+    FS.lock(|f| {
+        let mut out = Vec::new(); let mut left = false;
+        for (k, n) in f.iter().filter(|(k, _)| persisted(k)) {
+            match n {
+                Node::Dir => kcore::homefs::put(&mut out, k, b'5', 0, &[])?,
+                Node::Disk(d) => kcore::homefs::put(&mut out, k, b'0', d.len as u32, &d.ext)?,
+                Node::File(_) => left = true,
+                _ => {}
+            }
+            if out.len() + 1 > max { return Err("home: indice maior que o slot") }
+        }
+        out.try_reserve(512).map_err(|_| "sem memoria")?;
+        out.push(0); out.resize((out.len() + 511) & !511, 0);
+        Ok((out, left))
+    })
+}
+/// Monta no tmpfs uma entrada lida do indice (sem ler o conteudo). `false` se nao for de /home ou /root.
+pub fn mount_entry(path: &str, kind: u8, len: u32, ext: Vec<Ext>) -> bool {
+    if !persisted(path) { return false }
+    FS.lock(|f| { f.insert(path.to_string(), if kind == b'5' { Node::Dir } else { Node::Disk(DiskFile { len: len as usize, ext, cache: None }) }); });
+    true
+}
+/// Formato antigo (tar inteiro): tira o conteudo padrao e insere cada entrada na RAM; o proximo save converte.
+pub fn restore_begin() { FS.lock(|f| { f.remove("/home/live/README"); }) }
+pub fn restore_entry(name: &str, kind: u8, data: Vec<u8>) -> bool {
+    let p = format!("/{}", name);
+    if !persisted(&p) { return false }
+    FS.lock(|f| { f.insert(p, if kind == b'5' { Node::Dir } else { Node::File(data) }); });
+    true
+}
+// ---- fim do bloco ----
+pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
+    check_parent(to)?;
+    if from == to { return Ok(()) }
+    let pre = format!("{}/", from);
+    if to.starts_with(&pre) { return Err("Invalid argument") }
+    if kind(to) == Some(Kind::Dir) { return Err("Is a directory") }
+    FS.lock(|f| {
+        let keys: Vec<String> = f.keys().filter(|k| *k == from || k.starts_with(&pre)).cloned().collect();
+        if keys.is_empty() { return Err("No such file or directory") }
+        for k in keys { if let Some(n) = f.remove(&k) { if let Some(old) = f.insert(format!("{}{}", to, &k[from.len()..]), n) { rel(&old) } } }
+        Ok(())
+    })?;
+    crate::home::touch(from); crate::home::touch(to); Ok(())
+}
+
+// ---- arquivos de /proc ----
+pub fn cpu_vendor() -> String { let (_, b, c, d) = arch::cpuid(0); let mut v = Vec::new(); for r in [b, d, c] { v.extend_from_slice(&r.to_le_bytes()) } String::from_utf8_lossy(&v).into_owned() }
+pub fn cpu_brand() -> String {
+    if arch::cpuid(0x8000_0000).0 < 0x8000_0004 { return String::new() }
+    let mut v = Vec::new(); for l in 0x8000_0002..=0x8000_0004u32 { let (a, b, c, d) = arch::cpuid(l); for r in [a, b, c, d] { v.extend_from_slice(&r.to_le_bytes()) } }
+    String::from_utf8_lossy(&v).trim_matches(|c| c == '\0' || c == ' ').to_string()
+}
+fn cpuinfo() -> String {
+    let (eax, _, _, edx) = arch::cpuid(1);
+    let (fam, model, step) = ((eax >> 8) & 0xF, ((eax >> 4) & 0xF) | ((eax >> 12) & 0xF0), eax & 0xF);
+    let fl: Vec<&str> = [(0, "fpu"), (4, "tsc"), (5, "msr"), (6, "pae"), (8, "cx8"), (9, "apic"), (11, "sep"), (15, "cmov"), (23, "mmx"), (25, "sse"), (26, "sse2")].iter().filter(|(b, _)| edx >> b & 1 != 0).map(|x| x.1).collect();
+    format!("processor\t: 0\nvendor_id\t: {}\ncpu family\t: {}\nmodel\t\t: {}\nmodel name\t: {}\nstepping\t: {}\nflags\t\t: {}\n", cpu_vendor(), fam, model, cpu_brand(), step, fl.join(" "))
+}
+fn meminfo() -> String {
+    let b = shell::boot();
+    format!("MemTotal:    {:>8} kB\nHeapTotal:   {:>8} kB\nHeapFree:    {:>8} kB\nFramesFree:  {:>8} kB\n", b.ram_kib, b.heap_kib, mem::heap_free() / 1024, mem::free_frames() * 4)
+}
+fn version() -> String { format!("Ferrix version {} (rust, i686) #1 Live\n", crate::VERSION) }
+fn uptime() -> String { let t = pit::ticks(); format!("{}.{:02} 0.00\n", t / pit::HZ, t % pit::HZ) }
+fn cmdline() -> String { format!("/boot/ferrix.bin {}\n", shell::boot().cmdline) }
+fn modules() -> String {
+    kmod::rows(|rows| rows.iter().map(|r| format!("{} {} {}\n", r.name, r.kind, match r.st { kmod::St::Ok => "Live", kmod::St::Absent => "Absent", kmod::St::Fail => "Error" })).collect())
+}
+fn pci() -> String { crate::pci::all().iter().map(|d| format!("{:02x}:{:02x}.{} {:04x}: {:04x}:{:04x}\n", d.bus, d.dev, d.func, d.class >> 8, d.vendor, d.device)).collect() }

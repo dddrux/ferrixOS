@@ -1,0 +1,11 @@
+[package]
+name = "viachrome9"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Driver no_std portavel para VIA Chrome9 HC3 (PCI 1106:3371): PCI/BARs, CRTC VGA, framebuffer, texto e 3D por software"
+publish = false
+[lib]
+[features]
+default = []
+

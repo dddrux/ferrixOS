@@ -1,0 +1,7 @@
+[package]
+name = "tplink_wifi"
+version = "0.1.0"
+edition = "2021"
+description = "Wi-Fi (802.11) para placas TP-Link PCI/PCIe: identificacao do chip, quadros 802.11 e varredura. Radio (TX/RX real) ainda nao implementado."
+publish = false
+[lib]

@@ -1,0 +1,132 @@
+//! Drivers internos como modulos. Modelo para um driver novo: um `kmodule!` com a tabela PCI, um `init` e (opcional) um `test`.
+use crate::{hal::KHal, kapi::PciDev, kmod::{Kind, Module, PciMatch}, kmodule, pit, arch, sync::IrqLock};
+use alloc::{format, string::{String, ToString}};
+
+// ---- video: VIA Chrome9 HC3 (HP 2133) ----
+struct G(viachrome9::hw::Gpu);
+unsafe impl Send for G {}
+static GPU: IrqLock<Option<G>> = IrqLock::new(None);
+fn video_init(d: Option<PciDev>) -> Result<String, String> {
+    let d = d.ok_or("sem dispositivo")?;
+    let g = viachrome9::hw::Gpu::init_limited(&mut KHal, viachrome9::PciAddr { bus: d.bus, dev: d.dev, func: d.func }, 16 << 20).map_err(|e| e.to_string())?;
+    let info = format!("{:04x}:{:04x} fb {} MiB, mmio {} KiB", d.vendor, d.device, g.fb_len >> 20, g.mmio_len >> 10);
+    GPU.lock(|s| *s = Some(G(g))); Ok(info)
+}
+fn video_test() -> Result<String, String> {
+    GPU.lock(|s| {
+        let g = &s.as_ref().ok_or("GPU nao iniciada")?.0;
+        if g.fb_len < 8192 { return Err("framebuffer pequeno demais".to_string()) }
+        let p = unsafe { g.fb.add(g.fb_len - 4096) } as *mut u32;          // ultima pagina do fb: leitura/escrita e restaura
+        let old = unsafe { p.read_volatile() };
+        unsafe { p.write_volatile(0xA55A_5AA5) }; let back = unsafe { p.read_volatile() }; unsafe { p.write_volatile(old) };
+        if back == 0xA55A_5AA5 { Ok("memoria de video: leitura/escrita ok".to_string()) } else { Err(format!("memoria de video leu {:#x}", back)) }
+    })
+}
+kmodule!(VIACHROME9, Module { name: "viachrome9", kind: Kind::Video, prio: 10, pci: &[PciMatch { vendor: 0x1106, device: 0x3371, class: 0xFFFF }], init: video_init, test: Some(video_test) });
+
+// ---- som: HD Audio (HP 2133: VIA + codec ADI) ----
+fn audio_init(d: Option<PciDev>) -> Result<String, String> {
+    let d = d.ok_or("sem dispositivo")?;
+    Ok(format!("HDA {:04x}:{:04x}{}", d.vendor, d.device, if d.vendor == hda2133::VIA_VENDOR { "" } else { " (nao e VIA: so o teste por alto-falante do PC)" }))
+}
+static DUMPED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+fn audio_test() -> Result<String, String> {
+    let mut h = KHal;
+    let mut a = hda2133::audio::Audio::start(&mut h, hda2133::pcm::Format::CD).map_err(|e| e.to_string())?;
+    let k = a.codec;
+    crate::kprintln!("codec {:08X}: dac {:#04x} pino {:#04x} ctl {:#04x} eapd {}", k.vendor, k.dac, k.pin, k.pin_ctl, k.eapd as u8);
+    if !DUMPED.swap(true, core::sync::atomic::Ordering::SeqCst) { if let Err(e) = a.dump(&h) { crate::kprintln!("dump do codec falhou: {}", e) } }   // so na 1a vez (vai para o log persistente)
+    // SEM FONE: so o pino 0x16 (alto-falante) ligado; varre EAPD/BTL (0..3) x GPIO1 (0/1). Anote a fase em que o ALTO-FALANTE tocar.
+    let mut fase = 0;
+    for eapd in 0u8..4 {
+        for g1 in [0u8, 2] {
+            fase += 1;
+            crate::kprint!("fase {}: 0x16 eapd {} gpio1 {} ", fase, eapd, g1 >> 1);
+            a.abre_tudo(&h, 8).map_err(|e| e.to_string())?;
+            a.set_eapd(&h, 0x16, eapd).map_err(|e| e.to_string())?;
+            a.set_gpio(&h, 0x02, g1).map_err(|e| e.to_string())?;
+            a.tone(&h, 440, 12000).map_err(|e| e.to_string())?;
+            let t0 = pit::ticks();
+            while pit::ticks().wrapping_sub(t0) < 80 { arch::hlt(); if pit::ticks().wrapping_sub(t0) % 25 == 0 { crate::kprint!(".") } }
+            crate::kprintln!();
+            if fase == 1 { if let Err(e) = a.diag(&h) { crate::kprintln!("diag falhou: {}", e) } }
+        }
+    }
+    // Fases 9-14: o que o driver ADI (INF [HdGalileo]) faz a mais: coeficiente 0x4DFD (ou 0x0DFD) <- 0x6100 ANTES de abrir tudo,
+    // GPIO1 so mascara/direcao (dado 0), e opcionalmente o alto-falante pelo DAC 0x04 (seletores 0x0F e 0x22 na entrada 1).
+    for (idx, dac4) in [(0x4DFDu16, false), (0x0DFD, false), (0x4DFD, true), (0x0DFD, true), (0, false), (0, true)] {
+        fase += 1;
+        crate::kprint!("fase {}: coef {:04x}{} dac {} ", fase, idx, if idx == 0 { " (nenhum)" } else { "" }, if dac4 { "0x04" } else { "0x03" });
+        if idx != 0 { let r = a.set_coef(&h, idx, 0x6100).map_err(|e| e.to_string())?; crate::kprint!("lido {:#x} ", r); }
+        a.abre_tudo(&h, 8).map_err(|e| e.to_string())?;
+        a.set_gpio(&h, 0x02, 0).map_err(|e| e.to_string())?;
+        if dac4 { for n in [0x0Fu8, 0x22] { a.set_sel(&h, n, 1).map_err(|e| e.to_string())?; } }
+        a.tone(&h, 440, 12000).map_err(|e| e.to_string())?;
+        let t0 = pit::ticks();
+        while pit::ticks().wrapping_sub(t0) < 80 { arch::hlt(); if pit::ticks().wrapping_sub(t0) % 25 == 0 { crate::kprint!(".") } }
+        crate::kprintln!();
+    }
+    a.stop(&h).map_err(|e| e.to_string())?;
+    Ok("14 fases (SEM fone): anote a fase em que o ALTO-FALANTE tocar".to_string())
+}
+kmodule!(HDA2133, Module { name: "hda2133", kind: Kind::Audio, prio: 20, pci: &[PciMatch { vendor: 0x1106, device: 0x3288, class: 0xFFFF }, PciMatch { vendor: 0xFFFF, device: 0xFFFF, class: 0x0403 }],
+    init: audio_init, test: Some(audio_test) });
+
+// ---- Wi-Fi: identificacao PCI de Atheros/Ralink/Realtek e Broadcom b43 ----
+fn wifi_init(d: Option<PciDev>) -> Result<String, String> {
+    use tplink_wifi::ids::{pci_family, chipset_name, Family};
+    use viachrome9::Hal;
+    let d = d.ok_or("sem dispositivo")?;
+    let fam = pci_family(d.vendor, d.device).ok_or("chipset Wi-Fi ainda nao catalogado")?;
+    let sub = crate::pci::read32(d.bus, d.dev, d.func, 0x2C);
+    let mut s = format!("{} {:04x}:{:04x} sub {:04x}:{:04x}", fam.name(), d.vendor, d.device, sub & 0xFFFF, sub >> 16);
+    if let Some(name) = chipset_name(d.vendor, d.device) {
+        // b43 precisa de SSB/BCMA, firmware e sequencia PHY/MAC; nao tocar BAR como se fosse ath9k.
+        s += &format!(" {}. PCI detectado; b43 exige enumeracao SSB/BCMA, microcodigo e tabelas PHY; radio permanece desativado ate esses componentes existirem", name);
+    } else {
+        let bar0 = crate::pci::read32(d.bus, d.dev, d.func, 0x10);
+        if bar0 & 1 != 0 { return Err(format!("{}: BAR0 e porta de E/S, esperado MMIO", s)) }
+        let cmd = crate::pci::read32(d.bus, d.dev, d.func, 0x04);
+        crate::pci::write32(d.bus, d.dev, d.func, 0x04, (cmd & 0xFFFF) | 0x06);
+        if fam == Family::Atheros {
+            let p = KHal.map_phys((bar0 & !0xF) as u64, 0x10000);
+            if p.is_null() { return Err(format!("{}: nao consegui mapear BAR0 {:#x}", s, bar0)) }
+            s += &format!(" SREV {:#010x}", unsafe { tplink_wifi::phy::ath_srev(p) });
+        }
+        s += if fam.needs_firmware() { " (exige firmware: radio nao implementado)" } else { " (radio ainda nao implementado)" };
+    }
+    crate::kprintln!("wifi: {}", s);
+    Ok(s)
+}
+kmodule!(TPLINK_WIFI, Module { name: "tplink_wifi", kind: Kind::Misc, prio: 20,
+    pci: &[PciMatch { vendor: 0x168C, device: 0xFFFF, class: 0x0280 }, PciMatch { vendor: 0x1814, device: 0xFFFF, class: 0x0280 }, PciMatch { vendor: 0x10EC, device: 0xFFFF, class: 0x0280 }, PciMatch { vendor: 0x14E4, device: 0x4312, class: 0x0280 }, PciMatch { vendor: 0x14E4, device: 0x4315, class: 0x0280 }],
+    init: wifi_init, test: None });
+
+// ---- Ethernet: Broadcom NetXtreme tg3 (HP 2133: 14e4:169c). ETAPA 1: MAC/PHY/link; TX/RX ainda nao ----
+fn eth_init(d: Option<PciDev>) -> Result<String, String> {
+    use viachrome9::Hal;
+    let d = d.ok_or("sem dispositivo")?;
+    if !tg3_eth::supported(d.vendor, d.device) { return Err(format!("tg3: PCI {:04x}:{:04x} nao suportado", d.vendor, d.device)) }
+    let sub = crate::pci::read32(d.bus, d.dev, d.func, 0x2C);
+    let bar0 = crate::pci::read32(d.bus, d.dev, d.func, 0x10);
+    let bar0h = crate::pci::read32(d.bus, d.dev, d.func, 0x14);
+    if bar0 & 1 != 0 { return Err(format!("BAR0 {:#x} e porta de E/S, esperado MMIO", bar0)) }
+    if bar0 & 6 == 4 && bar0h != 0 { return Err(format!("BAR0 acima de 4 GiB ({:#x}:{:08x})", bar0h, bar0)) }
+    if bar0 & !0xF == 0 { return Err("tg3: BAR0 nao configurado".to_string()) }
+    let cmd = crate::pci::read32(d.bus, d.dev, d.func, 0x04);
+    crate::pci::write32(d.bus, d.dev, d.func, 0x04, (cmd & 0xFFFF) | 0x06);                   // memoria + bus master
+    let p = KHal.map_phys((bar0 & !0xF) as u64, 0x10000);
+    let t = unsafe { tg3_eth::Tg3::new(p) }.map_err(|_| format!("nao consegui mapear BAR0 {:#x}", bar0))?;
+    let m = t.mac();
+    let dl = |us: u32| crate::hal::delay_us(us);
+    let rd = |r: u8| t.phy_read(1, r, &dl);
+    let (id1, id2, bmsr) = (rd(tg3_eth::MII_PHYSID1), rd(tg3_eth::MII_PHYSID2), rd(tg3_eth::MII_BMSR));
+    let link = match bmsr { Ok(b) => if b & 4 != 0 { "link UP" } else { "link down" }, Err(_) => "PHY sem resposta" };
+    let s = format!("{} {:04x}:{:04x} sub {:04x}:{:04x} BAR0 {:#x} mac {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}{} phy {:?}/{:?} bmsr {:?} {} mac_mode {:#x} status {:#x} (somente diagnostico; TX/RX ainda nao)",
+        tg3_eth::chipset_name(d.vendor, d.device).unwrap_or("Broadcom tg3"), d.vendor, d.device, sub & 0xFFFF, sub >> 16, bar0, m[0], m[1], m[2], m[3], m[4], m[5], if tg3_eth::Tg3::mac_valid(m) { "" } else { " (INVALIDO)" },
+        id1, id2, bmsr, link, t.rd(tg3_eth::MAC_MODE), t.rd(tg3_eth::MAC_STATUS));
+    crate::kprintln!("eth: {}", s);
+    if !tg3_eth::Tg3::mac_valid(m) { return Err(s) }
+    Ok(s)
+}
+kmodule!(TG3_ETH, Module { name: "tg3_eth", kind: Kind::Misc, prio: 20, pci: &[PciMatch { vendor: 0x14E4, device: 0x169C, class: 0xFFFF }], init: eth_init, test: None });

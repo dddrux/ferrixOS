@@ -1,0 +1,11 @@
+[package]
+name = "hda2133"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Driver de audio no_std portavel para o HP 2133: controlador HD Audio (VIA, PCI 1106:3288) + codec Analog Devices (11D4:194A). ESQUELETO."
+publish = false
+[lib]
+[features]
+default = []
+

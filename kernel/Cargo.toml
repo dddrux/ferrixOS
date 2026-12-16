@@ -1,0 +1,14 @@
+[package]
+name = "ferrix-kernel"
+version = "0.3.11"
+edition = "2021"
+[dependencies]
+kcore = { path = "../kcore" }
+knet = { path = "../knet" }
+hda2133 = { path = "../drivers/hda2133" }
+viachrome9 = { path = "../drivers/viachrome9" }
+tplink_wifi = { path = "../drivers/tplink_wifi" }
+tg3_eth = { path = "../drivers/tg3_eth" }
+[features]
+qemu-exit = []
+us-layout = []

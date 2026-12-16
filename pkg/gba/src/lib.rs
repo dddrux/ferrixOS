@@ -1,0 +1,68 @@
+//! Base do emulador de Game Boy Advance (pacote Ferrix `gba`). Nucleo `no_std` + `alloc`, testavel no PC: `cargo test -q -p gba`.
+//! Feito: cabecalho do cartucho, mapa de memoria, ARM7TDMI (ARM + Thumb), SWIs basicos, PPU modo 3, tempo de quadro.
+//! Falta: resto da BIOS (HLE), PPU modos 0-5/sprites, DMA, timers, IRQ, som, salvamento. Frontend (binario em /usr/bin/gba) a parte.
+#![cfg_attr(not(test), no_std)]
+extern crate alloc;
+use alloc::vec::Vec;
+pub mod bus;
+pub mod cart;
+pub mod cpu;
+pub mod ppu;
+pub use cart::CartError;
+pub use cpu::Trap;
+
+pub const W: usize = 240;
+pub const H: usize = 160;
+pub const CYCLES_LINE: u32 = 1232;
+pub const CYCLES_FRAME: u32 = CYCLES_LINE * 228;
+/// Mascaras de `set_keys` (1 = pressionada).
+pub mod key { pub const A: u16 = 1; pub const B: u16 = 2; pub const SELECT: u16 = 4; pub const START: u16 = 8; pub const RIGHT: u16 = 16; pub const LEFT: u16 = 32; pub const UP: u16 = 64; pub const DOWN: u16 = 128; pub const R: u16 = 256; pub const L: u16 = 512; }
+
+pub struct Gba { pub cpu: cpu::Cpu, pub bus: bus::Bus, /// Quadro BGR555, `W*H`, linha a linha.
+    pub fb: Vec<u16> }
+impl Gba {
+    /// Valida o cabecalho, copia a ROM e inicia a CPU em 0x08000000 (sem BIOS).
+    pub fn new(rom: &[u8]) -> Result<Gba, CartError> {
+        cart::parse(rom)?;
+        Ok(Gba { cpu: cpu::Cpu::new(), bus: bus::Bus::new(rom), fb: alloc::vec![0; W * H] })
+    }
+    pub fn set_keys(&mut self, pressed: u16) { self.bus.set_io16(bus::KEYINPUT, !pressed & 0x03FF) }
+    /// Executa ~1 quadro (280896 ciclos), atualiza VCOUNT/VBLANK e desenha. Para no primeiro `Trap`.
+    pub fn run_frame(&mut self) -> Result<(), Trap> {
+        let mut c = 0u32;
+        while c < CYCLES_FRAME {
+            c += self.cpu.step(&mut self.bus)?;
+            let line = (c / CYCLES_LINE).min(227) as u16;
+            self.bus.set_io16(bus::VCOUNT, line);
+            let ds = self.bus.io16(bus::DISPSTAT) & !1;
+            self.bus.set_io16(bus::DISPSTAT, if line >= 160 && line < 227 { ds | 1 } else { ds });
+        }
+        ppu::render(&self.bus, &mut self.fb);
+        Ok(())
+    }
+}
+#[cfg(test)] mod t {
+    use super::*;
+    /// ROM de teste: cabecalho valido + `b .` (laco infinito) em 0x08000000.
+    pub fn rom(code: &[u32]) -> Vec<u8> {
+        let mut r = alloc::vec![0u8; 0xC0 + 64];
+        for (i, w) in code.iter().enumerate() { r[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes()) }
+        r[0xA0..0xAC].copy_from_slice(b"TESTROM\0\0\0\0\0"); r[0xAC..0xB0].copy_from_slice(b"ATST"); r[0xB0..0xB2].copy_from_slice(b"01");
+        r[0xB2] = 0x96;
+        r[0xBD] = r[0xA0..0xBD].iter().fold(0x19u8, |a, &b| a.wrapping_add(b)).wrapping_neg();
+        r
+    }
+    #[test] fn quadro_roda_laco() {
+        let mut g = Gba::new(&rom(&[0xEAFF_FFFE])).unwrap(); // b .
+        g.set_keys(key::A | key::START);
+        assert_eq!(g.bus.io16(bus::KEYINPUT), 0x03FF & !9);
+        assert_eq!(g.run_frame(), Ok(()));
+        assert_eq!(g.cpu.r[15], 0x0800_0000);
+        assert_eq!(g.bus.io16(bus::VCOUNT), 227);
+    }
+    #[test] fn rom_invalida_e_trap() {
+        assert!(Gba::new(&[0; 16]).is_err());
+        let mut g = Gba::new(&rom(&[0xEE00_0000])).unwrap(); // coprocessador: nao existe no GBA
+        assert_eq!(g.run_frame(), Err(Trap::Unimpl { pc: 0x0800_0000, op: 0xEE00_0000 }));
+    }
+}

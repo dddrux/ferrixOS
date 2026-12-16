@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GBA
+Name[pt_BR]=GBA
+GenericName=Game Boy Advance Emulator
+Comment=Emulador de Game Boy Advance
+Exec=gba %f
+Icon=gba
+Terminal=false
+Categories=Game;Emulator;
+MimeType=application/x-gba-rom;
