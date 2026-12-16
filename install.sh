@@ -47,6 +47,17 @@ $SUDO dd if="$IMG" of="$DEV" bs=1M conv=fsync status=progress
 $SUDO sync
 echo "==> verificando"
 $SUDO cmp -n "$SIZE" "$IMG" "$DEV" || die "a verificacao falhou: grave de novo (ou troque o pendrive)"
+echo "==> criando HOME esticado e particao ROMS (FAT16, 128 MiB)"
+$SUDO python3 tools/esticar-home.py "$DEV" || die "nao consegui esticar o HOME"
+R=$($SUDO python3 tools/criar-roms.py "$DEV") || die "nao consegui criar a particao ROMS"
+if [ -n "$R" ]; then
+  command -v mkfs.vfat >/dev/null || die "instale dosfstools (mkfs.vfat)"
+  $SUDO mkfs.vfat -F 16 -n ROMS --offset "${R% *}" "$DEV" 131072 >/dev/null || die "mkfs.vfat falhou"
+fi
+$SUDO python3 tools/home.py "$DEV" semear tools/semente
+if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba); o menu GBA nao abrira jogos"; fi
+$SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true
+echo "ROMS: monte a particao ROMS no PC e copie os .gba nela"
 echo "pronto. Dê boot pelo pendrive em modo BIOS/Legacy (CSM). No HP 2133: F9 e escolha o USB."
 echo "Log persistente: o pendrive tem a particao FERRIXLOG (FAT16) com FERRIX.LOG; depois de testar, leia com: tools/ler-log.sh $DEV"

@@ -41,6 +41,7 @@ run: all
 	truncate -s 96M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
+	@[ -f $(OUT)/gba ] && python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba || true
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display sdl -serial stdio -m 128
 
 # build + commit + push (o Actions gera a release)
@@ -59,6 +60,7 @@ pkg-gba:
 	cargo test -q -p gba
 	cargo build -q --release -p gba-fe --target $(TARGET) $(BUILDSTD)
 	cp $(REL)/gba pkg/gba/rootfs/usr/bin/gba
+	cp $(REL)/gba $(OUT)/gba
 	python3 tools/mkfpk.py pkg/gba $(OUT)/pkg/gba.fpk
 
 .PHONY: pkg-tinygl pkg-gba userland all test test-image run clean FORCE

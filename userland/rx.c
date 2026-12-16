@@ -19,7 +19,7 @@ static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==
 static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i]=s[i];d[i]=0;}
 static char*utoa(u32 v,char*o){char t[12];int n=0;do{t[n++]='0'+v%10;v/=10;}while(v);int i=0;while(n)o[i++]=t[--n];o[i]=0;return o;}
 
-enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
+enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
 static int W,H,PITCH; static u32*fb,*scn; static u8 font[4096];
 static int cx0,cy0,cx1,cy1;                       // retangulo de recorte
 static int dx0,dy0,dx1,dy1;                        // area suja (dx1<=dx0 = limpa)
@@ -76,19 +76,19 @@ typedef struct{char l[TL][TC];unsigned char pl[TL];int n,cx,pc;char cwd[96];unsi
 static const char*home_(void){return uid_==0?"/root":"/home/live";}
 static Win ws[MAXW]; static int zo[MAXW],nz,focus=-1; static Term tm[MAXT]; static int quit_req;
 static int mx,my; static int menu_open;       // menu_open = niveis abertos (0 fechado, 1 raiz, 2 raiz+submenu)
-enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8,A_TASKS};
+enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8,A_TASKS,A_GBA};
 static int mwin,dk=-1,tw=-1; static long dt,tl;
 typedef struct{const char*t;int ic,act;const void*sub;}MI; typedef struct{const MI*it;int x,y,w,h,sel;}Mn; static Mn mn[2];
 #define SEP(m) ((m)->t[0]=='-'&&!(m)->t[1])
 static int mih(const MI*m){return SEP(m)?7:22;}
-static int wicon(int t){return t==T_TERM?IC_TERM:t==T_CLOCK?IC_CLOCK:t==T_NOTES?IC_NOTES:t==T_CALC?IC_CALC:t==T_FILES?IC_FILES:t==T_APPEAR?IC_SYS:t==T_TASKS?IC_TASKS:IC_ABOUT;}
+static int wicon(int t){return t==T_TERM?IC_TERM:t==T_CLOCK?IC_CLOCK:t==T_NOTES?IC_NOTES:t==T_CALC?IC_CALC:t==T_FILES?IC_FILES:t==T_APPEAR?IC_SYS:t==T_TASKS?IC_TASKS:t==T_GBA?IC_ACC:IC_ABOUT;}
 static const MI m_acc[]={{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"Relogio",IC_CLOCK,A_CLOCK,0},{0}};
 static const MI m_sys[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Gerenciador de Tarefas",IC_TASKS,A_TASKS,0},{0}};
 static const MI m_win[]={{"Maximizar/Restaurar",IC_UP,A_WMAX,0},{"Minimizar",IC_BACK,A_WMIN,0},{"-",0,0,0},{"Fechar",IC_DEL,A_WCLOSE,0},{0}};
 // menu do botao direito no app de arquivos (acoes 150..155)
 static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{0}};
 static const u8 dic[3]={IC32_HOME,IC32_TERM,IC32_NOTES}; static int dpx[3]={64,64,64},dpy[3]={24,112,200},dsel=-1,dmv; static const char*dlb[3]={"Home","Terminal","Notas"};
-static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"-",0,0,0},
+static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_ACC,A_GBA,0},{"-",0,0,0},
  {"Acessorios",IC_ACC,0,m_acc},{"Sistema",IC_UTIL,0,m_sys},{"Ajustes",IC_SYS,A_APPEAR,0},{"-",0,0,0},{"Sair do X",IC_EXIT,A_QUIT,0},{0}};
 static long ms(void); static int bl=1;
 static u32 now(void){return (u32)S1(13,0);}
@@ -116,7 +116,7 @@ static void wdamage(int i){Win*w=&ws[i];damage(w->x,w->y,w->w,w->h);}
 static void set_focus(int i){ if(focus==i)return; if(focus>=0&&ws[focus].used)wdamage(focus); focus=i; if(i>=0){raise_win(i);wdamage(i);} }
 static void focus_top(void){ for(int k=nz-1;k>=0;k--)if(!ws[zo[k]].min){set_focus(zo[k]);return;} focus=-1; }
 static int add_win(int type){
-  if(type==T_APPEAR||type==T_TASKS)for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==type){ ws[k].min=0; set_focus(k); wdamage(k); return k; }
+  if(type==T_APPEAR||type==T_TASKS||type==T_GBA)for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==type){ ws[k].min=0; set_focus(k); wdamage(k); return k; }
   int i=-1;for(int k=0;k<MAXW;k++)if(!ws[k].used){i=k;break;} if(i<0)return -1; Win*w=&ws[i]; memset(w,0,sizeof*w);
   int n=nz; w->used=1;w->type=type;w->x=40+(n%8)*28;w->y=30+(n%8)*24;
   if(type==T_TERM){ int ti=-1; for(int t=0;t<MAXT;t++){int u=0;for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==T_TERM&&ws[k].ti==t)u=1; if(!u){ti=t;break;}}
@@ -292,14 +292,35 @@ static void fm_menu(int a){ Win*w=&ws[mwin]; if(!w->used||w->type!=T_FILES)retur
 static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows=(ch-48)/20; if(f->top>f->ne-rows)f->top=f->ne-rows; if(f->top<0)f->top=0;
   fill(cx,cy,cw,ch,0x1c2530); fill(cx,cy,cw,28,0x2b313a); static const u8 tb[]={IC_BACK,IC_UP,IC_HOME,IC_NEWDIR,IC_DEL}; for(int i=0;i<5;i++)icon(cx+8+i*28,cy+6,tb[i]);
   fill(cx+148,cy+4,cw-154,20,0x101418); box(cx+148,cy+4,cw-154,20,0x4a5160); char p[64]; scpy(p,f->path,(cw-166)/8<64?(cw-166)/8:64); text(cx+154,cy+6,p,0xffffff,-1,1);
-  fill(cx,cy+28,120,ch-46,0x232a35); static const char*sn[]={"Home","Sistema","Tmp"}; static const u8 si[]={IC_HOME,IC_DESK,IC_FILES};
-  for(int i=0;i<3;i++){ icon(cx+8,cy+34+i*24,si[i]); text(cx+30,cy+34+i*24,sn[i],0xd0d8e0,-1,1); }
+  fill(cx,cy+28,120,ch-46,0x232a35); static const char*sn[]={"Home","Sistema","Tmp","ROMs"}; static const u8 si[]={IC_HOME,IC_DESK,IC_FILES,IC_FILES};
+  for(int i=0;i<4;i++){ icon(cx+8,cy+34+i*24,si[i]); text(cx+30,cy+34+i*24,sn[i],0xd0d8e0,-1,1); }
   for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); text(cx+150,y+2,f->n[k],0xffffff,-1,1); }
   fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0)scpy(s,f->n[f->sel],44); else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }
+// GBA: lista /roms/*.gba e abre o emulador (/bin/gba) em tela cheia; o rx espera o jogo terminar e se redesenha
+static int hkey; static Fm gf; static long g_ke=-1;
+static int is_gba(const char*n){ int l=slen(n); return l>4&&n[l-4]=='.'&&(n[l-3]|32)=='g'&&(n[l-2]|32)=='b'&&(n[l-1]|32)=='a'; }
+static void gba_load(void){ Fm*f=&gf; f->ne=0;f->sel=-1;f->top=0;f->st[0]=0; static char buf[2048]; long fd=S2(5,"/roms",0x10000);
+  if(fd<0){ scpy(f->st,"/roms indisponivel (sem particao ROMS)",40); return; } long n;
+  while((n=S3(220,fd,buf,sizeof buf))>0)for(int o=0;o<n;){ int rl=*(unsigned short*)(buf+o+16); char*nm=buf+o+19; u8 ty=buf[o+18]; o+=rl; if(ty!=4&&is_gba(nm)&&f->ne<FN){ scpy(f->n[f->ne],nm,64); f->d[f->ne++]=0; } }
+  S1(6,fd); }
+static void gba_run(int k){ Fm*f=&gf; static char path[96]; scpy(path,"/roms/",96); scat(path,f->n[k],96); static int st; st=0;
+  long tf=S2(5,"/home/live/gba",0); if(tf<0){ scpy(f->st,"emulador ausente: rode make pkg-gba e regrave",40); wdamage(focus); return; } S1(6,tf);
+  long pid=S0(2); if(pid==0){ char*av[3]={"gba",path,0}; char*ev[2]={"PATH=/bin:/usr/bin",0}; S3(11,"/home/live/gba",av,ev); S1(1,127); }
+  if(pid>0){ S3(7,pid,&st,0); } else st=0x7f00;
+  if(g_ke>=0){ struct{int fd;short ev,rev;}p={(int)g_ke,1,0}; u8 b[16*32]; while(S3(168,&p,1,0)>0&&(p.rev&1)){ if(S3(3,g_ke,b,sizeof b)<=0)break; p.rev=0; } }
+  hkey=0; if(st&0xff00)scpy(f->st,"o jogo terminou com erro (veja docs)",40); else f->st[0]=0; damage(0,0,W,H); }
+static void dgba(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&gf; int rows=(ch-48)/20; if(f->top>f->ne-rows)f->top=f->ne-rows; if(f->top<0)f->top=0;
+  fill(cx,cy,cw,ch,0x1c2530); fill(cx,cy,cw,28,0x232a35); text(cx+10,cy+8,"Game Boy Advance - /roms",0xffffff,-1,1); text(cx+cw-90,cy+8,"[F5] atualizar",0xb0c0d0,-1,1);
+  for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx,y,cw,20,acc); icon(cx+8,y+2,IC_ACC); text(cx+30,y+2,f->n[k],0xffffff,-1,1); }
+  fill(cx,cy+ch-18,cw,18,0x262a31); const char*m=f->st[0]?f->st:f->ne?"duplo clique ou Enter abre; Esc sai do jogo":"nenhuma .gba em /roms: copie as ROMs pelo PC"; text(cx+6,cy+ch-17,m,0xb0c0d0,-1,1); }
+static void gba_click(int wi,int cx,int cy,int cw,int ch){ Fm*f=&gf; if(my<cy+28){ gba_load(); }
+  else if(my<cy+ch-18){ int k=f->top+(my-cy-30)/20; if(k>=0&&k<f->ne){ long t=ms(); if(k==f->sel&&t-f->last<500){f->last=0;gba_run(k);return;} f->sel=k;f->last=t;f->st[0]=0; } } wdamage(wi); }
+static void gba_key(int wi,int code){ Fm*f=&gf; if(code==63)gba_load(); else if(code==108&&f->sel<f->ne-1)f->sel++; else if(code==103&&f->sel>0)f->sel--; else if(code==28&&f->sel>=0&&f->sel<f->ne){gba_run(f->sel);return;} wdamage(wi); }
 static void cfg_load(void); static void tasks_refresh(int tab);
 static int app_init(Win*w,int type){
   if(type==T_NOTES){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=520;w->h=TH+330; Note*N=&nt[t]; if(pend){scpy(N->path,pend,96);pend=0;} else {scpy(N->path,home_(),96);scat(N->path,"/notas.txt",96);} note_load(N); note_title(w); }
   else if(type==T_TASKS){ w->w=560; w->h=TH+380; scpy(w->title,"Gerenciador de Tarefas",24); tasks_refresh(0); }
+  else if(type==T_GBA){ w->w=480; w->h=TH+300; scpy(w->title,"GBA",24); memset(&gf,0,sizeof gf); gba_load(); }
   else if(type==T_APPEAR){ w->w=600; w->h=TH+456; scpy(w->title,"Ajustes",24); cfg_load(); }
   else if(type==T_CALC){ int t=slot(type,2); if(t<0)return -1; w->ti=t; w->w=240;w->h=TH+256; scpy(w->title,"Calculadora",24); Calc*c=&cl[t]; memset(c,0,sizeof*c); scpy(c->ent,"0",16); c->fresh=1; }
   else { int t=slot(type,3); if(t<0)return -1; w->ti=t; w->w=560;w->h=TH+340; scpy(w->title,"Arquivos",24); Fm*f=&fm[t]; memset(f,0,sizeof*f); scpy(f->path,home_(),96); fm_load(f); }
@@ -447,13 +468,14 @@ static void tasks_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; int 
   else if(tab==1&&IN(bx-160,by,160,26)){ if(tselpid<=1||tselpid==(int)S0(20))scpy(tmsg,"Processo protegido",40); else if(S2(37,tselpid,9)<0)scpy(tmsg,"Nao foi possivel finalizar",40); else scpy(tmsg,"Processo finalizado",40); tselpid=-1; tasks_refresh(1); }
   wdamage(wi); }
 static void app_click(int wi){ Win*w=&ws[wi]; int cx=w->x+2,cy=w->y+TH,cw=w->w-4,ch=w->h-TH-2,ty=w->type;
+  if(ty==T_GBA){ gba_click(wi,cx,cy,cw,ch); return; }
   if(ty==T_APPEAR){ appear_click(wi,cx,cy,cw,ch); return; } if(ty==T_TASKS){ tasks_click(wi,cx,cy,cw,ch); return; }
   if(ty==T_NOTES){ Note*N=&nt[w->ti]; if(my<cy+24){ int b=mx<cx+4?-1:(mx-cx-4)/28; if(b==0){N->n=N->cur=N->top=N->dirty=0;} else if(b==1)add_win(T_FILES); else if(b==2){note_save(N); S0(36);} note_title(w); damage(0,H-PH,W,PH); }
     else if(my<cy+ch-18){ int R=N->top+(my-cy-26)/16,C=(mx-cx)/8-0; int j=nmove(N,ncols(w),R<0?0:R,C<0?0:C); N->cur=j>=0?j:N->n; } }
   else if(ty==T_CALC){ for(unsigned i=0;i<sizeof cb/sizeof*cb;i++){ int bx=cx+6+cb[i].c*58,by=cy+50+cb[i].r*38,bw=54+(cb[i].s-1)*58; if(mx>=bx&&mx<bx+bw&&my>=by&&my<by+34){cpress(&cl[w->ti],cb[i].k);break;} } }
   else if(ty==T_FILES){ Fm*f=&fm[w->ti]; if(f->ren){f->ren=0;f->st[0]=0;}
     if(my<cy+28){ int b=mx<cx+4?-1:(mx-cx-4)/28; if(b==0){char t[96];scpy(t,f->prev,96);if(t[0])fm_go(f,t);} else if(b==1)fm_cd(f,".."); else if(b==2)fm_go(f,home_()); else if(b==3)fm_mkdir(f); else if(b==4)fm_del(f); }
-    else if(mx<cx+120){ int i=(my-cy-30)/24; if(i>=0&&i<3)fm_go(f,i==0?home_():i==1?"/":"/tmp"); }
+    else if(mx<cx+120){ int i=(my-cy-30)/24; if(i>=0&&i<4)fm_go(f,i==0?home_():i==1?"/":i==2?"/tmp":"/roms"); }
     else if(my<cy+ch-18&&my>=cy+30){ int k=f->top+(my-cy-30)/20; if(k<f->ne){ long t=ms(); if(k==f->sel&&t-f->last<500){f->last=0;fm_open(f,k);} else {f->sel=k;f->last=t;f->st[0]=0;} } } }
   wdamage(wi); }
 static void wheel(int v){ if(focus<0)return; Win*w=&ws[focus]; if(w->type==T_FILES){ Fm*f=&fm[w->ti]; f->top-=v*3; if(f->top>f->ne-1)f->top=f->ne-1; if(f->top<0)f->top=0; }
@@ -471,7 +493,7 @@ static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
     else for(int k=0;ln[k];k++){ int q=tt->co[s+r][k]; u32 col=q?pal256(q-1):0xd0d0d0; if(light&&q)col=(col>>1)&0x7f7f7f; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1); } }
     if(f&&bl){int r=tt->n-1-s; if(r<rows)fill(cx+4+tt->cx*8,cy+2+r*16+13,8,2,pc);} }
   else if(w->type==T_CLOCK){ fill(cx,cy,cw,ch,0x14202e); char b[12];clockstr(b,1); int tw=8*8*3; text(cx+(cw-tw)/2,cy+(ch-48)/2,b,0x7fd0ff,-1,3); }
-  else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch); else if(w->type==T_TASKS)dtasks(w,cx,cy,cw,ch);
+  else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch); else if(w->type==T_TASKS)dtasks(w,cx,cy,cw,ch); else if(w->type==T_GBA)dgba(w,cx,cy,cw,ch);
   else { fill(cx,cy,cw,ch,0x1c2530); text(cx+12,cy+12,"rx 0.6 - X para o Ferrix",0xffffff,-1,1); text(cx+12,cy+36,"Gerenciador estilo Openbox",0xb0c0d0,-1,1);
     text(cx+12,cy+60,"Alt+Tab troca  Alt+F4 fecha",0xb0c0d0,-1,1); text(cx+12,cy+80,"Ctrl+Alt+T term  Alt+F1 menu",0xb0c0d0,-1,1); text(cx+12,cy+100,"Ctrl+Alt+Backspace sai",0xb0c0d0,-1,1); } }
 // ---- Wi-Fi na barra: le /proc/wifi (state/ssid/ip/ap), icone de barras e menu de redes ----
@@ -631,7 +653,7 @@ static void wifi_menu(void){ int k=0; wf_read();
   if(!seq(wf_st,"nodev")){ m_wifi[k]=(MI){"-",0,0,0}; k++; m_wifi[k]=(MI){"Buscar redes",IC_SYS,200,0}; k++; if(seq(wf_st,"up")){ m_wifi[k]=(MI){"Desconectar",IC_BACK,201,0}; k++; } }
   m_wifi[k]=(MI){0,0,0,0}; open_menu_w(m_wifi,W-170,-1); }
 static void wifi_act(int a){ if(a==200)wf_cmd("scan\n"); else if(a==201)wf_cmd("disconnect\n"); else if(a>=210&&a-210<wf_n){ char c[96],*e=wsa(c,"connect\t"); e=wsa(e,wf_ap[a-210].s); wsa(e,"\t\n"); wf_cmd(c); } wf_read(); }
-static void menu_act(int a){ if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
+static void menu_act(int a){ if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_GBA)add_win(T_GBA); else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
   else if(a==A_WMAX){toggle_max(mwin);} else if(a==A_WMIN){ws[mwin].min=1;wdamage(mwin);focus_top();} else if(a==A_WCLOSE)close_win(mwin); damage(0,H-PH,W,PH); }
 static void menu_hover(void){ for(int L=menu_open-1;L>=0;L--){ Mn*m=&mn[L]; int k=mhit(m,mx,my); if(k==-2)continue; const MI*it=k>=0?m->it+k:0; if(it&&SEP(it)){it=0;k=-1;}
   if(k!=m->sel){m->sel=k;mdmg();} if(L==0){ if(it&&it->sub){ if(menu_open<2||mn[1].it!=(const MI*)it->sub)open_sub(k); } else if(menu_open==2){mdmg();menu_open=1;} } return; } }
@@ -689,6 +711,7 @@ static void key_act(int code){
   if(alt&&ctrl&&code==14){quit_req=1;return;} if(alt&&ctrl&&code==20){add_win(T_TERM);return;} if(alt&&ctrl&&code==83){add_win(T_TASKS);return;} if(alt&&ctrl&&code==37){abnt2=!abnt2;return;}
   if(alt&&code==62){ if(focus>=0)close_win(focus); damage(0,H-PH,W,PH); return; }
   if(alt&&code==15){ for(int k=0;k<nz;k++){int i=zo[k];if(!ws[i].min&&i!=focus){set_focus(i);damage(0,H-PH,W,PH);break;}} return; }
+  if(focus>=0&&!alt&&ws[focus].type==T_GBA){ gba_key(focus,code); return; }
   if(focus>=0&&!alt){ int ty=ws[focus].type; if(ty==T_TERM)term_key(focus,code); else if(ty>=T_NOTES)app_key(focus,code); } }
 static void key_ev(int code,int val){
   if(code==42||code==54)shift=val; else if(code==29||code==97)ctrl=val; else if(code==56)alt=val; else if(code==100)altgr=val;
@@ -703,7 +726,7 @@ int cmain(void){
   if(S3(54,fb0,0x46F0,font)<0)return 4;
   fb=(u32*)sc(192,0,PITCH*H,3,1,fb0,0); if((long)fb<0&&(long)fb>-4096)return 5;
   scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0); if((long)scn<0&&(long)scn>-4096)return 6;
-  long ke=S2(5,"/dev/input/event0",0),me=S2(5,"/dev/input/event1",0);
+  long ke=S2(5,"/dev/input/event0",0),me=S2(5,"/dev/input/event1",0); g_ke=ke;
   mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
