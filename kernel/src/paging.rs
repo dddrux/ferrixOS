@@ -90,7 +90,7 @@ impl Shm {
 impl Drop for Shm { fn drop(&mut self) { for &f in &self.frames { frame_put(f) } } }
 
 #[allow(dead_code)]
-#[derive(Clone)] pub enum Kind { Anon, Shared(Arc<Shm>, u32), Phys(u32) }
+#[derive(Clone)] pub enum Kind { Anon, Shared(Arc<Shm>, u32), Phys(u32), File(Arc<(Vec<kcore::homefs::Ext>, usize)>, u32) }
 #[derive(Clone)] pub struct Vma { pub start: u32, pub end: u32, pub prot: u32, pub kind: Kind }
 
 pub struct AddrSpace { pub pd: u32, pub vmas: Vec<Vma>, pub brk_start: u32, pub brk: u32, pub mmap_base: u32 }
@@ -156,12 +156,34 @@ impl AddrSpace {
             arch::invlpg(va); return true;
         }
         let fl = flags_for(v.prot);
+        if let Kind::File(src, off) = &v.kind { return self.fault_file(&v, va, fl, src, *off) }
         let ent = match &v.kind {
             Kind::Anon => { let Some(f) = table_get() else { return false }; f | fl }
             Kind::Shared(s, off) => { let Some(&f) = s.frames.get(((va - v.start + off) >> 12) as usize) else { return false }; frame_ref(f); f | fl }
+            Kind::File(..) => return false,
             Kind::Phys(b) => (b + (va - v.start)) | fl | if crate::fb::wc_for(*b) { 0x08 } else { PCD_PWT },   // 0x08 = so PWT = entrada 1 do PAT (WC)
         };
         unsafe { p.write(ent) } true
+    }
+
+    /// Arquivo do pendrive mapeado: le sob demanda, em blocos de 32 KiB (menos idas a BIOS), so as paginas ainda ausentes.
+    fn fault_file(&mut self, v: &Vma, va: u32, fl: u32, src: &(Vec<kcore::homefs::Ext>, usize), off: u32) -> bool {
+        let lo = (va & !0x7FFF).max(v.start); let hi = ((va & !0x7FFF) + 0x8000).min(v.end);
+        let pos = (off + (lo - v.start)) as usize;
+        let n = src.1.saturating_sub(pos).min((hi - lo) as usize);
+        let Ok(data) = crate::home::read_ext(&src.0, pos, n) else { return false };
+        let mut a = lo;
+        while a < hi {
+            let Some(p) = self.pte(a, true) else { return false };
+            if unsafe { p.read() } & P == 0 {
+                let Some(f) = table_get() else { return false };
+                let o = (a - lo) as usize;
+                if o < data.len() { let k = (data.len() - o).min(4096); unsafe { copy_nonoverlapping(data[o..].as_ptr(), fp(f, 4), k) } }
+                unsafe { p.write(f | fl) }
+            }
+            a += 4096;
+        }
+        true
     }
 
     /// Endereco fisico da pagina de `va`, populando/quebrando COW antes se preciso.
@@ -227,7 +249,7 @@ impl AddrSpace {
     fn split(&mut self, at: u32) {
         if let Some(i) = self.vmas.iter().position(|v| v.start < at && at < v.end) {
             let mut b = self.vmas[i].clone();
-            match &mut b.kind { Kind::Shared(_, o) => *o += at - b.start, Kind::Phys(p) => *p += at - b.start, Kind::Anon => {} }
+            match &mut b.kind { Kind::Shared(_, o) => *o += at - b.start, Kind::Phys(p) => *p += at - b.start, Kind::File(_, o) => *o += at - b.start, Kind::Anon => {} }
             b.start = at; self.vmas[i].end = at; self.vmas.push(b);
         }
     }

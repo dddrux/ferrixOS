@@ -60,11 +60,17 @@ int ferrix_main(int* sp) {
 	int size = sc(19, fd, 0, 2);
 	sc(19, fd, 0, 0);
 	if (size < 192 || size > (32 << 20)) die("gba: tamanho de ROM invalido\n");
-	uint32_t base = sc(45, 0, 0, 0);
-	if ((uint32_t) sc(45, base + size, 0, 0) != base + size) die("gba: sem memoria para a ROM\n");
-	uint8_t* rom = (uint8_t*) base;
+	/* de preferencia mapeia: o kernel le do pendrive so o que o jogo tocar. Sem suporte (kernel antigo): le tudo. */
+	int map = sc6(192, 0, size, 3, 2, fd);
+	int lazy = !(map < 0 && map > -4096);
+	uint8_t* rom = (uint8_t*) map;
+	if (!lazy) {
+		uint32_t base = sc(45, 0, 0, 0);
+		if ((uint32_t) sc(45, base + size, 0, 0) != base + size) die("gba: sem memoria para a ROM\n");
+		rom = (uint8_t*) base;
+	}
 	int lfd = win ? sc(5, "/tmp/gba.fb", 1, 0) : -1, last = -1;
-	for (int got = 0; got < size; ) {
+	for (int got = lazy ? size : 0; got < size; ) {
 		int pct = (got >> 10) * 100 / ((size >> 10) + 1);
 		if (pct != last) progresso(win, lfd, last = pct);
 		/* 8 KiB = uma chamada de BIOS: o kernel mascara teclado e mouse durante cada uma */

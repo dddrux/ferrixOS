@@ -472,7 +472,7 @@ bool GBALoadROM(struct GBA* gba, struct VFile* vf) {
 	}
 	gba->yankedRomSize = 0;
 	gba->memory.romMask = toPow2(gba->memory.romSize) - 1;
-	gba->romCrc32 = doCrc32(gba->memory.rom, gba->pristineRomSize);
+	gba->romCrc32 = 0; /* Ferrix: a ROM e paginada sob demanda; um CRC aqui leria os 16 MiB na abertura */
 	if (popcount32(gba->memory.romSize) != 1) {
 		// This ROM is either a bad dump or homebrew. Emulate flash cart behavior.
 #ifndef FIXED_ROM_BUFFER

@@ -152,9 +152,12 @@ pub fn ioctl(fd: u32, req: u32, arg: u32) -> i32 {
     }
 }
 
-/// Memoria para `mmap` de um descritor: so o framebuffer pode ser mapeado (o resto = ENODEV).
+/// Memoria para `mmap` de um descritor: framebuffer, ou arquivo do pendrive ainda fora da RAM (paginado sob demanda). O resto = ENODEV.
 pub fn mmap_kind(fd: u32, off: u32, len: u32) -> Result<Kind, i32> {
-    match &get(fd)?.get().obj {
+    let f = get(fd)?;
+    let o = f.get();
+    match &o.obj {
+        Obj::File => { let src = vfs::cold_file(&o.path).ok_or(ENODEV)?; Ok(Kind::File(alloc::sync::Arc::new(src), off)) }
         Obj::Fb => { let m = fb::mode().ok_or(ENODEV)?; if off.saturating_add(len) > (m.pitch * m.h + 0xFFF) & !0xFFF { return Err(EINVAL) } Ok(Kind::Phys(m.base + off)) }
         _ => Err(ENODEV),
     }

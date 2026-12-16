@@ -157,6 +157,10 @@ fn trim() {
 pub fn size(p: &str) -> Option<usize> {
     FS.lock(|f| f.get(p).map(|n| match n { Node::File(s) => s.len(), Node::Disk(d) => d.len, Node::Proc(g) => g().len(), Node::Bin(b) => b.len(), _ => 0 }))
 }
+/// Extents e tamanho de um arquivo que esta so no pendrive (para mmap sob demanda).
+pub fn cold_file(p: &str) -> Option<(Vec<Ext>, usize)> {
+    FS.lock(|f| match f.get(p) { Some(Node::Disk(d)) if d.cache.is_none() => Some((d.ext.clone(), d.len)), _ => None })
+}
 /// Le `n` bytes a partir de `off` (le so os setores necessarios de um arquivo no pendrive).
 pub fn read_range(p: &str, off: usize, n: usize) -> Result<Vec<u8>, &'static str> {
     let cold = FS.lock(|f| match f.get(p) { Some(Node::Disk(d)) if d.cache.is_none() => Some((d.ext.clone(), d.len)), _ => None });
