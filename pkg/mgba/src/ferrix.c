@@ -27,6 +27,15 @@ void ma_heap_area(void** b, size_t* s) {
 	if ((uint32_t) sc(45, p + HEAP, 0, 0) != p + HEAP) { ma_puts("gba: sem memoria\n", 17); ma_exit(1); }
 	*b = (void*) p; *s = HEAP;
 }
+static uint32_t bar[240 * 160];
+/* progresso da leitura: texto no console (tela cheia) ou barra na janela */
+static void progresso(int win, int ofd, int pct) {
+	if (!win) { char t[] = "\rCarregando o jogo...   0%"; int i = sizeof t - 3, v = pct; do { t[i--] = '0' + v % 10; v /= 10; } while (v); ma_puts(t, sizeof t - 1); return; }
+	if (ofd < 0) return;
+	for (int y = 74; y < 86; y++) for (int x = 20; x < 220; x++)
+		bar[y * 240 + x] = (x - 20) < pct * 2 ? 0x3d8bfd : 0x303030;
+	sc(19, ofd, 0, 0); sc(4, ofd, bar, sizeof bar);
+}
 static void die(const char* m) { ma_puts(m, strlen(m)); ma_exit(1); }
 
 static uint16_t vbuf[240 * 160], prev[240 * 160];
@@ -54,14 +63,20 @@ int ferrix_main(int* sp) {
 	uint32_t base = sc(45, 0, 0, 0);
 	if ((uint32_t) sc(45, base + size, 0, 0) != base + size) die("gba: sem memoria para a ROM\n");
 	uint8_t* rom = (uint8_t*) base;
+	int lfd = win ? sc(5, "/tmp/gba.fb", 1, 0) : -1, last = -1;
 	for (int got = 0; got < size; ) {
-		int want = size - got > 65536 ? 65536 : size - got;
+		int pct = (got >> 10) * 100 / ((size >> 10) + 1);
+		if (pct != last) progresso(win, lfd, last = pct);
+		/* 8 KiB = uma chamada de BIOS: o kernel mascara teclado e mouse durante cada uma */
+		int want = size - got > 8192 ? 8192 : size - got;
 		int n = sc(3, fd, rom + got, want);
 		if (n <= 0) die("gba: erro lendo a ROM\n");
 		got += n;
-		if (win) sc(158, 0, 0, 0);
+		sc(158, 0, 0, 0);
 	}
 	sc(6, fd, 0, 0);
+	if (lfd >= 0) sc(6, lfd, 0, 0);
+	if (!win) ma_puts("\n", 1);
 
 	mLogSetDefaultLogger(&quiet);
 	struct mCore* core = GBACoreCreate();
@@ -104,7 +119,7 @@ int ferrix_main(int* sp) {
 
 	uint16_t keys = 0;
 	uint32_t tgt = ms() * 1000u, shown = 0;
-	int skipped = 0, first = 1;
+	int skipped = 0, first = 1, late = 0;
 	for (;;) {
 		if (win) {
 			sc(19, kfd, 0, 0); sc(3, kfd, &keys, 2);
@@ -121,7 +136,7 @@ int ferrix_main(int* sp) {
 		uint32_t now = ms();
 		int32_t behind = (int32_t) (now * 1000u - tgt);
 		/* atrasado: emula sem renderizar (ate 4 seguidos); na janela, no maximo ~20 quadros/s */
-		int render = (behind < 17000 || skipped >= 4) && (!win || now - shown >= 50);
+		int render = (behind < 17000 || skipped >= 4) && (!win || now - shown >= (behind > 100000 ? 100u : 50u));
 		if (!win && skipped >= 4) render = 1;
 		gba->video.frameskip = render ? 0 : 1000;
 		gba->video.frameskipCounter = render ? 0 : 1000;
@@ -147,7 +162,8 @@ int ferrix_main(int* sp) {
 		if (behind < -2000) msleep(-behind / 1000);
 		else {
 			if (behind > 200000) tgt = ms() * 1000u;
-			if (win) msleep(1); /* sempre deixa o desktop respirar */
+			/* atrasado: cede a CPU; so dorme um tick (10 ms) a cada 8 quadros */
+			if (win) { if (++late & 7) sc(158, 0, 0, 0); else msleep(1); }
 		}
 	}
 }
