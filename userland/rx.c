@@ -34,7 +34,7 @@ static u32 th(u32 c){ if(!light||c==0||c==0xf4f4f0||c==0x202020||c==acc||isacc(c
   int r=c>>16&255,g=c>>8&255,b=c&255,mx=r>g?r:g,mn=r<g?r:g; if(b>mx)mx=b; if(b<mn)mn=b; if(mx-mn>=0x30)return c;
   int v=(r+g+b)/3,L=255-v,o[3]={r-v+L,g-v+L,b-v+L}; for(int i=0;i<3;i++)o[i]=o[i]<0?0:o[i]>255?255:o[i]; return o[0]<<16|o[1]<<8|o[2]; }
 static void rfill(int x,int y,int w,int h,u32 c){ int x1=x+w,y1=y+h; if(x<cx0)x=cx0; if(y<cy0)y=cy0; if(x1>cx1)x1=cx1; if(y1>cy1)y1=cy1;
-  for(int j=y;j<y1;j++){u32*p=scn+j*W;for(int i=x;i<x1;i++)p[i]=c;} }
+  if(x1>x)for(int j=y;j<y1;j++){u32*p=scn+j*W+x;unsigned n=x1-x;__asm__ volatile("rep stosl":"+D"(p),"+c"(n):"a"(c):"memory");} }
 static void fill(int x,int y,int w,int h,u32 c){ lf=c; rfill(x,y,w,h,th(c)); }
 static void gch(int x,int y,u8 ch,u32 fg,long bg,int s){ if(x>=cx1||y>=cy1||x+8*s<=cx0||y+16*s<=cy0)return; if(bg>=0)fill(x,y,8*s,16*s,bg);
   u32 f=fg; if(light)f=fg==0xffffff?((lf==acc||lf==0xa84a4a||lf==0x3b8f55||lf==0x2f4468)?0xffffff:0x15181c):th(fg);

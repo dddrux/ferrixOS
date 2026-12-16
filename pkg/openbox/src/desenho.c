@@ -1,10 +1,18 @@
 // ---------- desenho ----------
+// GBA 240x160 -> janela (vizinho mais proximo). Mapa de colunas montado 1x por chamada (antes: 2 divisoes por pixel); linha de origem repetida = copia da linha ja pronta (rep movsl)
+static short gxm[4096];
+static void gba_draw(int cx,int cy,int cw,int ch){ if(cw<=0||ch<=0)return; int x0=cx>cx0?cx:cx0,x1=cx+cw<cx1?cx+cw:cx1,y0=cy>cy0?cy:cy0,y1=cy+ch<cy1?cy+ch:cy1,n=x1-x0; if(n<=0||y1<=y0||n>4096)return;
+  for(int i=0;i<n;i++)gxm[i]=(x0+i-cx)*240/cw; int ls=-1; u32*pd=0;
+  for(int py=y0;py<y1;py++){ int sy=(py-cy)*160/ch; u32*d=scn+py*W+x0;
+    if(sy==ls){ u32*s=pd; unsigned c=n; __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(c)::"memory"); }
+    else { const u32*src=gbuf+sy*240; for(int i=0;i<n;i++)d[i]=src[gxm[i]]; ls=sy; }
+    pd=scn+py*W+x0; } }
 static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
   fill(x,y,w->w,w->h,f?0x2f4468:0x50555c); fill(x+1,y+1,w->w-2,TH-1,f?acc:0x6b727b);
   char t[24];scpy(t,w->title,((w->w-90)/8)<24?(w->w-90)/8:24); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
   const char*gl="_+x"; for(int k=0;k<3;k++){int bx=x+w->w-20*(3-k)-1; fill(bx,y+3,17,15,k==2?0xa84a4a:0x7d8896); gch(bx+4,y+2,gl[k],0xffffff,-1,1);}
   int cx=x+2,cy=y+TH,cw=w->w-4,ch=w->h-TH-2;
-  if(w->type==T_GBA){ if(cw>0&&ch>0) for(int py=cy>cy0?cy:cy0;py<cy+ch&&py<cy1;py++){ const u32*src=gbuf+(py-cy)*160/ch*240; for(int px=cx>cx0?cx:cx0;px<cx+cw&&px<cx1;px++)scn[py*W+px]=src[(px-cx)*240/cw]; } }
+  if(w->type==T_GBA)gba_draw(cx,cy,cw,ch);
   else if(w->type==T_TERM){ Term*tt=&tm[w->ti]; fill(cx,cy,cw,ch,light?0xf4f4f0:0x101418); u32 pc=light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f; int rows=(ch-4)/16,cols=(cw-8)/8; if(cols>TC-1)cols=TC-1; if(rows<1)rows=1;
     int s=tt->n-rows;if(s<0)s=0; for(int r=0;s+r<tt->n&&r<rows;r++){ char ln[TC+1];memcpy(ln,tt->l[s+r],TC);ln[cols]=0; unsigned pl=tt->pl[s+r]; if(pl&&pl<=(unsigned)cols){ unsigned c=0; while(c<pl&&ln[c]!=':')c++;
       for(int k=0;ln[k];k++){u32 col=(unsigned)k<c?0x55ff55:(unsigned)k==c?0xffffff:(unsigned)k<pl-2?pc:0xffffff; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1);} }

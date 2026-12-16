@@ -5,6 +5,7 @@
 extern crate alloc;
 
 mod home;
+mod discos;
 mod arch;
 mod bios;
 mod console;
@@ -109,6 +110,7 @@ pub extern "C" fn kmain() -> ! {
     match klog::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("log: desativado - {}", e) }
     match home::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("home: so na memoria - {}", e) }
     match home::attach_roms() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("roms: indisponivel - {}", e) }
+    discos::init();                                         // pendrives vistos pela BIOS -> /mnt
     let st = selftest::run();
     kmod::load_builtin();                                   // drivers internos (drv.rs)
     kelf::load_pack();                                      // modulos externos (.ko) anexados na imagem

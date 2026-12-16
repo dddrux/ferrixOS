@@ -104,7 +104,7 @@ int cmain(void){
   mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
-    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?0:hkey?20:gpid>0?30:250;
+    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?0:hkey?20:gpid>0?16:250;
     if(istep==4){ int s=istep,q=iprog; itick(); // redesenha so quando a porcentagem muda, e so a janela
       if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }
     S3(168,p,2,to); int moved=0,dxs=0,dys=0;
@@ -115,7 +115,7 @@ int cmain(void){
     if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(ax>10)dxs*=2; if(ay>10)dys*=2; mouse_move(dxs,dys); }
     if(gpid>0){ int st;
       if(S3(114,gpid,&st,1)==gpid){ gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA){ close_win(i); damage(0,H-PH,W,PH); } }
-      else { S3(19,gfd,0,0); if(S3(3,gfd,gbuf,sizeof gbuf)==sizeof gbuf) for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min)wdamage(i); } }
+      else { S3(19,gfd,0,0); if(S3(3,gfd,gbuf,sizeof gbuf)==sizeof gbuf) for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min)damage(ws[i].x+2,ws[i].y+TH,ws[i].w-4,ws[i].h-TH-2); } }
     if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+35; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
     u32 t=now(); if((int)t!=last){ last=(int)t; if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }

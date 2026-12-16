@@ -18,7 +18,7 @@ fn parent(p: &str) -> &str { match p.rfind('/') { Some(0) | None => "/", Some(i)
 pub fn init() {
     FS.lock(|f| {
         f.insert("/".into(), Node::Dir);
-        for d in ["/bin", "/boot", "/dev", "/etc", "/home", "/home/live", "/proc", "/root", "/tmp", "/usr", "/usr/share", "/var", "/var/log", "/dev/input"] { f.insert(d.into(), Node::Dir); }
+        for d in ["/bin", "/boot", "/dev", "/etc", "/home", "/home/live", "/mnt", "/proc", "/root", "/tmp", "/usr", "/usr/share", "/var", "/var/log", "/dev/input"] { f.insert(d.into(), Node::Dir); }
         for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
         for b in ["grub.cfg", "ferrix.bin", "modules.pack"] { f.insert(format!("/boot/{}", b), Node::File(Vec::new())); }
         for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
@@ -34,13 +34,14 @@ pub fn init() {
     })
 }
 
-pub fn kind(p: &str) -> Option<Kind> { FS.lock(|f| f.get(p).map(|n| match n { Node::Dir => Kind::Dir, Node::Dev => Kind::Dev, _ => Kind::File })) }
+pub fn kind(p: &str) -> Option<Kind> { crate::discos::ensure(p); FS.lock(|f| f.get(p).map(|n| match n { Node::Dir => Kind::Dir, Node::Dev => Kind::Dev, _ => Kind::File })) }
 pub fn read(p: &str) -> Result<String, &'static str> {
     if let Some(v) = fetch_disk(p, usize::MAX)? { return Ok(String::from_utf8_lossy(&v).into_owned()) }
     FS.lock(|f| match f.get(p) { None => Err("No such file or directory"), Some(Node::Dir) => Err("Is a directory"), Some(Node::File(s)) => Ok(String::from_utf8_lossy(s).into_owned()), Some(Node::Proc(g)) => Ok(g()), Some(Node::Dev) | Some(Node::Bin(_)) | Some(Node::Disk(_)) => Ok(String::new()) })
 }
 /// Conteudo bruto (executaveis embutidos incluidos), para exec e read() dos processos de usuario.
 pub fn read_bytes(p: &str) -> Result<Vec<u8>, &'static str> {
+    crate::discos::ensure(p);
     if let Some(v) = fetch_disk(p, usize::MAX)? { return Ok(v) }
     FS.lock(|f| match f.get(p) { None => Err("No such file or directory"), Some(Node::Dir) => Err("Is a directory"), Some(Node::File(s)) => Ok(s.clone()), Some(Node::Proc(g)) => Ok(g().into_bytes()), Some(Node::Bin(b)) => Ok(b.to_vec()), Some(Node::Dev) | Some(Node::Disk(_)) => Ok(Vec::new()) })
 }
@@ -60,6 +61,7 @@ pub fn read_bytes_limited(p: &str, max: usize) -> Result<Vec<u8>, &'static str> 
     })
 }
 pub fn list(p: &str) -> Result<Vec<(String, Kind)>, &'static str> {
+    if p == "/mnt" { crate::discos::maybe_rescan() }
     match kind(p) { None => return Err("No such file or directory"), Some(Kind::Dir) => {} Some(_) => return Ok(Vec::new()) }
     let pre = if p == "/" { "/".to_string() } else { format!("{}/", p) };
     Ok(FS.lock(|f| f.iter().filter(|(k, _)| k.len() > pre.len() && k.starts_with(&pre) && !k[pre.len()..].contains('/'))
@@ -75,7 +77,10 @@ pub fn can_write(uid: u32, p: &str) -> bool {
 fn check_parent(p: &str) -> Result<(), &'static str> {
     match kind(parent(p)) { Some(Kind::Dir) => Ok(()), Some(_) => Err("Not a directory"), None => Err("No such file or directory") }
 }
+/// /mnt (pendrives) e /roms sao somente leitura.
+fn ro(p: &str) -> bool { p == "/mnt" || p.starts_with("/mnt/") || p == "/roms" || p.starts_with("/roms/") }
 pub fn mkdir(p: &str) -> Result<(), &'static str> {
+    if ro(p) { return Err("Read-only file system") }
     check_parent(p)?; if kind(p).is_some() { return Err("File exists") }
     FS.lock(|f| { f.insert(p.to_string(), Node::Dir); }); crate::home::touch(p); Ok(())
 }
@@ -86,6 +91,7 @@ pub fn write(p: &str, data: &str, append: bool) -> Result<(), &'static str> {
 /// Escreve bytes sem conversao UTF-8; necessario para imagens e outros arquivos binarios.
 pub fn write_bytes(p: &str, data: &[u8], append: bool) -> Result<(), &'static str> {
     if p == "/proc/wifi" { let text=core::str::from_utf8(data).map_err(|_| "Invalid UTF-8")?; crate::net::command(text); return Ok(()) }
+    if ro(p) { return Err("Read-only file system") }
     if data.len() > 32 * 1024 * 1024 { return Err("File too large") }
     check_parent(p)?;
     if append { if let Some(mut all) = fetch_disk(p, 32 << 20)? { if all.len() + data.len() > 32 << 20 { return Err("File too large") } all.try_reserve(data.len()).map_err(|_| "Out of memory")?; all.extend_from_slice(data); return write_bytes(p, &all, false) } }
@@ -98,6 +104,7 @@ pub fn write_bytes(p: &str, data: &[u8], append: bool) -> Result<(), &'static st
     })
 }
 pub fn rm(p: &str, recursive: bool) -> Result<(), &'static str> {
+    if ro(p) { return Err("Read-only file system") }
     crate::home::touch(p);
     match kind(p) {
         None => Err("No such file or directory"), Some(Kind::Dir) if !recursive => Err("Is a directory"),
@@ -220,6 +227,8 @@ pub fn mount_entry(path: &str, kind: u8, len: u32, ext: Vec<Ext>) -> bool {
     true
 }
 /// Monta uma entrada de /roms (particao FAT16 ROMS). Nao e `persisted`: nunca vai para o indice do HOME; escrever nela troca por copia na RAM.
+/// Tira do mapa o no `path` e tudo que esta dentro dele (desmonta um volume de /mnt).
+pub fn unmount(path: &str) { let pre = format!("{}/", path); FS.lock(|f| { let ks: Vec<String> = f.keys().filter(|k| *k == path || k.starts_with(&pre)).cloned().collect(); for k in ks { f.remove(&k); } }) }
 pub fn mount_ro(path: &str, dir: bool, len: u32, ext: Vec<Ext>) {
     FS.lock(|f| { f.insert(path.to_string(), if dir { Node::Dir } else { Node::Disk(DiskFile { len: len as usize, ext, cache: None }) }); });
 }
@@ -233,6 +242,7 @@ pub fn restore_entry(name: &str, kind: u8, data: Vec<u8>) -> bool {
 }
 // ---- fim do bloco ----
 pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
+    if ro(from) || ro(to) { return Err("Read-only file system") }
     check_parent(to)?;
     if from == to { return Ok(()) }
     let pre = format!("{}/", from);

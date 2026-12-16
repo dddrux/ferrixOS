@@ -57,7 +57,8 @@ pub fn wc_for(phys: u32) -> bool {
 /// Espera o inicio do retraco vertical (VGA input status 1, porta 0x3DA, bit 3). Se a placa nao responde, desiste e nao tenta mais.
 pub fn wait_vsync() {
     if VSYNC.load(Relaxed) == 2 { return }
-    let wait = |on: bool| (0..100_000).any(|_| (unsafe { crate::arch::inb(0x3DA) } & 8 != 0) == on);
+    // cede a CPU a cada 32 leituras da porta: antes o kernel ficava ~15 ms parado por quadro e o emulador (outra tarefa) nao rodava nesse tempo
+    let wait = |on: bool| (0..100_000u32).any(|i| { if i & 31 == 31 { crate::task::yield_now() } (unsafe { crate::arch::inb(0x3DA) } & 8 != 0) == on });
     VSYNC.store(if wait(false) && wait(true) { 1 } else { 2 }, Relaxed);
 }
 pub fn info() -> String {
@@ -168,7 +169,8 @@ pub fn disable() {
 }
 
 fn row_ptr(y: usize) -> *mut u32 { let s = st(); (s.m.base as usize + y * s.m.pitch as usize) as *mut u32 }
-fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { for j in y..y + h { let p = row_ptr(j); for i in x..x + w { unsafe { write_volatile(p.add(i), c) } } } }
+/// Preenche por linha com `rep stosd` (antes: 1 `write_volatile` por pixel).
+fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { if w == 0 { return } for j in y..y + h { let p = unsafe { row_ptr(j).add(x) }; unsafe { core::arch::asm!("rep stosd", inout("ecx") w => _, inout("edi") p => _, in("eax") c, options(nostack, preserves_flags)) } } }
 /// Retangulo cortado na tela (para o gerenciador de login, `dm`).
 pub fn rect(x: usize, y: usize, w: usize, h: usize, c: u32) {
     let s = st(); if !s.on { return }
@@ -180,14 +182,15 @@ pub fn snapshot(x: usize, y: usize, w: usize, h: usize) -> Option<Vec<u32>> {
     let s = st(); if !s.on { return None }
     let (w, h) = (w.min((s.m.w as usize).saturating_sub(x)), h.min((s.m.h as usize).saturating_sub(y)));
     let mut v = Vec::new(); v.try_reserve_exact(w * h).ok()?;
-    for j in 0..h { let p = row_ptr(y + j); for i in 0..w { v.push(unsafe { read_volatile(p.add(x + i)) }) } }
+    for j in 0..h { let p = row_ptr(y + j); v.extend_from_slice(unsafe { core::slice::from_raw_parts(p.add(x) as *const u32, w) }) }
     Some(v)
 }
 /// Devolve a tela o que `snapshot` copiou (mesmos x, y, w, h).
 pub fn restore(x: usize, y: usize, w: usize, h: usize, v: &[u32]) {
     let s = st(); if !s.on { return }
     let (w, h) = (w.min((s.m.w as usize).saturating_sub(x)), h.min((s.m.h as usize).saturating_sub(y)));
-    for j in 0..h { let p = row_ptr(y + j); for i in 0..w { unsafe { write_volatile(p.add(x + i), v[j * w + i]) } } }
+    if v.len() < w * h { return }
+    for j in 0..h { let p = row_ptr(y + j); unsafe { core::ptr::copy_nonoverlapping(v.as_ptr().add(j * w), p.add(x), w) } }
 }
 /// Texto na fonte 8x16 da VGA, fundo transparente, ampliado `k` vezes.
 pub fn text(x: usize, y: usize, t: &str, c: u32, k: usize) {

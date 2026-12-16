@@ -20,7 +20,7 @@ pub fn touch(p: &str) { if p.starts_with("/home/") || p.starts_with("/root/") { 
 /// Extents da particao ROMS (somente leitura) levam este bit em `start`: nunca entram no alocador do HOME.
 const RFLAG: u32 = 0x8000_0000;
 static RM: IrqLock<Option<(u8, u64)>> = IrqLock::new(None);
-pub fn release(ext: &[Ext]) { ST.lock(|s| if let Some(s) = s { s.pending.extend(ext.iter().copied().filter(|e| e.start & RFLAG == 0)) }) }
+pub fn release(ext: &[Ext]) { ST.lock(|s| if let Some(s) = s { s.pending.extend(ext.iter().copied().filter(|e| e.start & (RFLAG | crate::discos::UFLAG) == 0)) }) }
 
 fn buffer(n: usize) -> Result<Vec<u8>, &'static str> {
     let mut v = Vec::new(); v.try_reserve_exact(n).map_err(|_| "sem memoria")?; v.resize(n, 0); Ok(v)
@@ -37,7 +37,7 @@ pub fn read_ext(ext: &[Ext], off: usize, len: usize) -> Result<Vec<u8>, &'static
     for e in ext {
         let (a, b) = (ls.max(s0), (ls + e.n as usize).min(s1 + 1));
         if a < b {
-            let (drive, base, st) = if e.start & RFLAG != 0 { let (d, x) = rm.ok_or("sem particao ROMS")?; (d, x, e.start & !RFLAG) } else { let (d, x) = h?; (d, x, e.start) };
+            let (drive, base, st) = if e.start & RFLAG != 0 { let (d, x) = rm.ok_or("sem particao ROMS")?; (d, x, e.start & !RFLAG) } else if e.start & crate::discos::UFLAG != 0 { let (d, x) = crate::discos::dev(((e.start >> 26) & 15) as usize).ok_or("pendrive removido")?; (d, x, e.start & 0x03FF_FFFF) } else { let (d, x) = h?; (d, x, e.start) };
             bios::read(drive, base + st as u64 + (a - ls) as u64, &mut buf[(a - s0) * 512..(b - s0) * 512]).map_err(|_| "erro de leitura do HOME")?; }
         ls += e.n as usize;
     }

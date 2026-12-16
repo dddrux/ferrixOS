@@ -11,7 +11,7 @@ impl<'a> BackBuffer<'a> {
     pub fn width(&self) -> usize { self.w }
     pub fn height(&self) -> usize { self.h }
     pub fn surface(&mut self) -> Surface { unsafe { Surface::new(self.px.as_mut_ptr(), self.w, self.h, self.w) } }
-    pub fn clear(&mut self, c: u32) { for p in self.px[..self.w * self.h].iter_mut() { *p = c } }
+    pub fn clear(&mut self, c: u32) { self.px[..self.w * self.h].fill(c) }
     /// Copia o quadro inteiro para o framebuffer (linha a linha, respeitando o pitch).
     pub fn present(&self, front: &mut Surface) { self.present_rect(front, 0, 0, self.w, self.h) }
     /// Copia só um retângulo (útil para atualizações parciais).

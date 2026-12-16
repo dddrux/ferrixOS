@@ -52,11 +52,15 @@ impl Surface {
     #[inline] pub fn put(&mut self, x: usize, y: usize, c: u32) {
         if x < self.w && y < self.h { unsafe { *self.ptr.add(y * self.pitch + x) = c } }
     }
+    /// Preenche por linhas (`slice::fill` = rep stosd), cortando na superficie.
     pub fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, c: u32) {
-        for j in y..y.saturating_add(h).min(self.h) { for i in x..x.saturating_add(w).min(self.w) { self.put(i, j, c) } }
+        if x >= self.w || y >= self.h { return; }
+        let (x1, y1) = (x.saturating_add(w).min(self.w), y.saturating_add(h).min(self.h));
+        for j in y..y1 { unsafe { core::slice::from_raw_parts_mut(self.ptr.add(j * self.pitch + x), x1 - x).fill(c) } }
     }
     /// Linha de Bresenham.
     pub fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: u32) {
+        if y0 == y1 && y0 >= 0 { let (a, b) = (x0.min(x1).max(0) as usize, x0.max(x1)); if b >= 0 { self.fill(a, y0 as usize, (b as usize).saturating_sub(a).saturating_add(1), 1, c); } return; } // horizontal: 1 linha
         let (x0, y0, x1, y1) = (x0 as i64, y0 as i64, x1 as i64, y1 as i64); // i64: sem overflow
         let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
         if dx > 1 << 16 || -dy > 1 << 16 { return; } // coordenadas absurdas: evita loop de bilhões de passos
@@ -78,14 +82,31 @@ impl Surface {
         let o = (m((c >> 16) & 255, (d >> 16) & 255) << 16) | (m((c >> 8) & 255, (d >> 8) & 255) << 8) | m(c & 255, d & 255);
         self.put(x, y, o);
     }
+    /// Copia por linhas (memmove), cortando na origem e no destino.
     pub fn blit(&mut self, src: &Surface, sx: usize, sy: usize, dx: usize, dy: usize, w: usize, h: usize) {
-        let (w, h) = (w.min(self.w), h.min(self.h)); // limita o trabalho ao tamanho do destino
-        for j in 0..h { for i in 0..w {
-            if sx.saturating_add(i) < src.w && sy.saturating_add(j) < src.h {
-                let c = unsafe { *src.ptr.add((sy + j) * src.pitch + sx + i) };
-                self.put(dx.saturating_add(i), dy.saturating_add(j), c);
-            }
-        }}
+        if sx >= src.w || sy >= src.h || dx >= self.w || dy >= self.h { return; }
+        let w = w.min(src.w - sx).min(self.w - dx);
+        let h = h.min(src.h - sy).min(self.h - dy);
+        for j in 0..h { unsafe { core::ptr::copy(src.ptr.add((sy + j) * src.pitch + sx), self.ptr.add((dy + j) * self.pitch + dx), w) } }
+    }
+    /// Copia ampliada/reduzida (vizinho mais proximo, exato: pixel i da origem = i*sw/dw) do retangulo (sx,sy,sw,sh) de `src`
+    /// para (dx,dy,dw,dh) daqui; o que cai fora da superficie e cortado. Sem divisao por pixel (passo inteiro tipo Bresenham)
+    /// e linhas de origem repetidas viram copia da linha ja pronta. Feito para emuladores (GBA 240x160 -> janela).
+    pub fn blit_scaled(&mut self, src: &Surface, sx: usize, sy: usize, sw: usize, sh: usize, dx: usize, dy: usize, dw: usize, dh: usize) {
+        if sw == 0 || sh == 0 || dw == 0 || dh == 0 || sx >= src.w || sy >= src.h || dx >= self.w || dy >= self.h { return; }
+        let (sw, sh) = (sw.min(src.w - sx), sh.min(src.h - sy));
+        let (vw, vh) = (dw.min(self.w - dx), dh.min(self.h - dy));
+        let (qs, rs) = (sw / dw, sw % dw);
+        let mut prev = usize::MAX;
+        for j in 0..vh {
+            let srow = (j as u64 * sh as u64 / dh as u64) as usize;
+            let d = unsafe { self.ptr.add((dy + j) * self.pitch + dx) };
+            if srow == prev && j > 0 { unsafe { core::ptr::copy_nonoverlapping(d.sub(self.pitch) as *const u32, d, vw) } continue; }
+            let s = unsafe { src.ptr.add((sy + srow) * src.pitch + sx) as *const u32 };
+            let (mut q, mut r) = (0usize, 0usize);
+            for i in 0..vw { unsafe { *d.add(i) = *s.add(q) } r += rs; q += qs; if r >= dw { r -= dw; q += 1; } }
+            prev = srow;
+        }
     }
 }
 
@@ -168,5 +189,47 @@ mod t0 {
         let mut s = unsafe { Surface::new(px.as_mut_ptr(), 4, 4, 4) };
         s.fill(1, 1, 2, 2, 7);
         assert_eq!(px[5], 7); assert_eq!(px[0], 0);
+    }
+}
+#[cfg(test)]
+mod t_acel {
+    use super::*;
+    fn surf(v: &mut Vec<u32>, w: usize, h: usize, p: usize) -> Surface { unsafe { Surface::new(v.as_mut_ptr(), w, h, p) } }
+    #[test] fn fill_corta_e_respeita_pitch() {
+        let mut v = vec![0u32; 6 * 4]; let mut s = surf(&mut v, 4, 4, 6);
+        s.fill(2, 2, 100, 100, 7); s.fill(9, 0, 3, 3, 8);
+        for y in 0..4 { for x in 0..6 { let e = if y >= 2 && (2..4).contains(&x) { 7 } else { 0 }; assert_eq!(v[y * 6 + x], e, "{x},{y}"); } }
+    }
+    #[test] fn linha_horizontal_rapida_igual_a_bresenham() {
+        let mut a = vec![0u32; 64]; let mut b = vec![0u32; 64];
+        surf(&mut a, 8, 8, 8).line(6, 3, -4, 3, 9); surf(&mut a, 8, 8, 8).line(2, 5, 40, 5, 4);
+        { let mut s = surf(&mut b, 8, 8, 8); for x in 0..=6 { s.put(x, 3, 9); } for x in 2..8 { s.put(x, 5, 4); } }
+        assert_eq!(a, b);
+    }
+    #[test] fn blit_corta_origem_e_destino() {
+        let mut sv: Vec<u32> = (0..25).collect(); let src = surf(&mut sv, 5, 5, 5);
+        let mut dv = vec![99u32; 16]; let mut d = surf(&mut dv, 4, 4, 4);
+        d.blit(&src, 3, 3, 3, 3, 10, 10); // so cabe 1 pixel
+        assert_eq!(dv[15], 18); assert_eq!(dv[14], 99);
+    }
+    fn ref_escala(src: &[u32], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u32> {
+        let mut o = vec![0; dw * dh]; for y in 0..dh { for x in 0..dw { o[y * dw + x] = src[(y * sh / dh) * sw + x * sw / dw] } } o
+    }
+    #[test] fn blit_scaled_igual_a_formula() {
+        let sv: Vec<u32> = (0..240 * 160u32).map(|i| i.wrapping_mul(2654435761)).collect();
+        for &(dw, dh) in &[(480usize, 320usize), (333, 201), (240, 160), (700, 500), (100, 60), (1, 1), (241, 161)] {
+            let mut s2 = sv.clone(); let src = surf(&mut s2, 240, 160, 240);
+            let mut dv = vec![0u32; dw * dh]; let mut d = surf(&mut dv, dw, dh, dw);
+            d.blit_scaled(&src, 0, 0, 240, 160, 0, 0, dw, dh);
+            assert_eq!(dv, ref_escala(&sv, 240, 160, dw, dh), "{dw}x{dh}");
+        }
+    }
+    #[test] fn blit_scaled_corta_no_destino_e_respeita_pitch() {
+        let sv: Vec<u32> = (0..240 * 160u32).collect(); let mut s2 = sv.clone(); let src = surf(&mut s2, 240, 160, 240);
+        let (dw, dh) = (480, 320); let mut dv = vec![7u32; 200 * 100]; let mut d = surf(&mut dv, 150, 100, 200); // janela maior que a tela
+        d.blit_scaled(&src, 0, 0, 240, 160, 10, 5, dw, dh);
+        let full = ref_escala(&sv, 240, 160, dw, dh);
+        for y in 0..100 { for x in 0..200 { let e = if x >= 10 && x < 150 && y >= 5 { full[(y - 5) * dw + (x - 10)] } else { 7 }; assert_eq!(dv[y * 200 + x], e, "{x},{y}"); } }
+        d.blit_scaled(&src, 0, 0, 0, 160, 0, 0, 10, 10); d.blit_scaled(&src, 999, 0, 5, 5, 0, 0, 10, 10); // sem efeito, sem panico
     }
 }

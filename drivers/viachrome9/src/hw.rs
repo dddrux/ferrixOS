@@ -107,6 +107,8 @@ impl Gpu {
 pub trait Blitter {
     fn fill(&mut self, dst: &mut Surface, x: usize, y: usize, w: usize, h: usize, c: u32);
     fn copy(&mut self, dst: &mut Surface, src: &Surface, sx: usize, sy: usize, dx: usize, dy: usize, w: usize, h: usize);
+    /// Copia com escala (vizinho mais proximo). Um backend de hardware pode sobrescrever (stretch blt).
+    fn scale(&mut self, dst: &mut Surface, src: &Surface, s: (usize, usize, usize, usize), d: (usize, usize, usize, usize)) { dst.blit_scaled(src, s.0, s.1, s.2, s.3, d.0, d.1, d.2, d.3) }
 }
 pub struct Soft;
 impl Blitter for Soft {
