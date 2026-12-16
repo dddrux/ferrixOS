@@ -29,7 +29,7 @@ void ma_heap_area(void** b, size_t* s) {
 }
 static void die(const char* m) { ma_puts(m, strlen(m)); ma_exit(1); }
 
-static uint16_t vbuf[240 * 160];
+static uint16_t vbuf[240 * 160], prev[240 * 160];
 static uint32_t out[240 * 160], rgb[65536], line[240 * 8];
 static void nolog(struct mLogger* l, int c, enum mLogLevel v, const char* f, va_list a) { (void) l; (void) c; (void) v; (void) f; (void) a; }
 static struct mLogger quiet = { nolog, NULL };
@@ -76,6 +76,7 @@ int ferrix_main(int* sp) {
 	core->loadSave(core, VFileMemChunk(NULL, 0));
 	core->reset(core);
 	struct GBA* gba = core->board;
+	gba->idleOptimization = IDLE_LOOP_DETECT;
 	for (uint32_t c = 0; c < 65536; c++) {
 		uint32_t r = c >> 11, g = (c >> 5) & 63, b = c & 31;
 		rgb[c] = ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
@@ -103,7 +104,7 @@ int ferrix_main(int* sp) {
 
 	uint16_t keys = 0;
 	uint32_t tgt = ms() * 1000u, shown = 0;
-	int skipped = 0;
+	int skipped = 0, first = 1;
 	for (;;) {
 		if (win) {
 			sc(19, kfd, 0, 0); sc(3, kfd, &keys, 2);
@@ -132,10 +133,14 @@ int ferrix_main(int* sp) {
 				for (int i = 0; i < 240 * 160; i++) out[i] = rgb[vbuf[i]];
 				sc(19, ofd, 0, 0); sc(4, ofd, out, sizeof out);
 			} else for (int y = 0; y < 160; y++) {
+				/* so vai para o framebuffer a linha que mudou */
+				if (!first && !memcmp(prev + y * 240, vbuf + y * 240, 480)) continue;
+				memcpy(prev + y * 240, vbuf + y * 240, 480);
 				uint32_t* d = line;
 				for (int x = 0; x < 240; x++) { uint32_t p = rgb[vbuf[y * 240 + x]]; for (int k = 0; k < s; k++) *d++ = p; }
 				for (int k = 0; k < s; k++) memcpy(fb + (y * s + k) * pitch, line, 240 * s * 4);
 			}
+			first = 0;
 		} else skipped++;
 		tgt += 16743;
 		behind = (int32_t) (ms() * 1000u - tgt);
