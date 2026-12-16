@@ -7,7 +7,7 @@ pub const N: u32 = 1 << 31; pub const Z: u32 = 1 << 30; pub const C: u32 = 1 << 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { User = 0x10, Fiq = 0x11, Irq = 0x12, Svc = 0x13, Abt = 0x17, Und = 0x1B, Sys = 0x1F }
 fn bank(m: u32) -> usize { match m & 0x1F { 0x11 => 1, 0x12 => 2, 0x13 => 3, 0x17 => 4, 0x1B => 5, _ => 0 } } // User/Sys compartilham o banco 0
-pub struct Cpu { pub r: [u32; 16], pub cpsr: u32, pub spsr: [u32; 6], sp_lr: [[u32; 2]; 6], hi: [[u32; 5]; 2] }
+pub struct Cpu { pub r: [u32; 16], pub cpsr: u32, pub spsr: [u32; 6], sp_lr: [[u32; 2]; 6], hi: [[u32; 5]; 2], wait: u16, wait_pc: u32, wait_mode: u32 }
 fn add(a: u32, b: u32, c: u32) -> (u32, bool, bool) {
     let w = a as u64 + b as u64 + c as u64; let r = w as u32;
     (r, w >> 32 != 0, (!(a ^ b) & (a ^ r)) >> 31 != 0)
@@ -35,7 +35,7 @@ fn ldx(bus: &Bus, a: u32, kind: u32) -> u32 {
 impl Cpu {
     /// Estado pos-BIOS: modo Sys, ARM, IRQs desligadas, pilhas como a BIOS deixa, PC na ROM.
     pub fn new() -> Cpu {
-        let mut c = Cpu { r: [0; 16], cpsr: Mode::Sys as u32 | 0xC0, spsr: [0; 6], sp_lr: [[0; 2]; 6], hi: [[0; 5]; 2] };
+        let mut c = Cpu { r: [0; 16], cpsr: Mode::Sys as u32, spsr: [0; 6], sp_lr: [[0; 2]; 6], hi: [[0; 5]; 2], wait: 0, wait_pc: 0, wait_mode: 0 };
         c.sp_lr[bank(Mode::Irq as u32)][0] = 0x0300_7FA0; c.sp_lr[bank(Mode::Svc as u32)][0] = 0x0300_7FE0;
         c.r[13] = 0x0300_7F00; c.r[15] = 0x0800_0000; c
     }
@@ -61,6 +61,12 @@ impl Cpu {
     /// Executa uma instrucao; devolve os ciclos gastos (1 por enquanto, sem wait states).
     pub fn step(&mut self, bus: &mut Bus) -> Result<u32, Trap> {
         let pc = self.r[15];
+        // IntrWait: ao voltar do tratador, dorme de novo se a interrupcao esperada ainda nao veio
+        if self.wait != 0 && pc == self.wait_pc && self.mode() == self.wait_mode {
+            let got = bus.read16(0x0300_7FF8);
+            if got & self.wait != 0 { bus.write16(0x0300_7FF8, got & !self.wait); self.wait = 0 }
+            else { bus.halted = true; return Ok(1) }
+        }
         if self.thumb() { let op = bus.read16(pc); self.r[15] = pc.wrapping_add(2); self.thumb_op(bus, pc, op as u32)? }
         else {
             let op = bus.read32(pc); self.r[15] = pc.wrapping_add(4);
@@ -245,9 +251,31 @@ impl Cpu {
     }
 
     /// BIOS em alto nivel: so as chamadas abaixo; as de espera voltam na hora (ainda nao ha IRQ).
+    /// Entra na excecao de IRQ, se IME e o bit I deixarem.
+    pub fn irq(&mut self, bus: &mut Bus) {
+        if bus.io16(crate::hw::IME) & 1 == 0 || self.cpsr & 0x80 != 0 { return }
+        let (old, ret) = (self.cpsr, self.r[15].wrapping_add(4));
+        self.switch(Mode::Irq as u32);
+        self.spsr[bank(Mode::Irq as u32)] = old;
+        self.r[14] = ret;
+        self.cpsr = self.cpsr & !T | 0x80;
+        self.r[15] = 0x18;
+    }
     fn swi(&mut self, bus: &mut Bus, pc: u32, n: u32) -> Result<(), Trap> {
         match n {
-            2 | 4 | 5 => {}
+            1 | 3 | 0x19..=0x2A => {} // reset de RAM, dormir e som: ignorados
+            2 => bus.halted = true,
+            4 | 5 => {
+                let (discard, mask) = if n == 5 { (1, 1) } else { (self.r[0], self.r[1] as u16) };
+                if discard != 0 { let got = bus.read16(0x0300_7FF8); bus.write16(0x0300_7FF8, got & !mask) }
+                bus.write16(0x0400_0208, 1);
+                self.wait = mask; self.wait_pc = self.r[15]; self.wait_mode = self.mode();
+                bus.halted = true;
+            }
+            14 => crate::bios::bg_affine(bus, self.r[0], self.r[1], self.r[2]),
+            15 => crate::bios::obj_affine(bus, self.r[0], self.r[1], self.r[2], self.r[3]),
+            17 | 18 => crate::bios::lz77(bus, self.r[0], self.r[1], n == 18),
+            20 | 21 => crate::bios::rle(bus, self.r[0], self.r[1], n == 21),
             6 | 7 => {
                 let (mut a, mut b) = (self.r[0] as i32, self.r[1] as i32);
                 if n == 7 { core::mem::swap(&mut a, &mut b) }

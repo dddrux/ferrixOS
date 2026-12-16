@@ -19,7 +19,7 @@ static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==
 static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i]=s[i];d[i]=0;}
 static char*utoa(u32 v,char*o){char t[12];int n=0;do{t[n++]='0'+v%10;v/=10;}while(v);int i=0;while(n)o[i++]=t[--n];o[i]=0;return o;}
 
-enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
+enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
 static int W,H,PITCH; static u32*fb,*scn; static u8 font[4096];
 static int cx0,cy0,cx1,cy1;                       // retangulo de recorte
 static int dx0,dy0,dx1,dy1;                        // area suja (dx1<=dx0 = limpa)
@@ -76,7 +76,7 @@ typedef struct{char l[TL][TC];unsigned char pl[TL];int n,cx,pc;char cwd[96];unsi
 static const char*home_(void){return uid_==0?"/root":"/home/live";}
 static Win ws[MAXW]; static int zo[MAXW],nz,focus=-1; static Term tm[MAXT]; static int quit_req;
 static int mx,my; static int menu_open;       // menu_open = niveis abertos (0 fechado, 1 raiz, 2 raiz+submenu)
-enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8,A_TASKS,A_GBA};
+enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8,A_TASKS,A_GBA,A_GBA2};
 static int mwin,dk=-1,tw=-1; static long dt,tl;
 typedef struct{const char*t;int ic,act;const void*sub;}MI; typedef struct{const MI*it;int x,y,w,h,sel;}Mn; static Mn mn[2];
 #define SEP(m) ((m)->t[0]=='-'&&!(m)->t[1])
@@ -88,7 +88,8 @@ static const MI m_win[]={{"Maximizar/Restaurar",IC_UP,A_WMAX,0},{"Minimizar",IC_
 // menu do botao direito no app de arquivos (acoes 150..155)
 static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{0}};
 static const u8 dic[3]={IC32_HOME,IC32_TERM,IC32_NOTES}; static int dpx[3]={64,64,64},dpy[3]={24,112,200},dsel=-1,dmv; static const char*dlb[3]={"Home","Terminal","Notas"};
-static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA (demo)",IC_ACC,A_GBA,0},{"-",0,0,0},
+static const MI m_gba[]={{"Sonic Advance",IC_ACC,A_GBA,0},{"Sonic Advance 2",IC_ACC,A_GBA2,0},{0}};
+static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_ACC,0,m_gba},{"-",0,0,0},
  {"Acessorios",IC_ACC,0,m_acc},{"Sistema",IC_UTIL,0,m_sys},{"Ajustes",IC_SYS,A_APPEAR,0},{"-",0,0,0},{"Sair do X",IC_EXIT,A_QUIT,0},{0}};
 static long ms(void); static int bl=1;
 static u32 now(void){return (u32)S1(13,0);}
@@ -115,19 +116,31 @@ static void raise_win(int i){ int p=-1;for(int k=0;k<nz;k++)if(zo[k]==i)p=k; if(
 static void wdamage(int i){Win*w=&ws[i];damage(w->x,w->y,w->w,w->h);}
 static void set_focus(int i){ if(focus==i)return; if(focus>=0&&ws[focus].used)wdamage(focus); focus=i; if(i>=0){raise_win(i);wdamage(i);} }
 static void focus_top(void){ for(int k=nz-1;k>=0;k--)if(!ws[zo[k]].min){set_focus(zo[k]);return;} focus=-1; }
+// emulador em janela: o gba grava cada quadro em /tmp/gba.fb e le as teclas de /tmp/gba.keys
+static const char*grom="/home/live/sonic1.gba"; static u32 gbuf[240*160]; static long gpid; static int gfd=-1,gkfd=-1; static unsigned short gkeys;
+static void gba_send(void){ if(gkfd>=0){ S3(19,gkfd,0,0); S3(4,gkfd,&gkeys,2); } }
+static int gba_start(void){ static char*av[]={"gba","-w",0,0},*ev[]={0}; av[2]=(char*)grom;
+  if(gpid>0)return -1;
+  gfd=S3(5,"/tmp/gba.fb",0x242,0644); gkfd=S3(5,"/tmp/gba.keys",0x242,0644); if(gfd<0||gkfd<0)return -1;
+  gkeys=0; gba_send(); memset(gbuf,0,sizeof gbuf);
+  gpid=S0(2); if(gpid==0){ long r=S2(5,av[2],0); if(r<0)av[2]="/home/live/demo.gba"; else S1(6,r);
+    S3(11,"/home/live/gba",av,ev); S3(11,"/bin/gba",av,ev); S1(1,127); }
+  return gpid>0?0:-1; }
+static void gba_stop(void){ gkeys=0x8000; gba_send(); }
 static int add_win(int type){
-  if(type==T_APPEAR||type==T_TASKS)for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==type){ ws[k].min=0; set_focus(k); wdamage(k); return k; }
+  if(type==T_APPEAR||type==T_TASKS||type==T_GBA)for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==type){ ws[k].min=0; set_focus(k); wdamage(k); return k; }
   int i=-1;for(int k=0;k<MAXW;k++)if(!ws[k].used){i=k;break;} if(i<0)return -1; Win*w=&ws[i]; memset(w,0,sizeof*w);
   int n=nz; w->used=1;w->type=type;w->x=40+(n%8)*28;w->y=30+(n%8)*24;
   if(type==T_TERM){ int ti=-1; for(int t=0;t<MAXT;t++){int u=0;for(int k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==T_TERM&&ws[k].ti==t)u=1; if(!u){ti=t;break;}}
     if(ti<0){w->used=0;return -1;} w->ti=ti;w->w=8*80+4+4;w->h=TH+16*24+8;scpy(w->title,"rxterm",24);
     Term*t=&tm[ti];memset(t,0,sizeof*t);t->n=1;S1(12,home_());S2(183,t->cwd,sizeof t->cwd);if(!t->cwd[0])scpy(t->cwd,"/",96);
     ts(t,"Ferrix rx terminal. Digite 'help'.\n");tprompt(t); }
+  else if(type==T_GBA){ if(gba_start()<0){w->used=0;return -1;} w->w=480+4;w->h=TH+320+2;scpy(w->title,"GBA",24); }
   else if(type==T_CLOCK){w->w=300;w->h=TH+110;scpy(w->title,"rxclock",24);}
   else if(type>=T_NOTES){ if(app_init(w,type)<0){w->used=0;return -1;} }
   else {w->w=360;w->h=TH+150;scpy(w->title,"Sobre o rx",24);}
   zo[nz++]=i; set_focus(i); wdamage(i); return i; }
-static void close_win(int i){ wdamage(i);ws[i].used=0; int p=0;for(int k=0;k<nz;k++)if(zo[k]!=i)zo[p++]=zo[k]; nz=p; if(focus==i){focus=-1;focus_top();} }
+static void close_win(int i){ if(ws[i].type==T_GBA)gba_stop(); wdamage(i);ws[i].used=0; int p=0;for(int k=0;k<nz;k++)if(zo[k]!=i)zo[p++]=zo[k]; nz=p; if(focus==i){focus=-1;focus_top();} }
 
 // ---------- comandos do rxterm ----------
 static void tnum(Term*t,u32 v){char b[12];ts(t,utoa(v,b));}
@@ -465,7 +478,8 @@ static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
   char t[24];scpy(t,w->title,((w->w-90)/8)<24?(w->w-90)/8:24); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
   const char*gl="_+x"; for(int k=0;k<3;k++){int bx=x+w->w-20*(3-k)-1; fill(bx,y+3,17,15,k==2?0xa84a4a:0x7d8896); gch(bx+4,y+2,gl[k],0xffffff,-1,1);}
   int cx=x+2,cy=y+TH,cw=w->w-4,ch=w->h-TH-2;
-  if(w->type==T_TERM){ Term*tt=&tm[w->ti]; fill(cx,cy,cw,ch,light?0xf4f4f0:0x101418); u32 pc=light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f; int rows=(ch-4)/16,cols=(cw-8)/8; if(cols>TC-1)cols=TC-1; if(rows<1)rows=1;
+  if(w->type==T_GBA){ if(cw>0&&ch>0) for(int py=cy>cy0?cy:cy0;py<cy+ch&&py<cy1;py++){ const u32*src=gbuf+(py-cy)*160/ch*240; for(int px=cx>cx0?cx:cx0;px<cx+cw&&px<cx1;px++)scn[py*W+px]=src[(px-cx)*240/cw]; } }
+  else if(w->type==T_TERM){ Term*tt=&tm[w->ti]; fill(cx,cy,cw,ch,light?0xf4f4f0:0x101418); u32 pc=light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f; int rows=(ch-4)/16,cols=(cw-8)/8; if(cols>TC-1)cols=TC-1; if(rows<1)rows=1;
     int s=tt->n-rows;if(s<0)s=0; for(int r=0;s+r<tt->n&&r<rows;r++){ char ln[TC+1];memcpy(ln,tt->l[s+r],TC);ln[cols]=0; unsigned pl=tt->pl[s+r]; if(pl&&pl<=(unsigned)cols){ unsigned c=0; while(c<pl&&ln[c]!=':')c++;
       for(int k=0;ln[k];k++){u32 col=(unsigned)k<c?0x55ff55:(unsigned)k==c?0xffffff:(unsigned)k<pl-2?pc:0xffffff; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1);} }
     else for(int k=0;ln[k];k++){ int q=tt->co[s+r][k]; u32 col=q?pal256(q-1):0xd0d0d0; if(light&&q)col=(col>>1)&0x7f7f7f; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1); } }
@@ -631,10 +645,9 @@ static void wifi_menu(void){ int k=0; wf_read();
   if(!seq(wf_st,"nodev")){ m_wifi[k]=(MI){"-",0,0,0}; k++; m_wifi[k]=(MI){"Buscar redes",IC_SYS,200,0}; k++; if(seq(wf_st,"up")){ m_wifi[k]=(MI){"Desconectar",IC_BACK,201,0}; k++; } }
   m_wifi[k]=(MI){0,0,0,0}; open_menu_w(m_wifi,W-170,-1); }
 static void wifi_act(int a){ if(a==200)wf_cmd("scan\n"); else if(a==201)wf_cmd("disconnect\n"); else if(a>=210&&a-210<wf_n){ char c[96],*e=wsa(c,"connect\t"); e=wsa(e,wf_ap[a-210].s); wsa(e,"\t\n"); wf_cmd(c); } wf_read(); }
-// roda o emulador em tela cheia e espera sair (Esc); o desktop fica parado e redesenha depois
-static void run_gba(void){ static char*av[]={"gba","/home/live/demo.gba",0},*ev[]={0};
-  long pid=S0(2); if(pid==0){ S3(11,"/bin/gba",av,ev); S1(1,127); } if(pid>0){ int st; S3(114,pid,&st,0); } damage(0,0,W,H); }
-static void menu_act(int a){ if(a==A_GBA){ run_gba(); return; } if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
+static void menu_act(int a){ if(a==A_GBA||a==A_GBA2){ const char*r=a==A_GBA?"/home/live/sonic1.gba":"/home/live/sonic.gba";
+    if(gpid>0&&r!=grom){ int st; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA)close_win(i); gba_stop(); S3(114,gpid,&st,0); gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; }
+    grom=r; add_win(T_GBA); damage(0,H-PH,W,PH); return; } if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
   else if(a==A_WMAX){toggle_max(mwin);} else if(a==A_WMIN){ws[mwin].min=1;wdamage(mwin);focus_top();} else if(a==A_WCLOSE)close_win(mwin); damage(0,H-PH,W,PH); }
 static void menu_hover(void){ for(int L=menu_open-1;L>=0;L--){ Mn*m=&mn[L]; int k=mhit(m,mx,my); if(k==-2)continue; const MI*it=k>=0?m->it+k:0; if(it&&SEP(it)){it=0;k=-1;}
   if(k!=m->sel){m->sel=k;mdmg();} if(L==0){ if(it&&it->sub){ if(menu_open<2||mn[1].it!=(const MI*)it->sub)open_sub(k); } else if(menu_open==2){mdmg();menu_open=1;} } return; } }
@@ -694,6 +707,9 @@ static void key_act(int code){
   if(alt&&code==15){ for(int k=0;k<nz;k++){int i=zo[k];if(!ws[i].min&&i!=focus){set_focus(i);damage(0,H-PH,W,PH);break;}} return; }
   if(focus>=0&&!alt){ int ty=ws[focus].type; if(ty==T_TERM)term_key(focus,code); else if(ty>=T_NOTES)app_key(focus,code); } }
 static void key_ev(int code,int val){
+  if(focus>=0&&ws[focus].used&&ws[focus].type==T_GBA){ int b=code==44?1:code==45?2:code==14?4:code==28?8:code==106?16:code==105?32:code==103?64:code==108?128:code==31?256:code==30?512:0;
+    if(b){ if(val)gkeys|=b; else gkeys&=~b; gba_send(); return; }
+    if(code==1&&val==1){ close_win(focus); damage(0,H-PH,W,PH); return; } }
   if(code==42||code==54)shift=val; else if(code==29||code==97)ctrl=val; else if(code==56)alt=val; else if(code==100)altgr=val;
   else if(code==58){ if(val)caps=!caps; }
   else if(val==1){ key_act(code); hkey=code; hnext=(int)ms()+400; if(code!=15&&code!=62&&code!=59)return; hkey=0; }
@@ -710,17 +726,20 @@ int cmain(void){
   mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
-    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=hkey?20:250;
+    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=hkey?20:gpid>0?30:250;
     S3(168,p,2,to); int moved=0,dxs=0,dys=0;
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
       else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8)wheel(val); moved=1; }
         else if(ty==1&&(cd==0x110||cd==0x111)){ if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==0x110,cd==0x111);} else if(cd==0x110){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
     if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(ax>10)dxs*=2; if(ay>10)dys*=2; mouse_move(dxs,dys); }
+    if(gpid>0){ int st;
+      if(S3(114,gpid,&st,1)==gpid){ gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA){ close_win(i); damage(0,H-PH,W,PH); } }
+      else { S3(19,gfd,0,0); if(S3(3,gfd,gbuf,sizeof gbuf)==sizeof gbuf) for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min)wdamage(i); } }
     if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+35; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
     u32 t=now(); if((int)t!=last){ last=(int)t; if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
     if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}
   }
-  S1(6,fb0); return 0; }
+  if(gpid>0)gba_stop(); S1(6,fb0); return 0; }
 __asm__(".globl _start\n_start:\n xor %ebp,%ebp\n call cmain\n mov %eax,%ebx\n mov $1,%eax\n int $0x80\n");

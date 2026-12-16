@@ -1,3 +1,5 @@
 target/
 out/*.bin
 out/ferrix-test.img
+*.gba
+!tools/semente/demo.gba

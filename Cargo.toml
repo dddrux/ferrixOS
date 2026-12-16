@@ -9,5 +9,11 @@ lto = true
 codegen-units = 1
 debug = false
 
+[profile.release.package.gba]
+opt-level = 3
+
+[profile.release.package.gba-fe]
+opt-level = 3
+
 [profile.dev]
 panic = "abort"

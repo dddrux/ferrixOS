@@ -19,6 +19,17 @@ unsafe fn sc(n: i32, a: u32, b: u32, c: u32) -> i32 { fe_sc(n, a, b, c, 0, 0, 0)
 /// mmap2(0, len, PROT_RW, MAP_SHARED, fd, 0)
 unsafe fn mmap_fd(len: u32, fd: i32) -> i32 { fe_sc(192, 0, len, 3, 1, fd as u32, 0) }
 fn say(s: &str) { unsafe { sc(4, 1, s.as_ptr() as u32, s.len() as u32); } }
+fn hex(v: u32) {
+    let mut b = [0u8; 8];
+    for i in 0..8 { b[i] = b"0123456789abcdef"[((v >> (28 - 4 * i)) & 15) as usize] }
+    unsafe { sc(4, 1, b.as_ptr() as u32, 8); }
+}
+/// Relogio em ms (clock_gettime).
+fn now() -> u32 {
+    let mut t = [0u32; 2];
+    unsafe { sc(265, 0, t.as_mut_ptr() as u32, 0); }
+    t[0].wrapping_mul(1000).wrapping_add(t[1] / 1_000_000)
+}
 fn quit(code: u32) -> ! { unsafe { sc(1, code, 0, 0); } loop {} }
 fn die(s: &str) -> ! { say(s); quit(1) }
 
@@ -52,10 +63,43 @@ fn key_bit(code: u16) -> u16 {
     match code { 44 => key::A, 45 => key::B, 14 => key::SELECT, 28 => key::START, 106 => key::RIGHT, 105 => key::LEFT, 103 => key::UP, 108 => key::DOWN, _ => 0 }
 }
 
+/// Modo janela: o desktop desenha o quadro (240x160, 32 bpp) e manda as teclas por arquivos em /tmp.
+unsafe fn janela(mut g: Gba) -> ! {
+    let out = open(b"/tmp/gba.fb\0".as_ptr(), 1);
+    let inp = open(b"/tmp/gba.keys\0".as_ptr(), 0);
+    if out < 0 || inp < 0 { die("gba: sem os arquivos da janela\n") }
+    let mut px: Vec<u32> = alloc::vec![0; W * H];
+    let (mut frame, mut due) = (0u32, now());
+    loop {
+        let mut keys = [0u8; 2];
+        sc(19, inp as u32, 0, 0);
+        sc(3, inp as u32, keys.as_mut_ptr() as u32, 2);
+        let keys = u16::from_le_bytes(keys);
+        if keys & 0x8000 != 0 { quit(0) }
+        g.set_keys(keys);
+        frame = frame.wrapping_add(1);
+        g.draw = frame % 3 == 0;
+        if g.run_frame().is_err() { die("gba: parou em instrucao ou SWI nao implementada\n") }
+        if !g.draw { continue }
+        for (d, &p) in px.iter_mut().zip(g.fb.iter()) {
+            let p = p as u32;
+            let e = |c: u32| (c << 3) | (c >> 2);
+            *d = (e(p & 31) << 16) | (e((p >> 5) & 31) << 8) | e((p >> 10) & 31);
+        }
+        sc(19, out as u32, 0, 0);
+        sc(4, out as u32, px.as_ptr() as u32, (W * H * 4) as u32);
+        due = due.wrapping_add(50);
+        let ahead = due.wrapping_sub(now()) as i32;
+        let dummy = [0u32; 2];
+        if ahead > 0 { sc(168, dummy.as_ptr() as u32, 0, ahead.min(50) as u32); } else { due = now(); sc(158, 0, 0, 0); }
+    }
+}
 #[no_mangle]
 unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     if *sp < 2 { say("uso: gba ROM.gba\n"); quit(2) }
-    let rom_fd = open(*sp.add(2) as *const u8, 0);
+    let arg = *sp.add(2) as *const u8;
+    let win = *sp >= 3 && *arg == b'-' && *arg.add(1) == b'w';
+    let rom_fd = open(if win { *sp.add(3) as *const u8 } else { arg }, 0);
     if rom_fd < 0 { die("gba: nao abriu a ROM\n") }
     let size = sc(19, rom_fd as u32, 0, 2);
     sc(19, rom_fd as u32, 0, 0);
@@ -69,6 +113,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     sc(6, rom_fd as u32, 0, 0);
     let mut g = match Gba::new(&rom) { Ok(g) => g, Err(_) => die("gba: ROM invalida (cabecalho)\n") };
     drop(rom);
+    if win { janela(g) }
 
     let fb_fd = open(b"/dev/fb0\0".as_ptr(), 2);
     if fb_fd < 0 { die("gba: sem /dev/fb0\n") }
@@ -85,6 +130,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let ev = open(b"/dev/input/event0\0".as_ptr(), 0x800); // O_NONBLOCK
     let mut line: Vec<u32> = alloc::vec![0; W * s];
     let (mut keys, mut buf) = (0u16, [0u8; 16 * 16]);
+    let (mut frame, mut due) = (0u32, now());
     loop {
         if ev >= 0 {
             loop {
@@ -103,7 +149,16 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
             }
         }
         g.set_keys(keys);
-        if g.run_frame().is_err() { die("gba: instrucao nao implementada (veja docs/05-ESTADO.md)\n") }
+        frame = frame.wrapping_add(1);
+        g.draw = frame % 3 == 0; // desenha 1 de cada 3 quadros
+        if let Err(t) = g.run_frame() {
+            match t {
+                gba::Trap::Unimpl { pc, op } => { say("gba: instrucao nao implementada, pc="); hex(pc); say(" op="); hex(op) }
+                gba::Trap::Swi { pc, n } => { say("gba: SWI nao implementada, pc="); hex(pc); say(" n="); hex(n) }
+            }
+            die("\n")
+        }
+        if !g.draw { continue }
         for y in 0..H {
             for x in 0..W {
                 let p = g.fb[y * W + x] as u32;
@@ -116,6 +171,9 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
             }
         }
         let dummy = [0u32; 2];
-        sc(168, dummy.as_ptr() as u32, 0, 16); // poll(nfds=0, 16 ms): ~60 quadros/s
+        // 3 quadros = 50 ms: so dorme se estiver adiantado
+        due = due.wrapping_add(50);
+        let ahead = due.wrapping_sub(now()) as i32;
+        if ahead > 0 { sc(168, dummy.as_ptr() as u32, 0, ahead.min(50) as u32); } else { due = now() }
     }
 }

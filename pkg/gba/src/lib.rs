@@ -4,7 +4,9 @@
 #![cfg_attr(not(test), no_std)]
 extern crate alloc;
 use alloc::vec::Vec;
+pub mod bios;
 pub mod bus;
+pub mod hw;
 pub mod cart;
 pub mod cpu;
 pub mod ppu;
@@ -19,25 +21,46 @@ pub const CYCLES_FRAME: u32 = CYCLES_LINE * 228;
 pub mod key { pub const A: u16 = 1; pub const B: u16 = 2; pub const SELECT: u16 = 4; pub const START: u16 = 8; pub const RIGHT: u16 = 16; pub const LEFT: u16 = 32; pub const UP: u16 = 64; pub const DOWN: u16 = 128; pub const R: u16 = 256; pub const L: u16 = 512; }
 
 pub struct Gba { pub cpu: cpu::Cpu, pub bus: bus::Bus, /// Quadro BGR555, `W*H`, linha a linha.
-    pub fb: Vec<u16> }
+    pub fb: Vec<u16>, /// `false` pula o desenho do quadro (a emulacao continua).
+    pub draw: bool }
 impl Gba {
     /// Valida o cabecalho, copia a ROM e inicia a CPU em 0x08000000 (sem BIOS).
     pub fn new(rom: &[u8]) -> Result<Gba, CartError> {
         cart::parse(rom)?;
-        Ok(Gba { cpu: cpu::Cpu::new(), bus: bus::Bus::new(rom), fb: alloc::vec![0; W * H] })
+        Ok(Gba { cpu: cpu::Cpu::new(), bus: bus::Bus::new(rom), fb: alloc::vec![0; W * H], draw: true })
     }
     pub fn set_keys(&mut self, pressed: u16) { self.bus.set_io16(bus::KEYINPUT, !pressed & 0x03FF) }
+    fn run(&mut self, cycles: u32) -> Result<(), Trap> {
+        let mut left = cycles;
+        while left > 0 {
+            let chunk = left.min(64);
+            for _ in 0..chunk {
+                if self.bus.pending() { self.bus.halted = false; self.cpu.irq(&mut self.bus) }
+                if self.bus.halted { break }
+                self.cpu.step(&mut self.bus)?;
+            }
+            self.bus.tick(chunk);
+            left -= chunk;
+        }
+        Ok(())
+    }
     /// Executa ~1 quadro (280896 ciclos), atualiza VCOUNT/VBLANK e desenha. Para no primeiro `Trap`.
     pub fn run_frame(&mut self) -> Result<(), Trap> {
-        let mut c = 0u32;
-        while c < CYCLES_FRAME {
-            c += self.cpu.step(&mut self.bus)?;
-            let line = (c / CYCLES_LINE).min(227) as u16;
+        for line in 0..228u16 {
             self.bus.set_io16(bus::VCOUNT, line);
-            let ds = self.bus.io16(bus::DISPSTAT) & !1;
-            self.bus.set_io16(bus::DISPSTAT, if line >= 160 && line < 227 { ds | 1 } else { ds });
+            let mut ds = self.bus.io16(bus::DISPSTAT) & !7;
+            if line >= 160 && line < 227 { ds |= 1 }
+            if line == ds >> 8 { ds |= 4; if ds & 0x20 != 0 { self.bus.raise(4) } }
+            self.bus.set_io16(bus::DISPSTAT, ds);
+            if line == 160 { if ds & 8 != 0 { self.bus.raise(1) } self.bus.dma_trigger(1) }
+            self.run(960)?;
+            if self.draw && (line as usize) < H { ppu::line(&self.bus, &mut self.fb, line as usize) }
+            let ds = self.bus.io16(bus::DISPSTAT) | 2;
+            self.bus.set_io16(bus::DISPSTAT, ds);
+            if ds & 0x10 != 0 { self.bus.raise(2) }
+            if line < 160 { self.bus.dma_trigger(2) }
+            self.run(CYCLES_LINE - 960)?;
         }
-        ppu::render(&self.bus, &mut self.fb);
         Ok(())
     }
 }

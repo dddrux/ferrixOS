@@ -35,3 +35,8 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 > Projeto Ferrix. Leia só `CLAUDE.md`. Tarefa: <…>. Arquivo: <…>. Última coisa feita: <1 linha>.
 - 0.3.15: PS/2 com `input::service` (IRQ1/12 + timer). Mudanca da 0.3.14 no rx.c revertida (page fault no startx). NAO testado. (VIS)
 - 0.3.16: /bin/gba embutido, menu "GBA (demo)" no rx.c, ROM tools/semente/demo.gba (modo 3). NAO testado no QEMU. (VIS)
+- 0.3.17: GBA etapa 1 (IRQ, timers, DMA, IntrWait, LZ77/RLE/afins em hw.rs e bios.rs). NAO compilado: `make pkg-gba`. Falta: video modo 0/1 e sprites, save, som. (VIS)
+- 0.3.18: GBA etapa 2 (ppu.rs: modos 0-5, sprites, fade). NAO compilado: `make pkg-gba`. Falta: janelas, alpha, save, som, modo janela. (VIS)
+- 0.3.19: GBA mais rapido (opt-level 3, leitura direta de ROM/RAM, desenha 1 de 3 quadros). Sonic abre no QEMU. NAO compilado: `make pkg-gba`. (VIS)
+- 0.3.20: GBA abre em janela no rx (T_GBA; /tmp/gba.fb e gba.keys; `gba -w`). NAO testado: `make pkg-gba`. (VIS)
+- 0.3.21: submenu GBA com Sonic Advance (sonic1.gba) e Sonic Advance 2 (sonic.gba). NAO testado. (VIS)
