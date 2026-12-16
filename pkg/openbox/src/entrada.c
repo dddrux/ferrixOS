@@ -93,7 +93,7 @@ static void key_ev(int code,int val){
     if(code==1&&val==1){ close_win(focus); damage(0,H-PH,W,PH); return; } }
   if(code==42||code==54)shift=val; else if(code==29||code==97)ctrl=val; else if(code==56)alt=val; else if(code==100)altgr=val;
   else if(code==58){ if(val)caps=!caps; }
-  else if(val==1){ key_act(code); hkey=code; hnext=(int)ms()+400; if(code!=15&&code!=62&&code!=59)return; hkey=0; }
+  else if(val==1){ key_act(code); hkey=code; hnext=(int)ms()+rep_delay; if(code!=15&&code!=62&&code!=59)return; hkey=0; }
   if(val==0&&code==hkey)hkey=0; }
 
 int cmain(void){
@@ -105,26 +105,28 @@ int cmain(void){
   scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0); if((long)scn<0&&(long)scn>-4096)return 6;
   long ke=S2(5,"/dev/input/event0",0),me=S2(5,"/dev/input/event1",0);
   ilive=S3(500,2,0,0)==1;
-  mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
+  cfg_boot(); lastact=(int)ms(); mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
     struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?0:hkey?20:gpid>0?16:250;
     if(istep==4){ int s=istep,q=iprog; itick(); // redesenha so quando a porcentagem muda, e so a janela
       if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }
     S3(168,p,2,to); int moved=0,dxs=0,dys=0;
+    if((p[0].rev|p[1].rev)&1)lastact=(int)ms(); else if(idle_min&&!pwr&&(int)ms()-lastact>idle_min*60000){ pwr=3; damage(0,0,W,H); render(); lastact=(int)ms(); }
     if(pwr==3){ int any=0; for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[512]; S3(3,p[d].fd,b,sizeof b); any=1; } if(any){ pwr=0; damage(0,0,W,H); } if(dx1>dx0){render();ox=mx;oy=my;} continue; } // suspenso: so acorda
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
       else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8)wheel(val); moved=1; }
-        else if(ty==1&&(cd==0x110||cd==0x111)){ if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==0x110,cd==0x111);} else if(cd==0x110){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
-    if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(ax>10)dxs*=2; if(ay>10)dys*=2; mouse_move(dxs,dys); }
+        else if(ty==1&&(cd==0x110||cd==0x111)){ int pri=mouse_left?0x111:0x110; if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==pri,cd!=pri);} else if(cd==pri){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
+    if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(mouse_accel){ if(ax>10)dxs*=2; if(ay>10)dys*=2; } { static int rxm,rym; rxm+=dxs*mvel; dxs=rxm/4; rxm-=dxs*4; rym+=dys*mvel; dys=rym/4; rym-=dys*4; } mouse_move(dxs,dys); }
+    { static int mon_; if(mon_&&!mconf.on)cfg_save(); mon_=mconf.on; }
     if(mconf.on){ if(modo_venceu(&mconf,ms()))modo_fim(0); else damage(MDX,MDY,300,100); }
     if(gpid>0){ int st;
       if(S3(114,gpid,&st,1)==gpid){ gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA){ close_win(i); damage(0,H-PH,W,PH); } }
       else { S3(19,gfd,0,0); int l0,l1; // so redesenha as linhas do jogo que mudaram
         if(S3(3,gfd,gnovo,sizeof gnovo)==sizeof gnovo&&quadro_muda(gbuf,gnovo,240,160,&l0,&l1))
           for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min){ int d0,d1; quadro_faixa(l0,l1,160,ws[i].h-TH-2,&d0,&d1); damage(ws[i].x+2,ws[i].y+TH+d0,ws[i].w-4,d1-d0); } } }
-    if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+35; }
+    if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+rep_rate; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
     u32 t=now(); if((int)t!=last){ last=(int)t; modo_externo(); if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
     if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}

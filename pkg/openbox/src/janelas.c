@@ -21,7 +21,9 @@ static const MI m_f3d[]={{"Cubo",IC_GAME,A_F3D1,0},{"Corredor",IC_GAME,A_F3D2,0}
 static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_GAME,0,m_gba},{"Demos 3D",IC_GAME,0,m_f3d},{"-",0,0,0},
  {"Acessorios",IC_ACC,0,m_acc},{"Sistema",IC_UTIL,0,m_sys},{"Ajustes",IC_SYS,A_APPEAR,0},{"-",0,0,0},{"Suspender",IC_STOP,A_SUSP,0},{"Reiniciar",IC_NEXT,A_REBOOT,0},{"Desligar",IC_POWER,A_OFF,0},{"Sair",IC_EXIT,A_QUIT,0},{0}};
 static long ms(void); static int bl=1;
-static u32 now(void){return (u32)S1(13,0);}
+// ajustes (P15, ver config.c): repeticao de tecla, ponteiro, apagar tela, fuso
+static int rep_delay=400,rep_rate=35,mvel=4,mouse_left,mouse_accel=1,idle_min,tz_h,lastact;
+static u32 now(void){return (u32)S1(13,0)+(u32)(tz_h*3600);}
 static void two(char*o,int v){o[0]='0'+v/10%10;o[1]='0'+v%10;}
 static void clockstr(char*o,int secs){u32 t=now();o[0]=0;two(o,t/3600%24);o[2]=':';two(o+3,t/60%60);if(secs){o[5]=':';two(o+6,t%60);o[8]=0;}else o[5]=0;}
 

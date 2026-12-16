@@ -14,3 +14,4 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 12 · F3D-1 · API 3D em ponto fixo no kcore (matrizes, clipping, raster exato), cubo em memória · docs/patches/12-f3d-nucleo.md
 13 · F3D-2 · texturas com perspectiva, mipmaps, Z 16 bit, Gouraud, fog, blocos 64x64, comando `f3dbench` (MMX/SSE) · docs/patches/13-f3d-texturas-z.md
 14 · F3D-3 (parcial) · libf3d.a (API C), f3ddemo (cubo, corredor, gba em textura), menu Demos 3D no rx; backend TinyGL e /dev/f3d pendentes · docs/patches/14-f3d-integracao.md
+15 · Configurações ampliadas · páginas Som/Energia/Mouse/Data e hora/Apps padrão, gravação em ~/.config/ferrix.conf e reaplicação no boot · docs/patches/15-configuracoes.md

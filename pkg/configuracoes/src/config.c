@@ -1,8 +1,10 @@
 // ---- Ajustes (layout GNOME: barra lateral + grupos). Paginas (w->ti): 0 Aparencia, 1 Teclado, 2 Tela, 3 Rede, 4 Sistema, 5 Atualizacoes, 6 Sobre. ----
 static int ttop,tsel=-1,tselpid=-1; static void setwp(int n); static void apply_res(int nw,int nh); static void modes_load(void); static int nmodes,mdw[8],mdh[8];
 #define NWP 1
-#define NPG 7
-static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Tela","Rede","Sistema","Atualizacoes","Sobre"};
+#define NPG 12
+static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Tela","Rede","Sistema","Atualizacoes","Sobre","Som","Energia","Mouse","Data e hora","Apps padrao"};
+static const unsigned char ord[NPG]={0,2,7,8,1,9,3,10,11,5,4,6}; // ordem na barra lateral (w->ti guarda o id da pagina)
+static int opg_y0(int pg,int cy); static int opg_draw(int pg,int cx,int cy,int cw); static int opg_click(int pg,int cx,int cy,int cw); static void cfg_save(void); static void cfg_boot(void); static int mode_set(int nw,int nh);
 static char i_temp[20],i_fan[40],i_acpi[44]; // /proc/power
 static char upd[1024]; // /var/lib/pkgidx/updates: linhas "nome atual novo" (gravado por `sudo pkg update`)
 static int alen(const char*s){ int n=0; while(s[n])n++; return n; }
@@ -40,7 +42,7 @@ static void grp(int x,int y,int w,int n){ fill(x,y,w,n*RH,0x363b44); for(int i=1
 static void crow(int x,int y,int w,int i,const char*k,const char*v){ y+=i*RH; text(x+12,y+9,k,0xe6e6e6,-1,1); text(x+w-12-txw(v),y+9,v,0x9aa3ad,-1,1); }
 static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||pg>=NPG)pg=0;
   fill(cx,cy,150,ch,0x23272e); fill(cx+150,cy,cw-150,ch,0x2b2f36); fill(cx+150,cy+32,cw-150,1,0x3a4049);
-  for(int i=0;i<NPG;i++){ int y=cy+8+i*RH; if(i==pg)fill(cx+6,y,138,30,acc); text(cx+18,y+7,cfg_pg[i],0xffffff,-1,1); }
+  for(int i=0;i<NPG;i++){ int y=cy+8+i*RH; if(ord[i]==pg)fill(cx+6,y,138,30,acc); text(cx+18,y+7,cfg_pg[ord[i]],0xffffff,-1,1); }
   text(cx+150+(cw-150-txw(cfg_pg[pg]))/2,cy+8,cfg_pg[pg],0xffffff,-1,1);
   int bx=PX+PW-12-150;
   if(pg==0){ grp(PX,Y_THEME,PW,1); fill(PX,Y_THEME,PW,40,0x363b44); fill(PX,Y_THEME+40,PW,122,0x363b44); fill(PX+8,Y_THEME+40,PW-16,1,0x2b2f36);
@@ -48,7 +50,7 @@ static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||p
     text(PX+12,Y_THEME+40+8,"Cor de destaque",0xe6e6e6,-1,1);
     for(int i=0;i<NACC;i++){ int x=PX+12+(i%6)*65,y=Y_ACC+(i/6)*28; if(acc==accs[i])rfill(x-2,y-2,60,26,0xffffff); rfill(x,y,56,22,accs[i]); }
     text(PX,Y_WP-20,"Fundo de tela",0xb0b8c2,-1,1); fill(PX,Y_WP,PW,52,0x363b44); text(PX+12,Y_WP+10,"Lago",0xe6e6e6,-1,1); text(PX+12,Y_WP+30,"Outra imagem: /home/live/wallpaper.ppm",0xb0b8c2,-1,1); }
-  else if(pg==1){ grp(PX,Y_THEME,PW,1); text(PX+12,Y_THEME+12,"Layout do teclado",0xe6e6e6,-1,1); abtn(bx,Y_THEME+8,70,24,"ABNT2",abnt2); abtn(bx+80,Y_THEME+8,70,24,"US",!abnt2); }
+  else if(pg==1){ grp(PX,Y_THEME,PW,1); text(PX+12,Y_THEME+12,"Layout do teclado",0xe6e6e6,-1,1); abtn(bx,Y_THEME+8,70,24,"ABNT2",abnt2); abtn(bx+80,Y_THEME+8,70,24,"US",!abnt2); opg_draw(1,cx,cy,cw); }
   else if(pg==2){ int y1=Y_THEME-8; grp(PX,y1,PW,1); crow(PX,y1,PW,0,"Resolucao atual",i_res);
     text(PX,y1+RH+14,"Resolucoes disponiveis",0xb0b8c2,-1,1); int y2=y1+RH+36; fill(PX,y2,PW,(nmodes?nmodes:1)*RH,0x363b44);
     if(!nmodes)text(PX+12,y2+9,"Nenhuma outra resolucao disponivel",0x9aa3ad,-1,1);
@@ -65,15 +67,70 @@ static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||p
     else { grp(PX,y1,PW,n); p=upd; for(int i=0;i<n;i++){ char nm[32],v[40]; int a=0,b=0; while(*p&&*p!=' '&&*p!='\n'){ if(a<31)nm[a++]=*p; p++; } nm[a]=0; if(*p==' ')p++;
         while(*p&&*p!=' '&&*p!='\n'){ if(b<16)v[b++]=*p; p++; } v[b]=0; scat(v," -> ",40); if(*p==' ')p++; while(*p&&*p!='\n'){ if(b<36&&alen(v)<39){ int l=alen(v); v[l]=*p; v[l+1]=0; } p++; } if(*p)p++; crow(PX,y1,PW,i,nm,v); } }
     text(PX,y1+n*RH+14,"Atualizar (console): sudo pkg update; sudo pkg upgrade",0xb0b8c2,-1,1); }
+  else if(pg>=7){ opg_draw(pg,cx,cy,cw); }
   else { int px=cx+150+(cw-150-6*32)/2; text(px,cy+44,"Ferrix",acc,-1,4);
     int y1=cy+128; grp(PX,y1,PW,4); crow(PX,y1,PW,0,"Nome do dispositivo",i_host); crow(PX,y1,PW,1,"Memoria",i_mem); crow(PX,y1,PW,2,"Processador",i_cpu); crow(PX,y1,PW,3,"Tela",i_res);
     int y2=y1+4*RH+14; grp(PX,y2,PW,4); crow(PX,y2,PW,0,"Nome do SO","Ferrix"); crow(PX,y2,PW,1,"Tipo do SO","32 bits (i686)"); crow(PX,y2,PW,2,"Kernel",i_kern); crow(PX,y2,PW,3,"Sistema de janelas","rx"); } }
 #define IN(x,y,ww,hh) (mx>=(x)&&mx<(x)+(ww)&&my>=(y)&&my<(y)+(hh))
 static void appear_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; (void)ch;
-  for(int i=0;i<NPG;i++)if(IN(cx+6,cy+8+i*RH,138,30)){ w->ti=i; cfg_load(); if(i==2)modes_load(); wdamage(wi); return; }
+  for(int i=0;i<NPG;i++)if(IN(cx+6,cy+8+i*RH,138,30)){ w->ti=ord[i]; cfg_load(); if(ord[i]==2)modes_load(); wdamage(wi); return; }
   int bx=PX+PW-12-150;
   if(w->ti==0){ if(IN(bx,Y_THEME+8,70,24)&&!light){light=1;damage(0,0,W,H);} else if(IN(bx+80,Y_THEME+8,70,24)&&light){light=0;damage(0,0,W,H);}
     for(int i=0;i<NACC;i++)if(IN(PX+12+(i%6)*65,Y_ACC+(i/6)*28,56,22)){acc=accs[i];damage(0,0,W,H);}
-  }
-  else if(w->ti==1){ if(IN(bx,Y_THEME+8,70,24))abnt2=1; else if(IN(bx+80,Y_THEME+8,70,24))abnt2=0; wdamage(wi); }
+    cfg_save(); }
+  else if(w->ti==1){ if(IN(bx,Y_THEME+8,70,24))abnt2=1; else if(IN(bx+80,Y_THEME+8,70,24))abnt2=0; else opg_click(1,cx,cy,cw); cfg_save(); wdamage(wi); }
+  else if(w->ti>=7){ if(opg_click(w->ti,cx,cy,cw)){ cfg_save(); wdamage(wi); } }
   else if(w->ti==2){ int y2=Y_THEME-8+RH+36; for(int i=0;i<nmodes;i++)if(IN(PX+PW-12-90,y2+i*RH+5,90,24)){ apply_res(mdw[i],mdh[i]); return; } } }
+
+// ---- P15: opcoes genericas (varias paginas), gravacao em /home/live/.config/ferrix.conf e reaplicacao no boot ----
+typedef struct{ const char*k,*lab; unsigned char pg,n,v,def; const char*s[6]; short val[6]; }Opt;
+static Opt opts[]={
+ {"atraso","Atraso da repeticao",1,4,1,1,{"250 ms","400 ms","600 ms","1 s"},{250,400,600,1000}},
+ {"taxa","Velocidade da repeticao",1,3,1,1,{"Lenta","Normal","Rapida"},{80,35,20}},
+ {"volume","Volume",7,5,3,3,{"0%","25%","50%","75%","100%"},{0,25,50,75,100}},
+ {"mudo","Sons do sistema",7,2,0,0,{"Ligados","Mudo"},{0,1}},
+ {"tela","Apagar a tela apos",8,4,0,0,{"Nunca","5 min","10 min","15 min"},{0,5,10,15}},
+ {"vent","Ventoinha",8,2,0,0,{"Automatica","Maxima"},{0,1}},
+ {"mvel","Velocidade do ponteiro",9,3,1,1,{"Lenta","Normal","Rapida"},{2,4,6}},
+ {"mbot","Botao principal",9,2,0,0,{"Esquerdo","Direito"},{0,1}},
+ {"macel","Aceleracao do ponteiro",9,2,0,0,{"Ligada","Desligada"},{1,0}},
+ {"fuso","Ajuste do relogio",10,6,0,0,{"Nenhum","-5 h","-4 h","-3 h","-2 h","+1 h"},{0,-5,-4,-3,-2,1}},
+ {"app_txt","Arquivos de texto",11,2,0,0,{"Notas","Terminal"},{0,1}},
+ {"app_gba","Jogos GBA",11,2,0,0,{"GBA","Nenhum"},{0,1}},
+ {"app_fpk","Pacotes .fpk",11,2,0,0,{"Terminal (pkg)","Atualizacoes"},{0,1}},
+};
+#define NOPT (int)(sizeof opts/sizeof opts[0])
+static int cres_w,cres_h;
+static int ovl(const char*k){ for(int i=0;i<NOPT;i++){ const char*a=opts[i].k,*b=k; while(*a&&*a==*b){a++;b++;} if(!*a&&!*b)return opts[i].val[opts[i].v]; } return 0; }
+static void cfg_apply(void){ rep_delay=ovl("atraso"); rep_rate=ovl("taxa"); mvel=ovl("mvel"); mouse_left=ovl("mbot"); mouse_accel=ovl("macel"); idle_min=ovl("tela"); tz_h=ovl("fuso"); }
+static int opg_y0(int pg,int cy){ int b=cy+40; return pg==1||pg==10?b+RH+14:pg==8?b+3*RH+14:b; }
+static int opg_rows(int pg,int*first){ int n=0; *first=-1; for(int i=0;i<NOPT;i++)if(opts[i].pg==pg){ if(*first<0)*first=i; n++; } return n; }
+static int opg_draw(int pg,int cx,int cy,int cw){ int f,n=opg_rows(pg,&f),b=cy+40,y=opg_y0(pg,cy);
+  if(pg==8){ grp(PX,b,PW,3); crow(PX,b,PW,0,"Temperatura da CPU",i_temp); crow(PX,b,PW,1,"Estado da ventoinha",i_fan); crow(PX,b,PW,2,"Energia (ACPI)",i_acpi); }
+  if(pg==10){ char t[12]; clockstr(t,1); grp(PX,b,PW,1); crow(PX,b,PW,0,"Hora atual",t); }
+  if(n){ grp(PX,y,PW,n); for(int i=0;i<n;i++){ Opt*o=&opts[f+i]; text(PX+12,y+i*RH+9,o->lab,0xe6e6e6,-1,1); abtn(PX+PW-12-150,y+i*RH+5,150,24,o->s[o->v],0); } }
+  if(pg==7)text(PX,y+n*RH+14,"O volume e salvo; nenhum programa toca som ainda.",0xb0b8c2,-1,1);
+  if(pg==8)text(PX,y+n*RH+14,"Qualquer tecla ou o mouse acorda a tela. Ventoinha: so salva.",0xb0b8c2,-1,1);
+  if(pg==11)text(PX,y+n*RH+14,"Usados pelo \"Abrir com\" (P16).",0xb0b8c2,-1,1);
+  return n; }
+static int opg_click(int pg,int cx,int cy,int cw){ int f,n=opg_rows(pg,&f),y=opg_y0(pg,cy);
+  for(int i=0;i<n;i++)if(IN(PX+PW-12-150,y+i*RH+5,150,24)){ Opt*o=&opts[f+i]; o->v=(o->v+1)%o->n; cfg_apply(); return 1; } return 0; }
+static const char CFG_DIR[]="/home/live/.config",CFG_FILE[]="/home/live/.config/ferrix.conf";
+static char cfs[640],cfl[640];
+static void cfg_save(void){ char n[12]; cfs[0]=0; int k;
+  scat(cfs,"tema=",640); scat(cfs,light?"claro":"escuro",640); scat(cfs,"\ndestaque=",640); for(k=0;k<NACC&&accs[k]!=acc;k++); scat(cfs,utoa(k<NACC?k:0,n),640);
+  scat(cfs,"\nteclado=",640); scat(cfs,abnt2?"abnt2":"us",640); scat(cfs,"\nres=",640); scat(cfs,utoa(W,n),640); scat(cfs,"x",640); scat(cfs,utoa(H,n),640); scat(cfs,"\n",640);
+  for(int i=0;i<NOPT;i++){ scat(cfs,opts[i].k,640); scat(cfs,"=",640); scat(cfs,utoa(opts[i].v,n),640); scat(cfs,"\n",640); }
+  { int same=1,i=0; for(;cfs[i]||cfl[i];i++)if(cfs[i]!=cfl[i]){same=0;break;} if(same)return; }
+  S2(39,CFG_DIR,0755); long fd=S3(5,CFG_FILE,0x242,0644); if(fd<0)return; S3(4,fd,cfs,alen(cfs)); S1(6,fd); scpy(cfl,cfs,640); }
+static int cnum(const char*p){ int v=0; while(*p>='0'&&*p<='9')v=v*10+*p++-'0'; return v; }
+static void cfg_boot(void){ if(!rdfile(CFG_FILE,cfl,sizeof cfl)){ cfl[0]=0; cfg_apply(); return; }
+  const char*p=cfl; while(*p){ char k[16]; int i=0; while(*p&&*p!='='&&*p!='\n'&&i<15)k[i++]=*p++; k[i]=0; if(*p!='='){ while(*p&&*p!='\n')p++; if(*p)p++; continue; } p++;
+    const char*v=p; while(*p&&*p!='\n')p++; int vi=cnum(v);
+    if(k[0]=='t'&&k[1]=='e'&&k[2]=='m')light=v[0]=='c';
+    else if(k[0]=='d'&&k[1]=='e'){ if(vi<NACC)acc=accs[vi]; }
+    else if(k[0]=='t'&&k[1]=='e'&&k[2]=='c')abnt2=v[0]=='a';
+    else if(k[0]=='r'&&k[1]=='e'){ cres_w=vi; const char*x=v; while(*x>='0'&&*x<='9')x++; if(*x=='x')cres_h=cnum(x+1); }
+    else for(int j=0;j<NOPT;j++){ const char*a=opts[j].k,*b=k; while(*a&&*a==*b){a++;b++;} if(!*a&&!*b&&vi<opts[j].n)opts[j].v=vi; }
+    if(*p)p++; }
+  cfg_apply(); if(cres_w&&(cres_w!=W||cres_h!=H)){ modes_load(); for(int i=0;i<nmodes;i++)if(mdw[i]==cres_w&&mdh[i]==cres_h){ mode_set(cres_w,cres_h); break; } } } // so aplica modos que o kernel lista
