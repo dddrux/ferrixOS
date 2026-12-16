@@ -17,10 +17,6 @@ tudo é testado no PC por `cargo test` (kcore/knet/kwifi/drivers) e `gcc` (userl
 - Só depois de `accel on` passar no 2133. Cursor por hardware, page flip (quadro sem tearing), stretch por hardware, gerência de VRAM fora da tela, ioctl para o `rx` usar o engine (hoje só o console).
 - Aceite: cada item com simulador de registradores no PC e flag para desligar.
 
-## P13 — F3D-2: texturas, Z, iluminação e otimização para o C7
-- Textura com correção de perspectiva por subdivisão de spans (16 px), mipmaps, Z-buffer 16 bit, Gouraud, fog; detectar MMX/SSE via `cpuid` (C7 tem) e usar caminhos otimizados; culling de faces/ocultação por objeto; blocos (tiles) para caber no cache.
-- Aceite: benchmark `f3dbench` (triângulos/s, pixels/s) no PC e no hardware; metas documentadas.
-
 ## P14 — F3D-3: integração
 - Carregável como módulo do kernel/userland, `/dev/f3d` ou biblioteca estática; backend do `pkg/tinygl` sobre o F3D (para portar jogos GL simples); modo jogo do `rx` (P09) como saída; demos (cubo, corredor, GBA com filtro).
 - Aceite: demo 3D em tela cheia ≥ 30 fps no 2133 em 800×480.

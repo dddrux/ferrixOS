@@ -24,6 +24,7 @@ mod rtc;
 mod shell;
 mod tty;
 mod fpk;
+mod f3dbench;
 mod power;
 mod accel;
 #[path = "../../pkg/lightdm/src/dm.rs"] mod dm;

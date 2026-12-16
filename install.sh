@@ -14,7 +14,7 @@ if [ "$BUILD" -eq 1 ]; then
   for c in cargo rustc ld objcopy make; do command -v "$c" >/dev/null || die "falta '$c' (precisa de rust 1.75+ com rust-src, binutils e make)"; done
   echo "==> compilando o Ferrix"
   [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && echo "aviso: rode sem sudo; o script pede sudo so na hora de gravar"
-  make -s all gba-bin || die "o build falhou (confira: rustup component add rust-src; use rustc 1.75+ ou nightly)"
+  make -s all gba-bin f3d || die "o build falhou (confira: rustup component add rust-src; use rustc 1.75+ ou nightly)"
   [ -n "${FERRIX_NO_PUSH:-}" ] || tools/publicar.sh --sem-build || echo "aviso: nao consegui atualizar o repositorio (FERRIX_NO_PUSH=1 desliga)"
 fi
 IMG=out/ferrix.img; [ -f "$IMG" ] || die "$IMG nao existe (rode sem --sem-build)"
@@ -60,6 +60,7 @@ fi
 $SUDO python3 tools/home.py "$DEV" semear tools/semente
 $SUDO python3 tools/home.py "$DEV" semear rons
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba); o menu GBA nao abrira jogos"; fi
+if [ -f out/f3ddemo ]; then $SUDO python3 tools/home.py "$DEV" colocar out/f3ddemo; else echo "aviso: out/f3ddemo nao existe (rode make f3d)"; fi
 if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
 $SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true

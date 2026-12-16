@@ -37,13 +37,14 @@ test-image: $(OUT)/ferrix.img
 test:
 	@sh tests/run.sh
 
-run: all gba-bin xrandr
+run: all gba-bin xrandr f3d
 	truncate -s $$((96 + $$(du -sm rons | cut -f1)))M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
 	python3 tools/home.py $(OUT)/ferrix.img semear rons
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/f3ddemo
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display sdl -serial stdio -m 128
 
 # build + commit + push (o Actions gera a release)
@@ -74,4 +75,11 @@ pkg-gba: gba-bin
 	cp $(OUT)/gba pkg/gba/rootfs/usr/bin/gba
 	python3 tools/mkfpk.py pkg/gba $(OUT)/pkg/gba.fpk
 
-.PHONY: xrandr gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE
+# f3d (P14): libf3d.a (Rust, kcore::f3d::r2) + demos em C -> out/f3ddemo
+f3d:
+	@mkdir -p $(OUT)
+	cargo rustc -q --release -p f3d --target $(TARGET) $(BUILDSTD)
+	gcc -m32 -O2 -std=gnu99 -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -mno-sse -mno-mmx -w -nostdinc -idirafter $$(gcc -m32 -print-file-name=include) -Ipkg/f3d/include -c -o $(OUT)/f3ddemo.o pkg/f3d/f3ddemo.c
+	ld -m elf_i386 -static -nostdlib -e _start -o $(OUT)/f3ddemo $(OUT)/f3ddemo.o $(REL)/libf3d.a
+
+.PHONY: f3d xrandr gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE

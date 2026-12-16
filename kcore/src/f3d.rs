@@ -2,6 +2,7 @@
 //! Camera olha para +z (x direita, y cima). Face da frente = anti-horaria vista de fora.
 //! P12: cor chapada por triangulo, sem Z-buffer (P13).
 
+pub mod r2;
 pub type Fx = i32;
 pub const ONE: Fx = 1 << 16;
 pub fn fx(v: i32) -> Fx { v << 16 }

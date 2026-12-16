@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -106,6 +106,7 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
     let args: Vec<&str> = a.iter().copied().filter(|x| !(x.starts_with('-') && x.len() > 1)).collect();
     let has = |c: char| flags.iter().any(|f| f.contains(c));
     match cmd {
+        "f3dbench" => crate::f3dbench::cmd(&args),
         "accel" => crate::accel::cmd(s.uid, &args),
         "ventoinha" => crate::power::run(s.uid, &args),
         "acpi" => crate::power::acpi_cmd(),

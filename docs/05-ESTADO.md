@@ -63,3 +63,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P11 (parcial, VIS): engine 2D da Chrome9 (`accel on`, desligado por padrão), só console. Testado em simulador no PC; kernel/QEMU/2133 NAO.
 - ATENCAO: no a.zip de 2026-12-16 faltam arquivos do P08 (`kcore/src/sudoers.rs`, doc 08; `fpk.rs`/`pkgmgr.rs` sem update/upgrade).
 - P12: `kcore::f3d` (3D por software, só memória; cor chapada). Testado no PC; nada no kernel usa ainda.
+- P13: `kcore::f3d::r2` + comando `f3dbench`. Testado no PC e no QEMU; números do HP 2133 pendentes. Para compilar o kernel no ambiente do Claude: apt `rustc-1.97 cargo-1.97 rust-1.97-src` + `PATH=/usr/lib/rust-1.97/bin:$PATH RUSTC_BOOTSTRAP=1 make -s`.
+- P14 (parcial): `pkg/f3d` (libf3d.a + `f3ddemo`, `make f3d`), `r2::{Frame,render_tris,Texture::update,Opts::load}`. QEMU ok (cubo/corredor); 2133 NAO medido; backend TinyGL pendente; `gba` dá page fault eip=080d8640 (anterior ao P14).

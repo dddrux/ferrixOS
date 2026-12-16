@@ -29,7 +29,7 @@
 | Linker | `kernel/kernel.ld`, `boot/boot.ld` | kernel em 0x10000 (imagem ≤ 0x99800 (KLIMIT no Makefile)); .bss em 0x100000 (sem limite) |
 
 ## `kcore/` — lógica pura (testa no PC: `cargo test -q -p kcore`)
-`f3d` (API 3D), `e820`, `frame` (bitmap), `heap` (buracos+fusão), `path`, `ring`, `scancode` (US/ABNT2), `elf`, `evdev`, `fbdev`, `fat` (MBR/FAT16/log), `ext2` (RO), `tar` (.fpk), `acpi` (RSDP/FADT/_S5_), `thermal` (trava + config da ventoinha), `sudoers`, `pkgmgr` (gerenciador `pkg`: versões, dependências, INDEX, install/remove via trait `Fs`; ligação em `kernel/src/fpk.rs`), `desktop` (parser `.desktop`: `parse`, `exec_args`, `is_desktop_path`). **Coloque lógica nova aqui sempre que der.**
+`f3d` (API 3D; `f3d::r2` texturas/Z/fog), `e820`, `frame` (bitmap), `heap` (buracos+fusão), `path`, `ring`, `scancode` (US/ABNT2), `elf`, `evdev`, `fbdev`, `fat` (MBR/FAT16/log), `ext2` (RO), `tar` (.fpk), `acpi` (RSDP/FADT/_S5_), `thermal` (trava + config da ventoinha), `sudoers`, `pkgmgr` (gerenciador `pkg`: versões, dependências, INDEX, install/remove via trait `Fs`; ligação em `kernel/src/fpk.rs`), `desktop` (parser `.desktop`: `parse`, `exec_args`, `is_desktop_path`). **Coloque lógica nova aqui sempre que der.**
 
 ## Outros crates
 | Crate | Conteúdo |

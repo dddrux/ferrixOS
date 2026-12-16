@@ -11,7 +11,7 @@ static int gba_start(void){ static char*av[]={"gba","-w",0,0},*ev[]={0}; av[2]=(
   if(gpid>0)return -1;
   gfd=S3(5,"/tmp/gba.fb",0x242,0644); gkfd=S3(5,"/tmp/gba.keys",0x242,0644); if(gfd<0||gkfd<0)return -1;
   gkeys=0; gba_send(); memset(gbuf,0,sizeof gbuf);
-  gpid=S0(2); if(gpid==0){ long r=S2(5,av[2],0); if(r<0)av[2]="/home/live/demo.gba"; else S1(6,r);
+  gpid=S0(2); if(gpid==0){ if(grom[0]!='/'){ av[0]="f3ddemo"; S3(11,"/home/live/f3ddemo",av,ev); S1(1,127); } long r=S2(5,av[2],0); if(r<0)av[2]="/home/live/demo.gba"; else S1(6,r);
     S3(11,"/home/live/gba",av,ev); S3(11,"/bin/gba",av,ev); S1(1,127); }
   return gpid>0?0:-1; }
 static void gba_stop(void){ gkeys=0x8000; gba_send(); }
@@ -23,7 +23,7 @@ static int add_win(int type){
     if(ti<0){w->used=0;return -1;} w->ti=ti;w->w=8*80+4+4;w->h=TH+16*24+8;scpy(w->title,"rxterm",24);
     Term*t=&tm[ti];memset(t,0,sizeof*t);t->n=1;S1(12,home_());S2(183,t->cwd,sizeof t->cwd);if(!t->cwd[0])scpy(t->cwd,"/",96);
     ts(t,"Ferrix rx terminal. Digite 'help'.\n");tprompt(t); }
-  else if(type==T_GBA){ if(gba_start()<0){w->used=0;return -1;} w->w=480+4;w->h=TH+320+2;scpy(w->title,"GBA",24); }
+  else if(type==T_GBA){ if(gba_start()<0){w->used=0;return -1;} w->w=480+4;w->h=TH+320+2;scpy(w->title,grom[0]=='/'?"GBA":"Demo 3D",24); }
   else if(type==T_CLOCK){w->w=300;w->h=TH+110;scpy(w->title,"rxclock",24);}
   else if(type>=T_NOTES){ if(app_init(w,type)<0){w->used=0;return -1;} }
   else {w->w=360;w->h=TH+150;scpy(w->title,"Sobre o rx",24);}

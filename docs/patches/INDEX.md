@@ -12,3 +12,5 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 09 · Jogo sem lag na janela · só linhas que mudaram, desenho direto sem recompor/vsync, 30 fps · docs/patches/09-jogo-sem-lag.md
 11 · Chrome9 engine 2D (parcial) · fill/cópia por MMIO com autoteste, `accel on|off`, console/rolagem; não testado no hardware · docs/patches/11-chrome9-engine-2d.md
 12 · F3D-1 · API 3D em ponto fixo no kcore (matrizes, clipping, raster exato), cubo em memória · docs/patches/12-f3d-nucleo.md
+13 · F3D-2 · texturas com perspectiva, mipmaps, Z 16 bit, Gouraud, fog, blocos 64x64, comando `f3dbench` (MMX/SSE) · docs/patches/13-f3d-texturas-z.md
+14 · F3D-3 (parcial) · libf3d.a (API C), f3ddemo (cubo, corredor, gba em textura), menu Demos 3D no rx; backend TinyGL e /dev/f3d pendentes · docs/patches/14-f3d-integracao.md
