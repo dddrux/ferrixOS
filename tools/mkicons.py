@@ -12,8 +12,12 @@ ICONS = [  # (ID, nome-do-png-no-tema)
  ("UP","go-up"),("BACK","go-previous"),("NEWDIR","folder-new"),("DEL","edit-delete"),
  ("ACC","applications-accessories"),("SYS","applications-system"),("UTIL","applications-utilities"),
  ("EXE","application-x-executable"),("TASKS","preferences-system-windows"),("STOP","process-stop"),("SAVE","document-save"),("OPEN","document-open"),
+ ("NET","network-wireless"),("NETOFF","network-offline"),("NETBUSY","network-transmit-receive"),
+ ("INST","system-software-install"),("GAME","input-gaming"),
+ ("DISK","drive-harddisk"),("NEXT","go-next"),
 ]
-BIG = [("HOME","user-home"),("TERM","utilities-terminal"),("NOTES","accessories-text-editor")]  # area de trabalho, 32px
+BIG = [("HOME","user-home"),("TERM","utilities-terminal"),("NOTES","accessories-text-editor"),
+ ("INST","system-software-install")]  # area de trabalho, 32px (usar sempre IC32_*, nunca IC_*)
 root = sys.argv[1]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "userland")
 def load(name, px):
@@ -36,4 +40,7 @@ hdr += [f"#define IC_{i} {n}" for n, (i, _) in enumerate(ICONS)] + [f"#define IC
 hdr += [f"#define IC32_{i} {n}" for n, (i, _) in enumerate(BIG)]
 open(f"{out}/icons.bin", "wb").write(blob); open(f"{out}/icons32.bin", "wb").write(big)
 open(f"{out}/icons.h", "w").write("\n".join(hdr) + "\n")
+# tela de login (dm.rs, no kernel): so o necessario, o kernel tem limite de tamanho
+open(f"{out}/dm_icons.bin", "wb").write(pack(load("avatar-default", 32), 64)
+    + b"".join(pack(load(n, 16), 32) for n in ("avatar-default", "dialog-password", "go-next")))
 print(len(ICONS), "icones 16px,", len(blob), "bytes;", len(BIG), "icones 32px,", len(big), "bytes")

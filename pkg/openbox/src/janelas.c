@@ -9,15 +9,15 @@ static int mwin,dk=-1,tw=-1; static long dt,tl;
 typedef struct{const char*t;int ic,act;const void*sub;}MI; typedef struct{const MI*it;int x,y,w,h,sel;}Mn; static Mn mn[2];
 #define SEP(m) ((m)->t[0]=='-'&&!(m)->t[1])
 static int mih(const MI*m){return SEP(m)?7:22;}
-static int wicon(int t){return t==T_TERM?IC_TERM:t==T_CLOCK?IC_CLOCK:t==T_NOTES?IC_NOTES:t==T_CALC?IC_CALC:t==T_FILES?IC_FILES:t==T_APPEAR?IC_SYS:t==T_TASKS?IC_TASKS:IC_ABOUT;}
+static int wicon(int t){return t==T_TERM?IC_TERM:t==T_CLOCK?IC_CLOCK:t==T_NOTES?IC_NOTES:t==T_CALC?IC_CALC:t==T_FILES?IC_FILES:t==T_APPEAR?IC_SYS:t==T_TASKS?IC_TASKS:t==T_INST?IC_INST:t==T_GBA?IC_GAME:IC_ABOUT;}
 static const MI m_acc[]={{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"Relogio",IC_CLOCK,A_CLOCK,0},{0}};
 static const MI m_sys[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Gerenciador de Tarefas",IC_TASKS,A_TASKS,0},{0}};
 static const MI m_win[]={{"Maximizar/Restaurar",IC_UP,A_WMAX,0},{"Minimizar",IC_BACK,A_WMIN,0},{"-",0,0,0},{"Fechar",IC_DEL,A_WCLOSE,0},{0}};
 // menu do botao direito no app de arquivos (acoes 150..155)
 static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{0}};
 static const u8 dic[3]={IC32_HOME,IC32_TERM,IC32_NOTES}; static int dpx[3]={64,64,64},dpy[3]={24,112,200},dsel=-1,dmv; static const char*dlb[3]={"Home","Terminal","Notas"};
-static const MI m_gba[]={{"Sonic Advance",IC_ACC,A_GBA,0},{"Sonic Advance 2",IC_ACC,A_GBA2,0},{0}};
-static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_ACC,0,m_gba},{"-",0,0,0},
+static const MI m_gba[]={{"Sonic Advance",IC_GAME,A_GBA,0},{"Sonic Advance 2",IC_GAME,A_GBA2,0},{0}};
+static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_GAME,0,m_gba},{"-",0,0,0},
  {"Acessorios",IC_ACC,0,m_acc},{"Sistema",IC_UTIL,0,m_sys},{"Ajustes",IC_SYS,A_APPEAR,0},{"-",0,0,0},{"Sair do X",IC_EXIT,A_QUIT,0},{0}};
 static long ms(void); static int bl=1;
 static u32 now(void){return (u32)S1(13,0);}

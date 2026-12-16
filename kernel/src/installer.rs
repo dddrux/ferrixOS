@@ -5,6 +5,8 @@ use crate::bios;
 pub const IMPLEMENTADO: bool = true;
 pub fn run() -> Result<(), &'static str> { Err("use o icone Instalador no desktop (startx)") }
 const MARCA: &[u8; 4] = b"FXIN";
+/// Setores por chamada (16 KiB). A syscall roda com interrupcoes desligadas: bloco pequeno = mouse solto.
+const BLOCO: u32 = 32;
 fn setores(drive: u8) -> u64 {
     let p = bios::LOW_BUF as *mut u8;
     unsafe { core::ptr::write_bytes(p, 0, 30); (p as *mut u16).write_volatile(0x1A) }
@@ -29,14 +31,18 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     if op == 0 { return (total >> 11) as i32 }
     if op != 1 || &bios::boot_sector()[440..444] == MARCA { return -1 }
     let (bloco, pct) = (arg & 0xFF_FFFF, (arg >> 24).clamp(25, 100) as u64);
-    let blocos = (home + 127) / 128;
+    let blocos = home.div_ceil(BLOCO);
     if bloco == 0 && bios::write(dst, 0, &[0u8; 512]).is_err() { return -5 }
     if bloco < blocos {
-        let ini = (bloco * 128).max(1);
-        let n = ((bloco + 1) * 128).min(home) - ini;
+        let ini = (bloco * BLOCO).max(1);
+        let n = ((bloco + 1) * BLOCO).min(home) - ini;
         let mut v = alloc::vec![0u8; n as usize * 512];
         if bios::read(src, ini as u64, &mut v).is_err() || bios::write(dst, ini as u64, &v).is_err() { return -5 }
-        return (bloco * 99 / blocos) as i32;
+        // entrega o que o teclado/mouse mandaram enquanto a BIOS trabalhava
+        let on = crate::arch::irq_save();
+        for _ in 0..8 { crate::input::service(); }
+        crate::arch::irq_restore(on);
+        return (bloco as u64 * 99 / blocos as u64) as i32;
     }
     let n = ((livre * pct / 100) as u32) & !7;
     let idx = (n / 128).clamp(4096, 65536) & !7;

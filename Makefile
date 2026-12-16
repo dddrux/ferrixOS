@@ -13,7 +13,7 @@ all: $(OUT)/ferrix.img
 
 # userland (rx: servidor grafico + WM + painel + terminal + relogio): gcc -m32 freestanding, copia para o kernel
 userland:
-	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -mgeneral-regs-only -Os -w -o userland/rx.elf userland/rx.c
+	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -Wl,-z,noseparate-code -mgeneral-regs-only -Os -w -o userland/rx.elf userland/rx.c
 	strip -s -R .comment -R .note.gnu.build-id -R .eh_frame -R .note.gnu.property userland/rx.elf
 	cp userland/rx.elf kernel/src/rx.elf
 

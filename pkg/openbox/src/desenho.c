@@ -26,8 +26,9 @@ static int wf_read(void){ static char b[900]; long n=-1,fd=S2(5,"/proc/wifi",0);
     else if(wpre(p,"ap ")&&wf_n<8&&p[3]&&p[4]&&p[5]&&p[6]){ wf_ap[wf_n].b=p[3]-'0'; wf_ap[wf_n].sec=p[5]-'0'; scpy(wf_ap[wf_n].s,p+7,34); wf_n++; }
     if(last)break; p=e+1; }
   for(const char*q=b;*q;q++)h=h*31+*q; c=h!=wf_h; wf_h=h; scpy(wf_st,st,8); scpy(wf_ssid,ss,34); return c; }
-static void wf_icon(int x,int y){ int up=seq(wf_st,"up"),busy=seq(wf_st,"scan")||seq(wf_st,"conn"),nb=up?wf_bars():busy?4:0;
-  u32 on=up?0x7fd0ff:0xe0a030,off=0x59616e; for(int i=0;i<4;i++)fill(x+3+i*5,y+PH-9-(i*3+3)+3,3,i*3+3,i<nb?on:off); }
+static void wf_icon(int x,int y){ int up=seq(wf_st,"up"),busy=seq(wf_st,"scan")||seq(wf_st,"conn");
+  icon(x+6,y+6,up?IC_NET:busy?IC_NETBUSY:IC_NETOFF);
+  if(up){ int nb=wf_bars(); for(int i=0;i<4;i++)fill(x+7+i*4,y+PH-4,3,2,i<nb?0x7fd0ff:0x59616e); } } // sinal
 static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x262a31); fill(0,y,W,1,0x4a5160);
   fill(3,y+3,62,PH-6,menu_open?acc:0x39414d); icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);
   fill(66,y+4,1,PH-8,0x4a5160); fill(158,y+4,1,PH-8,0x4a5160); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }

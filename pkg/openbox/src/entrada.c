@@ -104,8 +104,9 @@ int cmain(void){
   mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
-    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?1:hkey?20:gpid>0?30:250;
-    if(istep==4){ itick(); damage(0,0,W,H); }
+    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?0:hkey?20:gpid>0?30:250;
+    if(istep==4){ int s=istep,q=iprog; itick(); // redesenha so quando a porcentagem muda, e so a janela
+      if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }
     S3(168,p,2,to); int moved=0,dxs=0,dys=0;
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);

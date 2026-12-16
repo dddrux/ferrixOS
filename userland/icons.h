@@ -24,7 +24,15 @@
 #define IC_STOP 21
 #define IC_SAVE 22
 #define IC_OPEN 23
-#define IC_N 24
+#define IC_NET 24
+#define IC_NETOFF 25
+#define IC_NETBUSY 26
+#define IC_INST 27
+#define IC_GAME 28
+#define IC_DISK 29
+#define IC_NEXT 30
+#define IC_N 31
 #define IC32_HOME 0
 #define IC32_TERM 1
 #define IC32_NOTES 2
+#define IC32_INST 3

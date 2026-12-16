@@ -95,7 +95,7 @@ static void apply_res(int nw,int nh){ if(nw==W&&nh==H)return; u8 v[160],f[68]; i
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
   for(int k=0;k<3;k++){ int x=dpx[k],y=dpy[k],lx=x+16-slen(dlb[k])*4; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,slen(dlb[k])*8+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
-  if(ilive){ icon32(W-70,20,IC_SYS); text(W-94,56,"Instalador",0xffffff,-1,1); }
+  if(ilive){ icon32(W-70,20,IC32_INST); text(W-94,56,"Instalador",0xffffff,-1,1); }
   for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); if(menu_open)draw_menu();
   S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }

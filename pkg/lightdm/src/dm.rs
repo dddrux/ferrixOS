@@ -8,10 +8,26 @@ use kcore::scancode::Key;
 pub enum Out { Tty(usize), Login(usize) }
 
 // Mesmas cores e medidas do desktop (userland/rx.c): painel embaixo, janela com barra de titulo azul.
-const ACC: u32 = 0x4A6FA5; const PANEL: u32 = 0x262A31; const LINE: u32 = 0x4A5160; const BTN: u32 = 0x39414D;
+const ACC: u32 = 0x4A6FA5; const PANEL: u32 = 0x262A31; const LINE: u32 = 0x4A5160;
 const WIN: u32 = 0x2B313A; const BORDER: u32 = 0x2F4468; const PH: usize = 28; const TH: usize = 20;
 const BOX_W: usize = 360; const BOX_H: usize = 190;
 
+// gerado por tools/mkicons.py: avatar 32px (paleta de 64) + usuario, senha e entrar 16px (paleta de 32).
+static ICONS: &[u8] = include_bytes!("../../../userland/dm_icons.bin");
+const AVATAR: (usize, usize, usize) = (0, 64, 32); // (posicao, cores, lado)
+const I_USER: (usize, usize, usize) = (1280, 32, 16); const I_LOCK: (usize, usize, usize) = (1664, 32, 16); const I_GO: (usize, usize, usize) = (2048, 32, 16);
+/// Desenha um icone com transparencia sobre a cor lisa `bg`.
+fn icon((off, n, side): (usize, usize, usize), x: usize, y: usize, scale: usize, bg: u32) {
+    let (pal, px) = ICONS[off..off + n * 4 + side * side].split_at(n * 4);
+    for (i, &p) in px.iter().enumerate() {
+        let o = p as usize * 4;
+        let c = u32::from_le_bytes([pal[o], pal[o + 1], pal[o + 2], pal[o + 3]]);
+        let a = c >> 24;
+        if a == 0 { continue }
+        let mix = |s: u32| (((c >> s & 255) * a + (bg >> s & 255) * (255 - a)) / 255) << s;
+        fb::rect(x + i % side * scale, y + i / side * scale, scale, scale, mix(16) | mix(8) | mix(0));
+    }
+}
 fn origin() -> (usize, usize, usize, usize) {
     let (w, h) = fb::mode().map_or((640, 480), |m| (m.w as usize, m.h as usize));
     (w, h, (w - BOX_W) / 2, (h - PH - BOX_H) / 2)
@@ -21,7 +37,7 @@ fn background() {
     for y in 0..h { let t = (y * 32 / h) as u32; fb::rect(0, y, w, 1, 0x16202E + t * 0x000102) }
     let y = h - PH;
     fb::rect(0, y, w, PH, PANEL); fb::rect(0, y, w, 1, LINE);
-    fb::rect(3, y + 3, 62, PH - 6, BTN); fb::text(10, y + 6, "Ferrix", 0xFFFFFF, 1);
+    fb::text(10, y + 6, "Ferrix", 0xFFFFFF, 1);
     let now = rtc::now().fmt();
     fb::text(w.saturating_sub(now.len() * 8 + 10), y + 6, &now, 0xFFFFFF, 1);
 }
@@ -42,16 +58,16 @@ fn form(user: &str, pass: &str, focus: usize, msg: &str) {
     fb::rect(x + 1, y + 1, BOX_W - 2, TH - 1, ACC);
     fb::text(x + 8, y + 2, "Iniciar sessao", 0xFFFFFF, 1);
     fb::rect(x + 2, y + TH, BOX_W - 4, BOX_H - TH - 2, WIN);
-    // avatar: cabeca e ombros
-    fb::rect(x + 40, y + 40, 24, 24, 0x7D8896); fb::rect(x + 28, y + 68, 48, 28, 0x7D8896);
+    icon(AVATAR, x + 16, y + 40, 2, WIN);
+    icon(I_USER, x + 86, y + 42, 1, WIN);
+    icon(I_LOCK, x + 86, y + 78, 1, WIN);
     field(x + 108, y + 36, user, "usuario", focus == 0);
     let mask: String = pass.chars().map(|_| '*').collect();
     field(x + 108, y + 72, &mask, "senha", focus == 1);
     fb::text(x + 108, y + 110, msg, 0xE07A6A, 1);
-    for (bx, label, c) in [(16, "Esc: limpar", BTN), (BOX_W - 160, "Enter: entrar", ACC)] {
-        fb::rect(x + bx, y + 144, 144, 30, c);
-        fb::text(x + bx + (144 - label.len() * 8) / 2, y + 151, label, 0xFFFFFF, 1);
-    }
+    fb::rect(x + 108, y + 144, 232, 30, ACC);
+    fb::text(x + 196, y + 151, "Entrar", 0xFFFFFF, 1);
+    icon(I_GO, x + 252, y + 151, 1, ACC);
 }
 
 const CW: usize = 10; const CH: usize = 16;
@@ -85,8 +101,7 @@ impl Mouse {
         let (_, _, x, y) = origin(); let (mx, my) = (self.x, self.y);
         let inside = |bx: usize, by: usize, bw: usize, bh: usize| mx >= x + bx && mx < x + bx + bw && my >= y + by && my < y + by + bh;
         if inside(108, 36, 232, 28) { *focus = 0 } else if inside(108, 72, 232, 28) { *focus = 1 }
-        else if inside(16, 144, 144, 30) { return Some(Key::Char('\x1b')) }
-        else if inside(BOX_W - 160, 144, 144, 30) { *focus = 1; return Some(Key::Char('\n')) }
+        else if inside(108, 144, 232, 30) { *focus = 1; return Some(Key::Char('\n')) }
         None
     }
 }
