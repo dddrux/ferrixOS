@@ -1,4 +1,5 @@
 //! Ferrix - kernel Unix-like em Rust para o HP 2133 (VIA C7-M, i686). Base: boot, memoria, interrupcoes, console.
+#![allow(unused_unsafe)]
 #![no_std]
 #![no_main]
 extern crate alloc;

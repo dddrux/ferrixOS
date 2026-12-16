@@ -203,6 +203,7 @@ pub fn do_fork(f: &UFrame, flags: u32, newsp: u32, ptid: u32, tls: u32, ctid: u3
 }
 
 /// Cria um processo filho de usuario (filho da tarefa atual) rodando `path`.
+#[allow(dead_code)]
 pub fn spawn(path: &str, args: &[String]) -> Result<u32, i32> { let c = cur().cwd.clone(); spawn_as(path, args, 0, c) }
 /// Como `spawn`, mas com uid/gid e diretorio atual da sessao que chamou (o shell passa o usuario logado).
 pub fn spawn_as(path: &str, args: &[String], uid: u32, cwd: String) -> Result<u32, i32> {

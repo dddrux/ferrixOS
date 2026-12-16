@@ -52,7 +52,7 @@ $SUDO python3 tools/esticar-home.py "$DEV" || die "nao consegui esticar o HOME"
 R=$($SUDO python3 tools/criar-roms.py "$DEV") || die "nao consegui criar a particao ROMS"
 if [ -n "$R" ]; then
   command -v mkfs.vfat >/dev/null || die "instale dosfstools (mkfs.vfat)"
-  $SUDO mkfs.vfat -F 16 -n ROMS --offset "${R% *}" "$DEV" 131072 >/dev/null || die "mkfs.vfat falhou"
+  $SUDO mkfs.vfat -I -F 16 -n ROMS --offset "${R% *}" "$DEV" 131072 >/dev/null || die "mkfs.vfat falhou"
 fi
 $SUDO python3 tools/home.py "$DEV" semear tools/semente
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba); o menu GBA nao abrira jogos"; fi

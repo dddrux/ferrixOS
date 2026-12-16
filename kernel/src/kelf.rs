@@ -193,7 +193,8 @@ pub fn load(name: &str, f: &[u8]) -> Result<String, String> {
 }
 
 fn ksym(n: &str) -> Option<u32> {
-    extern "C" { fn memcpy(d: *mut u8, s: *const u8, n: usize) -> *mut u8; fn memset(d: *mut u8, c: i32, n: usize) -> *mut u8; fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32; fn memmove(d: *mut u8, s: *const u8, n: usize) -> *mut u8; }
+    use core::ffi::c_void;
+    extern "C" { fn memcpy(d: *mut c_void, s: *const c_void, n: usize) -> *mut c_void; fn memset(d: *mut c_void, c: i32, n: usize) -> *mut c_void; fn memcmp(a: *const c_void, b: *const c_void, n: usize) -> i32; fn memmove(d: *mut c_void, s: *const c_void, n: usize) -> *mut c_void; }
     Some(match n { "memcpy" => memcpy as *const () as usize, "memset" => memset as *const () as usize, "memcmp" => memcmp as *const () as usize, "memmove" => memmove as *const () as usize, _ => return None } as u32)
 }
 /// Carrega todos os .ko do pacote (formato: "FXMP", n, depois n x [nome 24][tam u32][dados alinhados em 4]).

@@ -19,6 +19,7 @@ unsafe impl GlobalAlloc for KernelAlloc {
 }
 #[global_allocator] static ALLOCATOR: KernelAlloc = KernelAlloc;
 
+#[allow(dead_code)]
 pub struct Info { pub regions: usize, pub ram_kib: u32, pub heap_start: u32, pub heap_kib: u32, pub free_frames: u32 }
 
 pub fn init() -> Info {
