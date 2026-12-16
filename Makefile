@@ -37,11 +37,12 @@ test-image: $(OUT)/ferrix.img
 test:
 	@sh tests/run.sh
 
-run: all
-	truncate -s 96M $(OUT)/ferrix.img
+run: all gba-bin
+	truncate -s $$((96 + $$(du -sm rons | cut -f1)))M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
-	@[ -f $(OUT)/gba ] && python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba || true
+	python3 tools/home.py $(OUT)/ferrix.img semear rons
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display sdl -serial stdio -m 128
 
 # build + commit + push (o Actions gera a release)
@@ -56,11 +57,13 @@ pkg-tinygl:
 	$(MAKE) -C pkg/tinygl test
 
 # pacote gba: testa o nucleo no PC e gera out/pkg/gba.fpk
-pkg-gba:
+gba-bin:
+	@mkdir -p $(OUT)
+	sh pkg/mgba/build.sh $(OUT)/gba
+
+pkg-gba: gba-bin
 	cargo test -q -p gba
-	cargo build -q --release -p gba-fe --target $(TARGET) $(BUILDSTD)
-	cp $(REL)/gba pkg/gba/rootfs/usr/bin/gba
-	cp $(REL)/gba $(OUT)/gba
+	cp $(OUT)/gba pkg/gba/rootfs/usr/bin/gba
 	python3 tools/mkfpk.py pkg/gba $(OUT)/pkg/gba.fpk
 
-.PHONY: pkg-tinygl pkg-gba userland all test test-image run clean FORCE
+.PHONY: gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE

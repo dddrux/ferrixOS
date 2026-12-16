@@ -1,0 +1,148 @@
+/* gba para o Ferrix: core mGBA freestanding. Uso: gba [-w] ROM.gba
+ * -w: janela do rx (quadros em /tmp/gba.fb, teclas em /tmp/gba.keys). Sem -w: tela cheia em /dev/fb0, Esc sai. */
+#include "ma_sys.h"
+#include <string.h>
+#include <mgba/core/core.h>
+#include <mgba/gba/core.h>
+#include <mgba/internal/gba/gba.h>
+#include <mgba-util/vfs.h>
+#include <mgba/core/log.h>
+
+static int sc6(int n, int a, int b, int c, int d, int e) {
+	int r;
+	__asm__ volatile("push %%ebp; xor %%ebp,%%ebp; int $0x80; pop %%ebp"
+		: "=a"(r) : "0"(n), "b"(a), "c"(b), "d"(c), "S"(d), "D"(e) : "memory");
+	return r;
+}
+#define sc(n, a, b, c) sc6(n, (int) (a), (int) (b), (int) (c), 0, 0)
+void ma_exit(int code) { sc(1, code, 0, 0); for (;;) ; }
+void ma_puts(const char* s, int n) { sc(4, 1, s, n); }
+static uint32_t ms(void) { uint32_t t[2] = {0, 0}; sc(265, 0, t, 0); return t[0] * 1000u + t[1] / 1000000u; }
+uint32_t ma_ticks(void) { return ms() / 10; }
+static void msleep(uint32_t v) { uint32_t t[2] = {0, v * 1000000u}; sc(162, t, 0, 0); }
+void ma_sleep_until(uint32_t t) { while ((int32_t) (ma_ticks() - t) < 0) msleep(5); }
+#define HEAP (12u << 20)
+void ma_heap_area(void** b, size_t* s) {
+	uint32_t p = sc(45, 0, 0, 0);
+	if ((uint32_t) sc(45, p + HEAP, 0, 0) != p + HEAP) { ma_puts("gba: sem memoria\n", 17); ma_exit(1); }
+	*b = (void*) p; *s = HEAP;
+}
+static void die(const char* m) { ma_puts(m, strlen(m)); ma_exit(1); }
+
+static uint16_t vbuf[240 * 160];
+static uint32_t out[240 * 160], rgb[65536], line[240 * 8];
+static void nolog(struct mLogger* l, int c, enum mLogLevel v, const char* f, va_list a) { (void) l; (void) c; (void) v; (void) f; (void) a; }
+static struct mLogger quiet = { nolog, NULL };
+
+static int keybit(int code) {
+	switch (code) {
+	case 44: return 1; case 45: return 2; case 14: return 4; case 28: return 8;
+	case 106: return 16; case 105: return 32; case 103: return 64; case 108: return 128;
+	case 31: return 256; case 30: return 512; }
+	return 0;
+}
+
+int ferrix_main(int* sp) {
+	int argc = sp[0]; char** argv = (char**) (sp + 1);
+	int win = argc > 1 && !strcmp(argv[1], "-w");
+	if (argc < 2 + win) die("uso: gba [-w] ROM.gba\n");
+	int fd = sc(5, argv[1 + win], 0, 0);
+	if (fd < 0) die("gba: nao abriu a ROM\n");
+	int size = sc(19, fd, 0, 2);
+	sc(19, fd, 0, 0);
+	if (size < 192 || size > (32 << 20)) die("gba: tamanho de ROM invalido\n");
+	uint32_t base = sc(45, 0, 0, 0);
+	if ((uint32_t) sc(45, base + size, 0, 0) != base + size) die("gba: sem memoria para a ROM\n");
+	uint8_t* rom = (uint8_t*) base;
+	for (int got = 0; got < size; ) {
+		int want = size - got > 65536 ? 65536 : size - got;
+		int n = sc(3, fd, rom + got, want);
+		if (n <= 0) die("gba: erro lendo a ROM\n");
+		got += n;
+		if (win) sc(158, 0, 0, 0);
+	}
+	sc(6, fd, 0, 0);
+
+	mLogSetDefaultLogger(&quiet);
+	struct mCore* core = GBACoreCreate();
+	if (!core) die("gba: falha ao criar o mGBA\n");
+	mCoreInitConfig(core, NULL);
+	if (!core->init(core)) die("gba: falha ao iniciar o mGBA\n");
+	core->opts.skipBios = true;
+	core->setVideoBuffer(core, (mColor*) vbuf, 240);
+	core->setAudioBufferSize(core, 4608);
+	struct VFile* vf = VFileFromMemory(rom, size);
+	if (!vf || !core->loadROM(core, vf)) die("gba: ROM nao reconhecida\n");
+	core->loadSave(core, VFileMemChunk(NULL, 0));
+	core->reset(core);
+	struct GBA* gba = core->board;
+	for (uint32_t c = 0; c < 65536; c++) {
+		uint32_t r = c >> 11, g = (c >> 5) & 63, b = c & 31;
+		rgb[c] = ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
+	}
+
+	int ofd = -1, kfd = -1, ev = -1, pitch = 0, s = 1;
+	uint8_t* fb = NULL;
+	if (win) {
+		ofd = sc(5, "/tmp/gba.fb", 1, 0); kfd = sc(5, "/tmp/gba.keys", 0, 0);
+		if (ofd < 0 || kfd < 0) die("gba: sem os arquivos da janela\n");
+	} else {
+		uint32_t v[40], f[17];
+		int ffd = sc(5, "/dev/fb0", 2, 0);
+		if (ffd < 0 || sc(54, ffd, 0x4600, v) < 0 || sc(54, ffd, 0x4602, f) < 0 || v[6] != 32) die("gba: sem /dev/fb0 de 32 bpp\n");
+		pitch = f[11];
+		int m = sc6(192, 0, pitch * v[1], 3, 1, ffd);
+		if (m < 0 && m > -4096) die("gba: mmap do fb falhou\n");
+		s = v[0] / 240 < v[1] / 160 ? v[0] / 240 : v[1] / 160;
+		if (s < 1) die("gba: tela pequena demais\n");
+		if (s > 8) s = 8;
+		memset((void*) m, 0, pitch * v[1]);
+		fb = (uint8_t*) m + (v[1] - 160 * s) / 2 * pitch + (v[0] - 240 * s) / 2 * 4;
+		ev = sc(5, "/dev/input/event0", 0x800, 0);
+	}
+
+	uint16_t keys = 0;
+	uint32_t tgt = ms() * 1000u, shown = 0;
+	int skipped = 0;
+	for (;;) {
+		if (win) {
+			sc(19, kfd, 0, 0); sc(3, kfd, &keys, 2);
+			if (keys & 0x8000) return 0;
+		} else if (ev >= 0) {
+			struct { uint32_t t[2]; uint16_t type, code; int32_t val; } e;
+			while (sc(3, ev, &e, 16) == 16) {
+				if (e.type != 1) continue;
+				if (e.code == 1 && e.val == 1) return 0;
+				if (e.val) keys |= keybit(e.code); else keys &= ~keybit(e.code);
+			}
+		}
+		core->setKeys(core, keys & 1023);
+		uint32_t now = ms();
+		int32_t behind = (int32_t) (now * 1000u - tgt);
+		/* atrasado: emula sem renderizar (ate 4 seguidos); na janela, no maximo ~20 quadros/s */
+		int render = (behind < 17000 || skipped >= 4) && (!win || now - shown >= 50);
+		if (!win && skipped >= 4) render = 1;
+		gba->video.frameskip = render ? 0 : 1000;
+		gba->video.frameskipCounter = render ? 0 : 1000;
+		core->runFrame(core);
+		mAudioBufferClear(core->getAudioBuffer(core));
+		if (render) {
+			skipped = 0; shown = now;
+			if (win) {
+				for (int i = 0; i < 240 * 160; i++) out[i] = rgb[vbuf[i]];
+				sc(19, ofd, 0, 0); sc(4, ofd, out, sizeof out);
+			} else for (int y = 0; y < 160; y++) {
+				uint32_t* d = line;
+				for (int x = 0; x < 240; x++) { uint32_t p = rgb[vbuf[y * 240 + x]]; for (int k = 0; k < s; k++) *d++ = p; }
+				for (int k = 0; k < s; k++) memcpy(fb + (y * s + k) * pitch, line, 240 * s * 4);
+			}
+		} else skipped++;
+		tgt += 16743;
+		behind = (int32_t) (ms() * 1000u - tgt);
+		if (behind < -2000) msleep(-behind / 1000);
+		else {
+			if (behind > 200000) tgt = ms() * 1000u;
+			if (win) msleep(1); /* sempre deixa o desktop respirar */
+		}
+	}
+}

@@ -274,7 +274,7 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
             if cmd.contains('/') {
                 candidates.push(vfs::norm(&s.cwd, cmd));
             } else {
-                for dir in ["/bin", "/usr/bin", "/sbin", "/usr/sbin"] {
+                for dir in ["/bin", "/usr/bin", "/sbin", "/usr/sbin", "/home/live"] {
                     candidates.push(format!("{}/{}", dir, cmd));
                 }
             }

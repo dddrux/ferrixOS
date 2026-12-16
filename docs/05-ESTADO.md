@@ -40,3 +40,4 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - 0.3.19: GBA mais rapido (opt-level 3, leitura direta de ROM/RAM, desenha 1 de 3 quadros). Sonic abre no QEMU. NAO compilado: `make pkg-gba`. (VIS)
 - 0.3.20: GBA abre em janela no rx (T_GBA; /tmp/gba.fb e gba.keys; `gba -w`). NAO testado: `make pkg-gba`. (VIS)
 - 0.3.21: submenu GBA com Sonic Advance (sonic1.gba) e Sonic Advance 2 (sonic.gba). NAO testado. (VIS)
+- 0.3.21: corrigido "gba: nao abriu a ROM" (binario velho sem `-w`). gba nao e mais embutido no kernel: `make run` compila e poe em /home/live/gba. ROMs ficam em `./rons`.
