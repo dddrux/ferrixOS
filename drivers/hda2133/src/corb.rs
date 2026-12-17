@@ -29,7 +29,7 @@ impl Rings {
     /// Aloca CORB (1 KB) e RIRB (2 KB), programa os registradores e liga o DMA (sem interrupção).
     pub fn init<H: Hal>(c: &Controller, h: &mut H) -> Result<Rings, Error> {
         c.write8(CORBCTL, 0)?; c.write8(RIRBCTL, 0)?;
-        esperar(&*h, || Ok(c.read8(CORBCTL)? & 2 == 0 && c.read8(RIRBCTL)? & 2 == 0))?;
+        if esperar(&*h, || Ok(c.read8(CORBCTL)? & 2 == 0 && c.read8(RIRBCTL)? & 2 == 0)).is_err() { h.trace(format_args!("hda: CORB/RIRB nao parou (seguindo)")); }
         let (cc, cn) = pick(c.read8(CORBSIZE)?).ok_or(Error::Incompativel)?;
         let (rc, rn) = pick(c.read8(RIRBSIZE)?).ok_or(Error::Incompativel)?;
         c.write8(CORBSIZE, (c.read8(CORBSIZE)? & !3) | cc)?;
@@ -39,13 +39,17 @@ impl Rings {
         c.write32(CORBLBASE, corb.phys as u32)?; c.write32(CORBUBASE, (corb.phys >> 32) as u32)?;
         c.write32(RIRBLBASE, rirb.phys as u32)?; c.write32(RIRBUBASE, (rirb.phys >> 32) as u32)?;
         // reset do ponteiro de leitura do CORB (liga o bit 15, espera, desliga, espera)
+        // Como o Linux: se o bit 15 nao "gruda" o controlador zera sozinho (self-clear); so falha se nao voltar a 0.
         c.write16(CORBRP, 0x8000)?;
-        esperar(&*h, || Ok(c.read16(CORBRP)? & 0x8000 != 0))?;
+        let set = esperar(&*h, || Ok(c.read16(CORBRP)? & 0x8000 != 0)).is_ok();
         c.write16(CORBRP, 0)?;
-        esperar(&*h, || Ok(c.read16(CORBRP)? & 0x8000 == 0))?;
+        let clr = esperar(&*h, || Ok(c.read16(CORBRP)? & 0x8000 == 0)).is_ok();
+        h.trace(format_args!("hda: corbrp reset set={} clr={} rp={:04x} corbsize {:02x} rirbsize {:02x}", set, clr, c.read16(CORBRP)?, c.read8(CORBSIZE)?, c.read8(RIRBSIZE)?));
+        if !clr { return Err(Error::Timeout); }
+        h.flush_cache(); // anéis zerados vão para a RAM antes do DMA
         c.write16(CORBWP, 0)?; c.write16(RIRBWP, 0x8000)?; c.write16(RINTCNT, 1)?;
         c.write8(RIRBSTS, 0x05)?;
-        c.write8(CORBCTL, 2)?; c.write8(RIRBCTL, 2)?; // CORBRUN, RIRBDMAEN
+        c.write8(CORBCTL, 2)?; c.write8(RIRBCTL, 3)?; // CORBRUN, RIRBDMAEN + RINTCTL (como o Linux; INTCTL global segue desligado)
         Ok(Rings { modo: Modo::Corb(Fila { corb, rirb, cn, rn, wp: 0, rp: 0 }) })
     }
 
@@ -76,12 +80,16 @@ fn imediato<H: Hal>(c: &Controller, h: &H, verb: u32) -> Result<u32, Error> {
 fn via_corb<H: Hal>(f: &mut Fila, c: &Controller, h: &H, verb: u32) -> Result<u32, Error> {
     let wp = (f.wp + 1) % f.cn;
     esperar(h, || Ok((c.read16(CORBRP)? & 0xFF) != wp))?; // fila cheia?
-    unsafe { core::ptr::write_volatile((f.corb.virt as *mut u32).add(wp as usize), verb) };
+    let pe = unsafe { (f.corb.virt as *mut u32).add(wp as usize) };
+    unsafe { core::ptr::write_volatile(pe, verb) };
+    h.flush_range(pe as *const u8, 4); // VIA C7 nao da snoop: o verb tem que chegar na RAM antes do CORBWP
     c.write16(CORBWP, wp)?; f.wp = wp;
     for _ in 0..1000 {
         while (c.read16(RIRBWP)? & 0xFF) != f.rp {
             f.rp = (f.rp + 1) % f.rn;
-            let e = unsafe { core::ptr::read_volatile((f.rirb.virt as *const u64).add(f.rp as usize)) };
+            let pr = unsafe { (f.rirb.virt as *const u64).add(f.rp as usize) };
+            h.flush_range(pr as *const u8, 8); // descarta a linha de cache velha: o controlador escreveu na RAM
+            let e = unsafe { core::ptr::read_volatile(pr) };
             if (e >> 32) & 0x10 == 0 { c.write8(RIRBSTS, 0x05)?; return Ok(e as u32); } // bit 4 = não solicitada
         }
         h.delay_us(10);
