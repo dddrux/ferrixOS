@@ -23,6 +23,7 @@ impl hda2133::Hal for KHal {
         let p = dma_alloc(len, align); if p.is_null() { None } else { Some(hda2133::Dma { virt: p, phys: p as usize as u64, len }) }
     }
     fn flush_cache(&self) { arch::wbinvd() }
+    fn flush_range(&self, p: *const u8, n: usize) { arch::flush_range(p, n) }
     fn delay_us(&self, us: u32) { delay_us(us) }
     fn trace(&self, a: core::fmt::Arguments) { crate::console::_print(a); crate::console::_print(format_args!("\n")) }
 }

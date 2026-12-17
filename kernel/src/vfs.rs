@@ -19,7 +19,7 @@ pub fn init() {
     FS.lock(|f| {
         f.insert("/".into(), Node::Dir);
         for d in ["/bin", "/boot", "/dev", "/etc", "/home", "/home/live", "/mnt", "/proc", "/root", "/tmp", "/usr", "/usr/share", "/var", "/var/log", "/dev/input"] { f.insert(d.into(), Node::Dir); }
-        for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
+        for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "dsp", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
         for b in ["grub.cfg", "ferrix.bin", "modules.pack"] { f.insert(format!("/boot/{}", b), Node::File(Vec::new())); }
         for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("power", crate::power::proc_power), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
         f.entry("/etc/hostname".into()).or_insert(Node::File(b"ferrix\n".to_vec()));   // nao sobrescreve o que veio do pendrive

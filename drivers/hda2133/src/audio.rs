@@ -5,6 +5,7 @@ pub struct Audio {
     pub ctl: Controller, pub rings: Rings, pub codec: Codec,
     pub stream: OutputStream, pub input: Option<InputStream>,
     pub fmt: Format, fmt_reg: u16, jack: Option<bool>,
+    ring: crate::ring::Ring, tocando: bool,
 }
 
 /// O que um período concluído significa para o seu handler de interrupção (ver `Audio::irq_handle`).
@@ -32,7 +33,7 @@ impl Audio {
         };
         h.trace(format_args!("hda: verbs por {}", if rings.is_immediate() { "comando imediato" } else { "CORB/RIRB" }));
         let stream = OutputStream::new(&ctl, h, 1, f)?;
-        let mut au = Audio { ctl, rings, codec, stream, input: None, fmt, fmt_reg: f, jack: None };
+        let mut au = Audio { ctl, rings, codec, stream, input: None, fmt, fmt_reg: f, jack: None, ring: Default::default(), tocando: false };
         au.poll_jack(&*h)?; // posiciona alto-falante/fone conforme o estado atual
         Ok(au)
     }
@@ -44,6 +45,7 @@ impl Audio {
         };
         let codec = {
             let mut b = Bus { r: &mut rings, c: ctl, h: &*h, cad };
+            if b.param(0, crate::codec::P_VENDOR)? == 0x11D4_194A { crate::adi::init(&mut b)?; }
             let k = Codec::discover(&mut b)?;
             k.enable_output(&mut b, 1, f)?;
             k
@@ -86,6 +88,22 @@ impl Audio {
         self.stream.start(&self.ctl)
     }
     pub fn stop<H: Hal>(&mut self, h: &H) -> Result<(), Error> { self.stream.stop(&self.ctl, h) }
+
+    /// PCM 16 bits estereo no formato do stream; nao bloqueia, devolve os bytes aceitos.
+    pub fn write_pcm<H: Hal>(&mut self, h: &H, data: &[u8]) -> Result<usize, Error> {
+        let pos = self.stream.position(&self.ctl)? as usize;
+        let buf = self.stream.buffer_mut();
+        let n = self.ring.push(buf, pos, data);
+        h.flush_range(buf.as_ptr(), buf.len());
+        if !self.tocando { self.stream.start(&self.ctl)?; self.tocando = true; }
+        Ok(n)
+    }
+    /// Para o DMA (o `Ring` se realinha pelo LPIB na proxima escrita).
+    pub fn pausa<H: Hal>(&mut self, h: &H) -> Result<(), Error> {
+        self.stream.stop(&self.ctl, h)?;
+        self.ring = Default::default(); self.tocando = false;
+        Ok(())
+    }
 
     /// Volume 0..=100 (0 = mudo).
     pub fn set_volume<H: Hal>(&mut self, h: &H, percent: u8) -> Result<(), Error> { let (k, mut b) = self.bus(h); k.set_volume(&mut b, percent) }

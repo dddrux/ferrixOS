@@ -111,10 +111,10 @@ int cmain(void){
   cfg_boot(); lastact=(int)ms(); mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my;
   int last=0;
   while(!quit_req){
-    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4?0:hkey?20:gpid>0?16:250;
+    struct{int fd;short ev,rev;}p[2]={{(int)ke,1,0},{(int)me,1,0}}; int to=istep==4||gpid>0?0:hkey?20:250;
     if(istep==4){ int s=istep,q=iprog; itick(); // redesenha so quando a porcentagem muda, e so a janela
       if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }
-    S3(168,p,2,to); int moved=0,dxs=0,dys=0;
+    S3(168,p,2,to); if(gpid>0&&istep!=4&&!((p[0].rev|p[1].rev)&1)){ long ts[2]={0,4000000}; S2(162,ts,0); } int moved=0,dxs=0,dys=0;
     if((p[0].rev|p[1].rev)&1)lastact=(int)ms(); else if(idle_min&&!pwr&&(int)ms()-lastact>idle_min*60000){ pwr=3; damage(0,0,W,H); render(); lastact=(int)ms(); }
     if(pwr==3){ int any=0; for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[512]; S3(3,p[d].fd,b,sizeof b); any=1; } if(any){ pwr=0; damage(0,0,W,H); } if(dx1>dx0){render();ox=mx;oy=my;} continue; } // suspenso: so acorda
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
@@ -126,8 +126,9 @@ int cmain(void){
     if(mconf.on){ if(modo_venceu(&mconf,ms()))modo_fim(0); else damage(MDX,MDY,300,100); }
     if(gpid>0){ int st;
       if(S3(114,gpid,&st,1)==gpid){ gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA){ close_win(i); damage(0,H-PH,W,PH); } }
-      else { S3(19,gfd,0,0); int l0,l1; // so redesenha as linhas do jogo que mudaram
-        if(S3(3,gfd,gnovo,sizeof gnovo)==sizeof gnovo&&quadro_muda(gbuf,gnovo,240,160,&l0,&l1))
+      else { unsigned sq=0; S3(19,gfd,sizeof gnovo,0); int tem=S3(3,gfd,&sq,4)==4; int l0,l1; // so le o quadro se o contador mudou (f3ddemo nao tem contador)
+        S3(19,gfd,0,0);
+        if((!tem||sq!=gseq)&&(gseq=sq,1)&&S3(3,gfd,gnovo,sizeof gnovo)==sizeof gnovo&&quadro_muda(gbuf,gnovo,240,160,&l0,&l1))
           for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min){ int d0,d1; quadro_faixa(l0,l1,160,ws[i].h-TH-2,&d0,&d1); damage(ws[i].x+2,ws[i].y+TH+d0,ws[i].w-4,d1-d0); } } }
     if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+rep_rate; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }

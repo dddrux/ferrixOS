@@ -22,6 +22,7 @@ mod pci;
 mod gdt;
 mod grub;
 mod rtc;
+mod som;
 mod shell;
 mod tty;
 mod fpk;

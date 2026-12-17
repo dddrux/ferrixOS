@@ -22,6 +22,8 @@ pub trait Hal {
     fn delay_us(&self, us: u32);
     /// Escreve de volta/invalida o cache da CPU (DMA do controlador pode nao dar snoop). Padrao: nada.
     fn flush_cache(&self) {}
+    /// Como `flush_cache`, mas so para um trecho (usado a cada escrita de audio).
+    fn flush_range(&self, _p: *const u8, _len: usize) { self.flush_cache() }
     /// Diagnostico: uma linha de log (o kernel imprime no console e no log persistente). Padrao: ignora.
     fn trace(&self, _a: core::fmt::Arguments) {}
 }
@@ -33,6 +35,8 @@ pub mod codec;
 pub mod stream;
 pub mod pcm;
 pub mod audio;
+pub mod adi;
+pub mod ring;
 #[cfg(test)] mod fake;
 
 #[derive(Debug, Clone, Copy)]

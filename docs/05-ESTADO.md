@@ -80,3 +80,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P24: Instalador copia a ROMS (antes era removida da MBR). Kernel NÃO compilado; reinstalar para testar.
 - P25: partição única (substitui P24); log no setor 2048 fora da MBR. Kernel e mkimage NÃO compilados.
 - P26: FAT32 só no PC (opt-in). Falta kernel (2/3) e Instalador (3/3).
+- P27 (VIS): GBA janela sem teto de 30 fps, contador de quadro, gba.fps (desenho segue no Openbox). Compila; NAO testado em QEMU/2133.
+- P28 (VIS): init ADI no hda2133, /dev/dsp, som no gba. Compila; NAO testado em QEMU/2133.

@@ -7,6 +7,7 @@
 #include <mgba/gba/core.h>
 #include <mgba/internal/gba/gba.h>
 #include <mgba-util/vfs.h>
+#include <mgba-util/audio-buffer.h>
 #include <mgba/core/log.h>
 
 static int sc6(int n, int a, int b, int c, int d, int e) {
@@ -51,6 +52,25 @@ static int keybit(int code) {
 	case 106: return 16; case 105: return 32; case 103: return 64; case 108: return 128;
 	case 31: return 256; case 30: return 512; }
 	return 0;
+}
+
+/* som: mGBA (32768 Hz ou mais) -> /dev/dsp (48 kHz estereo), interpolacao linear em 16.16 */
+static void som(struct mCore* core, int fd) {
+	static int16_t in[2 * 2048], o[2 * 4096], ant[2];
+	static uint32_t fase;
+	struct mAudioBuffer* b = core->getAudioBuffer(core);
+	int n = mAudioBufferRead(b, in, 2048);
+	mAudioBufferClear(b);
+	if (fd < 0 || n <= 0) return;
+	uint32_t passo = (core->audioSampleRate(core) << 11) / 48000 << 5, fim = (uint32_t) n << 16;
+	int m = 0;
+	for (; fase < fim && m < 4096; fase += passo, m++) {
+		int i = fase >> 16, f = (fase >> 1) & 0x7fff;
+		for (int c = 0; c < 2; c++) { int a = i ? in[(i - 1) * 2 + c] : ant[c]; o[m * 2 + c] = a + (((in[i * 2 + c] - a) * f) >> 15); }
+	}
+	fase = fase >= fim ? fase - fim : 0;
+	ant[0] = in[(n - 1) * 2]; ant[1] = in[(n - 1) * 2 + 1];
+	sc(4, fd, o, m * 4);
 }
 
 int ferrix_main(int* sp) {
@@ -127,8 +147,10 @@ int ferrix_main(int* sp) {
 	}
 
 	uint16_t keys = 0;
-	uint32_t tgt = us(), shown = 0, fsec = us(), nemu = 0, nrend = 0;
-	int ffps = fpsf ? sc(5, "/tmp/gba.fps", 1, 0) : -1;
+	uint32_t tgt = us(), fsec = us(), nemu = 0, nrend = 0;
+	int ffps = fpsf ? sc(5, "/tmp/gba.fps", 0x241, 0644) : -1;
+	uint32_t seq = 0;
+	int dsp = sc(5, "/dev/dsp", 1, 0);
 	int skipped = 0, first = 1, late = 0;
 	for (;;) {
 		if (win) {
@@ -143,20 +165,22 @@ int ferrix_main(int* sp) {
 			}
 		}
 		core->setKeys(core, keys & 1023);
-		uint32_t now = ms();
 		int32_t behind = (int32_t) (us() - tgt);
-		/* atrasado: emula sem renderizar (ate 4 seguidos); na janela, no maximo ~30 quadros/s */
-		int render = (behind < 17000 || skipped >= 4) && (!win || now - shown >= (behind > 100000 ? 66u : 32u));
-		if (!win && skipped >= 4) render = 1;
+		/* em dia: desenha todos (60/s). Atrasado: pula 1 a cada 2; muito atrasado (janela): 3 a cada 4 */
+		int render = behind < 8000 || skipped >= (!win ? 4 : behind > 100000 ? 3 : 1);
 		gba->video.frameskip = render ? 0 : 1000;
 		gba->video.frameskipCounter = render ? 0 : 1000;
 		core->runFrame(core); nemu++;
-		mAudioBufferClear(core->getAudioBuffer(core));
+		som(core, dsp);
 		if (render) {
-			skipped = 0; shown = now; nrend++;
+			skipped = 0; nrend++;
 			if (win) {
-				for (int i = 0; i < 240 * 160; i++) out[i] = rgb[vbuf[i]];
-				sc(19, ofd, 0, 0); sc(4, ofd, out, sizeof out);
+				/* quadro igual: nao regrava. O contador depois do quadro avisa o rx que mudou */
+				if (first || memcmp(prev, vbuf, sizeof vbuf)) {
+					memcpy(prev, vbuf, sizeof vbuf);
+					for (int i = 0; i < 240 * 160; i++) out[i] = rgb[vbuf[i]];
+					seq++; sc(19, ofd, 0, 0); sc(4, ofd, out, sizeof out); sc(4, ofd, &seq, 4);
+				}
 			} else for (int y = 0; y < 160; y++) {
 				/* so vai para o framebuffer a linha que mudou */
 				if (!first && !memcmp(prev + y * 240, vbuf + y * 240, 480)) continue;

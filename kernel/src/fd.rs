@@ -6,10 +6,10 @@ use alloc::{string::String, sync::Arc, vec, vec::Vec};
 pub const O_NONBLOCK: u32 = 0o4000; const O_APPEND: u32 = 0o2000; const O_CREAT: u32 = 0o100; const O_TRUNC: u32 = 0o1000;
 const EBADF: i32 = -9; const EFAULT: i32 = -14; const EINVAL: i32 = -22; const ENOENT: i32 = -2; const EACCES: i32 = -13; const EISDIR: i32 = -21; const EAGAIN: i32 = -11;
 const ENOTTY: i32 = -25; const ESPIPE: i32 = -29; const EMFILE: i32 = -24; const ENODEV: i32 = -19;
-pub enum Obj { Tty, Null, Zero, File, Dir, Fb, Ev(u8), Sock(SockRef) }
+pub enum Obj { Tty, Null, Zero, File, Dir, Fb, Dsp, Ev(u8), Sock(SockRef) }
 pub struct OFile { pub obj: Obj, pub path: String, pub off: u32, pub flags: u32 }
 pub type FileRef = Arc<Kcell<OFile>>;
-impl Drop for OFile { fn drop(&mut self) { match self.obj { Obj::Ev(d) => input::close(d as usize), Obj::Fb => fb::redraw(), _ => {} } } }
+impl Drop for OFile { fn drop(&mut self) { match self.obj { Obj::Ev(d) => input::close(d as usize), Obj::Fb => fb::redraw(), Obj::Dsp => crate::som::close(), _ => {} } } }
 
 fn mk(obj: Obj, path: &str, flags: u32) -> FileRef { if let Obj::Ev(d) = obj { input::open(d as usize) } Arc::new(Kcell::new(OFile { obj, path: path.into(), off: 0, flags })) }
 /// stdin/stdout/stderr = terminal.
@@ -37,6 +37,7 @@ pub fn open(path: &str, flags: u32) -> i32 {
     if acc == 3 { return EINVAL }
     let obj = match p.as_str() {
         "/dev/null" => Obj::Null, "/dev/zero" => Obj::Zero, "/dev/fb0" => if fb::active() { Obj::Fb } else { return ENODEV },
+        "/dev/dsp" => { let r = crate::som::open(); if r < 0 { return r } Obj::Dsp }
         "/dev/input/event0" => Obj::Ev(0), "/dev/input/event1" => if input::has_mouse() { Obj::Ev(1) } else { return ENODEV },
         "/dev/console" | "/dev/tty" | "/dev/tty1" | "/dev/tty2" | "/dev/tty3" | "/dev/tty4" | "/dev/tty5" | "/dev/tty6" => Obj::Tty,
         _ => match vfs::kind(&p) {
@@ -59,7 +60,7 @@ pub fn read(fd: u32, p: u32, len: u32) -> i32 {
     match &o.obj {
         Obj::Tty | Obj::Null => 0,
         Obj::Zero => { let z = vec![0u8; len.min(65536)]; if put(p, &z) != 0 { EFAULT } else { z.len() as i32 } }
-        Obj::Dir => EISDIR, Obj::Fb => EINVAL,
+        Obj::Dir => EISDIR, Obj::Fb | Obj::Dsp => EINVAL,
         Obj::File => {
             let Ok(d) = vfs::read_range(&o.path, o.off as usize, len) else { return ENOENT };
             if d.is_empty() { return 0 }
@@ -90,6 +91,7 @@ pub fn write(fd: u32, p: u32, len: u32) -> i32 {
         let r = match &o.obj {
             Obj::Tty => { console::tty_str(&String::from_utf8_lossy(&b)); n as i32 }
             Obj::Null | Obj::Zero => n as i32,
+            Obj::Dsp => crate::som::write(&b),
             Obj::File => {
                 let mut d = vfs::read_bytes(&o.path).unwrap_or_default();
                 let at = if o.flags & O_APPEND != 0 { d.len() } else { o.off as usize }.min(1 << 24);
@@ -169,7 +171,7 @@ pub fn mmap_kind(fd: u32, off: u32, len: u32) -> Result<Kind, i32> {
 /// (legivel, gravavel, hup) de um descritor.
 fn ready(f: &FileRef) -> (bool, bool, bool) {
     match &f.get().obj {
-        Obj::Tty => (false, true, false), Obj::Null | Obj::Zero | Obj::File | Obj::Dir => (true, true, false), Obj::Fb => (false, true, false),
+        Obj::Tty => (false, true, false), Obj::Null | Obj::Zero | Obj::File | Obj::Dir => (true, true, false), Obj::Fb | Obj::Dsp => (false, true, false),
         Obj::Ev(d) => (input::pending(*d as usize), false, false),
         Obj::Sock(s) => (usock::readable(s), usock::writable(s), usock::hup(s)),
     }

@@ -11,6 +11,12 @@ use core::arch::asm;
 #[inline] pub fn cli() { unsafe { asm!("cli", options(nomem, nostack)) } }
 #[inline] pub fn sti() { unsafe { asm!("sti", options(nomem, nostack)) } }
 #[inline] pub fn wbinvd() { unsafe { asm!("wbinvd", options(nostack)) } }
+/// Escreve de volta um trecho do cache; sem CLFLUSH cai no wbinvd.
+pub fn flush_range(p: *const u8, len: usize) {
+    if unsafe { core::arch::x86::__cpuid(1) }.edx & (1 << 19) == 0 { return wbinvd() }
+    let mut a = p as usize & !63;
+    while a < p as usize + len { unsafe { asm!("clflush [{}]", in(reg) a, options(nostack)) } a += 32; }
+}
 #[inline] pub fn hlt() { unsafe { asm!("hlt", options(nomem, nostack)) } }
 #[inline] pub fn eflags() -> u32 { let f: u32; unsafe { asm!("pushfd", "pop {}", out(reg) f, options(nomem, preserves_flags)) }; f }
 /// Desliga interrupcoes e devolve o estado anterior de IF.
