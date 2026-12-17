@@ -73,10 +73,42 @@ pub fn read_bytes_yielding(p: &str) -> Result<Vec<u8>, &'static str> {
     if let Got::Cold(ext, len) = peek(p, usize::MAX)? {
         let mut v = Vec::new(); v.try_reserve_exact(len).map_err(|_| "Out of memory")?;
         let mut off = 0usize;
-        while off < len { let n = (len - off).min(64 << 10); v.extend_from_slice(&crate::home::read_ext(&ext, off, n)?); off += n; crate::task::yield_cheap(); }
+        while off < len { let n = (len - off).min(32 << 10); v.extend_from_slice(&crate::home::read_ext(&ext, off, n)?); off += n; crate::task::yield_cheap(); }
         cache_put(p, &ext, &v); return Ok(v)
     }
     read_bytes(p)
+}
+/// Pre-carga em segundo plano: quando ninguem esta pronto para rodar, le 16 KiB por vez dos programas
+/// mais usados do HOME para o cache, assim abrir o GBA/3D nao toca mais no pendrive (BIOS trava a maquina inteira).
+const PREFETCH: [&str; 6] = ["/home/live/gba", "/home/live/f3ddemo", "/home/live/demo.gba", "/home/live/sonic.gba", "/home/live/sonic1.gba", "/home/live/xrandr"];
+struct Pf { path: &'static str, ext: Vec<Ext>, len: usize, off: usize, buf: Vec<u8> }
+#[derive(Default)] struct PfState { idx: usize, cur: Option<Pf> }
+static PF: IrqLock<PfState> = IrqLock::new(PfState { idx: 0, cur: None });
+pub fn prefetch_step() {
+    let mut st = PF.lock(|s| core::mem::take(s));
+    if st.cur.is_none() {
+        if st.idx < PREFETCH.len() {
+            let p = PREFETCH[st.idx];
+            match peek(p, CACHE_FILE_MAX) {
+                Ok(Got::Cold(ext, len)) if len > 0 => {
+                    let mut buf = Vec::new();
+                    if buf.try_reserve_exact(len).is_ok() { st.cur = Some(Pf { path: p, ext, len, off: 0, buf }) } else { st.idx += 1 }
+                }
+                Ok(Got::No) => { if crate::pit::ticks() > 3000 { st.idx += 1 } }   // indice do HOME ainda pode nao ter carregado: so desiste depois de ~30 s
+                _ => st.idx += 1,
+            }
+        }
+    } else if let Some(pf) = st.cur.as_mut() {
+        let n = (pf.len - pf.off).min(16 << 10);
+        match crate::home::read_ext(&pf.ext, pf.off, n) {
+            Ok(c) => {
+                pf.buf.extend_from_slice(&c); pf.off += n;
+                if pf.off >= pf.len { if let Some(d) = st.cur.take() { cache_put(d.path, &d.ext, &d.buf) } st.idx += 1 }
+            }
+            Err(_) => { st.cur = None; st.idx += 1 }
+        }
+    }
+    PF.lock(|s| *s = st);
 }
 pub fn read_bytes_limited(p: &str, max: usize) -> Result<Vec<u8>, &'static str> {
     if let Some(v) = fetch_disk(p, max)? { return Ok(v) }
@@ -230,7 +262,14 @@ pub fn read_range(p: &str, off: usize, n: usize) -> Result<Vec<u8>, &'static str
     let cold = FS.lock(|f| match f.get(p) { Some(Node::Disk(d)) if d.cache.is_none() => Some((d.ext.clone(), d.len)), _ => None });
     if let Some((ext, len)) = cold {
         if off >= len { return Ok(Vec::new()) }
-        return crate::home::read_ext(&ext, off, n.min(len - off));
+        let n = n.min(len - off);
+        if n <= 64 << 10 { return crate::home::read_ext(&ext, off, n) }
+        // leitura grande (ex.: o gba pedindo a ROM inteira): pedacos de 32 KiB cedendo a CPU, e guarda no cache se foi o arquivo todo
+        let mut v = Vec::new(); v.try_reserve_exact(n).map_err(|_| "Out of memory")?;
+        let mut done = 0usize;
+        while done < n { let c = (n - done).min(32 << 10); v.extend_from_slice(&crate::home::read_ext(&ext, off + done, c)?); done += c; crate::task::yield_cheap(); }
+        if off == 0 && n == len { cache_put(p, &ext, &v) }
+        return Ok(v);
     }
     let d = read_bytes(p)?;
     if off >= d.len() { return Ok(Vec::new()) }

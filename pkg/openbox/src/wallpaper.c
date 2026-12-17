@@ -94,7 +94,7 @@ static int pwr; /* 0 normal, 1 desligando, 2 reiniciando, 3 suspenso (tela preta
 // caminho curto: a area suja cabe no jogo da janela do topo e nada a cobre -> sem recompor nem esperar vsync
 static int render_jogo(void){ if(!nz||menu_open||mconf.on||pwr)return 0; Win*w=&ws[zo[nz-1]]; if(w->type!=T_GBA||w->min)return 0;
   int x=w->x+2,y=w->y+TH,cw=w->w-4,ch=w->h-TH-2; if(dx0<x||dy0<y||dx1>x+cw||dy1>y+ch||dy1>H-PH)return 0;
-  gba_draw(x,y,cw,ch); blit(dx0,dy0,dx1,dy1); dx1=dx0=0; return 1; }
+  gba_draw(x,y,cw,ch); sl_draw(); blit(dx0,dy0,dx1,dy1); dx1=dx0=0; return 1; }
 static void senha_desenha(void){ int x=W/2-200,y=H/2-55; char m[64]; for(int i=0;i<sn.n;i++)m[i]='*'; m[sn.n]=0;
   fill(x,y,400,110,0x2b303b); text(x+12,y+10,"Senha da rede",0xffffff,-1,1); text(x+150,y+10,sn.ssid,0x7fd0ff,-1,1);
   fill(x+12,y+36,376,26,0x11151c); text(x+18,y+41,m,0xffffff,-1,1); text(x+12,y+80,"Enter conecta (min. 8) - Esc cancela",0x9aa4b2,-1,1); }

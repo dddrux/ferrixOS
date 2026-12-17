@@ -12,7 +12,7 @@ static DEMO: &[u8] = include_bytes!("initdemo.elf");
 pub fn read_file(path: &str) -> Result<Vec<u8>, i32> {
     if path == "/init-demo" { return Ok(DEMO.to_vec()) }
     let p = crate::vfs::norm(&crate::task::cur().cwd, path);
-    crate::vfs::read_bytes(&p).map_err(|_| ENOENT)
+    crate::vfs::read_bytes_yielding(&p).map_err(|_| ENOENT)
 }
 
 struct Mapped { entry: u32, phdr: u32, phnum: u32, end: u32, interp: Option<String> }

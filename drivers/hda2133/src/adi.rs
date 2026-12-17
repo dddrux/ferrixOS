@@ -19,8 +19,34 @@ pub fn init<H: Hal>(b: &mut Bus<H>) -> Result<bool, Error> {
     let id = b.cmd(1, v12(GET_SUBSYSTEM, 0))?;
     let ok = id == 0x103C_3030 || id == 0x103C_3056;
     b.h.trace(format_args!("hda: subsystem {:08x}, init ADI {}", id, if ok { "aplicado" } else { "nao aplicado" }));
-    if ok { apply(b)?; }
+    if ok {
+        let _ = estado(b, "antes");          // estado deixado pelo BIOS/outro SO: compare boot frio x depois do Windows
+        apply(b)?;
+        let _ = acordar(b);
+        let _ = estado(b, "depois");
+    }
     Ok(ok)
+}
+/// Uma linha de log com o que o Windows costuma deixar para tras: GPIO do AFG (GPIO1 = mudo do amplificador), EAPD e controle dos pinos 0x16 (alto-falante), 0x11 (fone), 0x12 (saida de linha), energia.
+pub fn estado<H: Hal>(b: &mut Bus<H>, quando: &str) -> Result<(), Error> {
+    use crate::codec::{GET_EAPD, GET_GPIO_DATA, GET_GPIO_DIR, GET_GPIO_MASK, GET_PIN_CTL, GET_POWER};
+    let (gd, gm, gr, pw) = (b.cmd(1, v12(GET_GPIO_DATA, 0))? & 0xFF, b.cmd(1, v12(GET_GPIO_MASK, 0))? & 0xFF, b.cmd(1, v12(GET_GPIO_DIR, 0))? & 0xFF, b.cmd(1, v12(GET_POWER, 0))? & 0xF);
+    let (e16, e11, e12) = (b.cmd(0x16, v12(GET_EAPD, 0))? & 0xFF, b.cmd(0x11, v12(GET_EAPD, 0))? & 0xFF, b.cmd(0x12, v12(GET_EAPD, 0))? & 0xFF);
+    let (c16, c11, c12) = (b.cmd(0x16, v12(GET_PIN_CTL, 0))? & 0xFF, b.cmd(0x11, v12(GET_PIN_CTL, 0))? & 0xFF, b.cmd(0x12, v12(GET_PIN_CTL, 0))? & 0xFF);
+    b.h.trace(format_args!("hda: estado {}: gpio dado {:02x} mascara {:02x} dir {:02x} | eapd 16/11/12 = {:02x}/{:02x}/{:02x} | pinctl 16/11/12 = {:02x}/{:02x}/{:02x} | energia afg D{}", quando, gd, gm, gr, e16, e11, e12, c16, c11, c12, pw));
+    Ok(())
+}
+/// "Acorda" o amplificador do alto-falante como o driver do Windows deixa: no AD1984A da HP o GPIO1 do AFG e o mudo do amplificador
+/// (dado 1 = mudo, 0 = som; Linux `ad1884_fixup_hp_eapd`) e o EAPD do NID 0x16 e o unico controle das saidas (bug 66321).
+/// Faz a borda mudo -> som e religa o EAPD, em vez de depender do nivel que o boot anterior deixou.
+pub fn acordar<H: Hal>(b: &mut Bus<H>) -> Result<(), Error> {
+    use crate::codec::{SET_EAPD, SET_GPIO_DATA, SET_GPIO_DIR, SET_GPIO_MASK};
+    b.cmd(1, v12(SET_GPIO_MASK, 0x02))?; b.cmd(1, v12(SET_GPIO_DIR, 0x02))?;
+    b.cmd(1, v12(SET_GPIO_DATA, 0x02))?; b.cmd(0x16, v12(SET_EAPD, 0))?;       // amplificador mudo/desligado
+    b.h.delay_us(30_000);
+    b.cmd(1, v12(SET_GPIO_DATA, 0x00))?; b.cmd(0x16, v12(SET_EAPD, 2))?;       // libera o mudo e liga o EAPD
+    b.h.delay_us(20_000);
+    Ok(())
 }
 #[cfg(test)]
 mod t {

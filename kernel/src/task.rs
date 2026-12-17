@@ -154,10 +154,12 @@ pub fn schedule() {
 }
 pub fn yield_now() { cur().state = State::Ready; schedule() }
 /// Chamado pelo shell/teclado em vez de `hlt`: dorme ate a proxima IRQ e cede a CPU se houver outro processo pronto.
-pub fn idle() { arch::hlt(); if ready() { yield_now() } }
+pub fn idle() { if !ready() { crate::klog::poll_idle(); crate::vfs::prefetch_step() } arch::hlt(); if ready() { yield_now() } }
+/// Ha outra tarefa pronta para rodar (o sistema esta ocupado): quem grava pela BIOS deve adiar.
+pub fn busy() -> bool { ready() }
 fn ready() -> bool { s().tasks.iter().any(|t| t.state == State::Ready && !t.frozen) }
 /// Como `idle`, mas so dorme se ninguem estiver pronto (para quem vigia uma sessao grafica sem atrasa-la).
-pub fn relax() { if !ready() { arch::hlt() } if ready() { yield_now() } }
+pub fn relax() { if !ready() { crate::klog::poll_idle(); crate::vfs::prefetch_step(); arch::hlt() } if ready() { yield_now() } }
 /// Congela ou solta o processo `root`, suas threads e todos os descendentes (troca de terminal).
 pub fn freeze(root: u32, on: bool) {
     irqs_off(|| {

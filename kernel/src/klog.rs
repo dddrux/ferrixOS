@@ -39,13 +39,19 @@ pub fn event(cat: &str, a: core::fmt::Arguments) {
 }
 static LAST_LOG: AtomicU32 = AtomicU32::new(0);
 static LAST_HOME: AtomicU32 = AtomicU32::new(0);
-/// Chamado em pontos seguros (sem travas): grava o log a cada ~2 s e o /home alterado a cada ~10 s.
-pub fn poll() {
+/// Chamado em pontos seguros (sem travas), inclusive em toda syscall. Gravar pela BIOS para a maquina toda, entao so grava
+/// (log a cada ~2 s, /home a cada ~10 s) quando ninguem mais esta pronto para rodar; ocupado, adia ate 30 s (log) / 60 s (/home)
+/// ou ate o buffer passar de metade. `poll_idle` e chamado pelo laco ocioso do kernel e grava logo.
+pub fn poll() { poll_inner(crate::task::busy()) }
+pub fn poll_idle() { poll_inner(false) }
+fn poll_inner(busy: bool) {
+    let hz = crate::pit::HZ as u32;
     let now = crate::pit::ticks() as u32;
-    if now.wrapping_sub(LAST_LOG.load(Ordering::Relaxed)) >= 2 * crate::pit::HZ as u32 || LOG.lock(|l| l.len - l.flushed > CAP / 4) {
+    let (dl, dh) = (now.wrapping_sub(LAST_LOG.load(Ordering::Relaxed)), now.wrapping_sub(LAST_HOME.load(Ordering::Relaxed)));
+    if dl >= 2 * hz && (!busy || dl >= 30 * hz || LOG.lock(|l| l.len - l.flushed > CAP / 2)) {
         LAST_LOG.store(now, Ordering::Relaxed); flush_quiet();
     }
-    if now.wrapping_sub(LAST_HOME.load(Ordering::Relaxed)) >= 10 * crate::pit::HZ as u32 { LAST_HOME.store(now, Ordering::Relaxed); crate::home::save_quiet() }
+    if dh >= 10 * hz && (!busy || dh >= 60 * hz) { LAST_HOME.store(now, Ordering::Relaxed); crate::home::save_quiet() }
 }
 /// Antes de desligar/reiniciar.
 pub fn shutdown(what: &str) { event("energia", format_args!("{}", what)); crate::home::save_quiet(); flush_quiet() }
