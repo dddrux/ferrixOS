@@ -126,10 +126,11 @@ fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
                 None => s += "\nwifi: initvals ausentes na imagem",
             }
             match t.init {
-                Some(Ok(g)) => s += &format!("\nwifi: PHY init parcial ok: maxlb {} trsw {} initval {:04x}", g.max_lb_gain, g.trsw_rx_gain, g.initval),
+                Some(Ok(g)) => s += &format!("\nwifi: PHY init (com inita) ok: maxlb {} trsw {} initval {:04x}; loopback chegou ao limite: {}", g.max_lb_gain, g.trsw_rx_gain, g.initval, if g.lb_limite { "sim" } else { "nao" }),
                 Some(Err(rr)) => s += &format!("\nwifi: PHY init: radio rev {} nao suportado", rr),
                 None => {}
             }
+            if let Some(e) = t.escuta { s += &format!("\nwifi: escuta: radio {}; tsf {} us; quadros canais 1/6/11: {}/{}/{}; 1o len {}", if e.radio_hw { "ligado" } else { "DESLIGADO na chave" }, e.tsf_us, e.quadros[0], e.quadros[1], e.quadros[2], e.primeiro_len) }
             if let Some(q) = t.sonda { s += &format!("\nwifi: PHY OFDM ver {:04x}; reg canal apos 1/6/11: {}/{}/{}", q.ofdm_ver, q.canais[0], q.canais[1], q.canais[2]) }
             s + &sp
         }

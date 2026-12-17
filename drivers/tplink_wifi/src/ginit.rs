@@ -1,5 +1,5 @@
 //! Init do PHY G (BCM4311, PHY G + radio 2050 rev 2), conforme phy_g.c do Linux 6.6.
-//! Parcial: faltam inita, workarounds, calibracao do LO e NRSSI. So o radio 2050 rev 2 e suportado.
+//! Parcial: faltam as calibracoes do LO e NRSSI e o controle de potencia. So o radio 2050 rev 2 e suportado.
 use crate::b43::{shm_w16, Hw};
 use crate::phy_g::{canal, freq, phy_maskset, phy_r, phy_set, phy_w, radio_maskset, radio_r, radio_w};
 
@@ -10,7 +10,7 @@ const ANAOVER: u16 = 0x814; const ANAOVERVAL: u16 = 0x815; const CRS0: u16 = 0x4
 
 /// Estado do PHY G. `canal`: canal atual (o padrao do Linux e 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct G { pub phy_rev: u8, pub analog: u8, pub radio_rev: u8, pub bfl: u32, pub canal: u8, pub bbatt: u8, pub rfatt: u8, pub tx_control: u8, pub max_lb_gain: i32, pub trsw_rx_gain: u16, pub initval: u16 }
+pub struct G { pub phy_rev: u8, pub analog: u8, pub radio_rev: u8, pub bfl: u32, pub canal: u8, pub bbatt: u8, pub rfatt: u8, pub tx_control: u8, pub max_lb_gain: i32, pub trsw_rx_gain: u16, pub initval: u16, pub lb_limite: bool }
 
 impl G {
     /// Atenuacoes padrao do Linux para radio 2050 em placa que nao e Broadcom de referencia (HP: 103c).
@@ -18,7 +18,7 @@ impl G {
         let rfatt = match radio_rev { 0 => 5, 1 => 1, 2 => 3, 4 | 5 => 1, 8 => 0xA, _ => 5 };
         let txc: u16 = match radio_rev { 1 => 0x30, 0..=5 => 0x20, 8 => 0x10, _ => 0 };
         // o Linux guarda `default_tx_control << 4` num u8: trunca (fiel ao original)
-        G { phy_rev, analog, radio_rev, bfl, canal: 1, bbatt: if radio_rev < 6 { 0 } else { 2 }, rfatt, tx_control: (txc << 4) as u8, max_lb_gain: 0, trsw_rx_gain: 0, initval: 0xFFFF }
+        G { phy_rev, analog, radio_rev, bfl, canal: 1, bbatt: if radio_rev < 6 { 0 } else { 2 }, rfatt, tx_control: (txc << 4) as u8, max_lb_gain: 0, trsw_rx_gain: 0, initval: 0xFFFF, lb_limite: false }
     }
 }
 
@@ -31,7 +31,7 @@ fn synth_pu<H: Hw>(h: &mut H, g: &G, ch: u8) {
     if g.radio_rev >= 6 { return }
     freq(h, if ch <= 10 { ch + 4 } else { 1 }); h.delay_us(1000);
 }
-fn troca<H: Hw>(h: &mut H, g: &G, ch: u8, sp: bool) { if sp { synth_pu(h, g, ch) } canal(h, ch, false); }
+pub(crate) fn troca<H: Hw>(h: &mut H, g: &G, ch: u8, sp: bool) { if sp { synth_pu(h, g, ch) } canal(h, ch, false); }
 
 fn radio_liga<H: Hw>(h: &mut H, g: &G) {
     phy_w(h, 0x15, 0x8000); phy_w(h, 0x15, 0xCC00); phy_w(h, 0x15, 0x00C0);
@@ -157,6 +157,7 @@ fn calc_loopback_gain<H: Hw>(h: &mut H, g: &mut G) {
     radio_w(h, 0x52, br[0]); radio_w(h, 0x43, br[1]); radio_w(h, 0x7A, br[2]);
     phy_w(h, RFOVER, b[2] | 3); h.delay_us(10); phy_w(h, RFOVER, b[2]); phy_w(h, RFOVERVAL, b[3]);
     phy_w(h, CRS0, b[0]); phy_w(h, CCKBB, b[1]);
+    g.lb_limite = i < imax; // false: nenhuma medida chegou a 0xDFC
     g.max_lb_gain = (j as i32 * 6 - i as i32 * 4) - 11;
     g.trsw_rx_gain = (trsw * 2) as u16;
 }
@@ -226,8 +227,19 @@ pub fn iniciar<H: Hw>(h: &mut H, g: &mut G) -> Result<(), u8> {
     if g.radio_rev != 2 { return Err(g.radio_rev) }
     radio_liga(h, g);
     initb6(h, g);
+    // resto do b43_phy_initg, na ordem do Linux
+    crate::wa::inita(h, g.phy_rev, g.bfl);
+    if g.phy_rev >= 2 { phy_w(h, ANAOVER, 0); phy_w(h, ANAOVERVAL, 0); }
+    if g.phy_rev == 2 { phy_w(h, RFOVER, 0); phy_w(h, PGACTL, 0xC0); }
+    if g.phy_rev > 5 { phy_w(h, RFOVER, 0x400); phy_w(h, PGACTL, 0xC0); }
+    let ver = phy_r(h, 0x400) & 0xFF;
+    if ver == 3 || ver == 5 { phy_w(h, 0x4C2, 0x1816); phy_w(h, 0x4C3, 0x8006); }
+    if ver == 5 { phy_maskset(h, 0x4CC, 0x00FF, 0x1F00); }
+    phy_w(h, 0x47E, 0x78);
     calc_loopback_gain(h, g);
     g.initval = radio_init2050(h, g);
+    phy_w(h, 0x2E, if g.bfl & 0x2 != 0 { 0x8075 } else { 0x807F });
+    phy_w(h, 0x2F, if g.phy_rev < 2 { 0x101 } else { 0x202 });
     Ok(())
 }
 
@@ -249,7 +261,9 @@ pub fn iniciar<H: Hw>(h: &mut H, g: &mut G) -> Result<(), u8> {
         assert_eq!(iniciar(&mut f, &mut g), Ok(()));
         assert_eq!((f.phy[&0x3E], f.phy[&0x38], f.phy[&0x88], f.phy[&0xA8]), (0x817A, 0x668, 0x1E1F, 0x2120));
         assert_eq!((f.radio[&0x5D], f.radio[&0x5B], f.regs[&0x3F0], f.regs[&0x164]), (0x0D, 0x7B, 12, 3));
-        assert_eq!((g.max_lb_gain, g.trsw_rx_gain, g.initval), (49, 6, 0x3E));
+        assert_eq!((g.max_lb_gain, g.trsw_rx_gain, g.lb_limite), (49, 6, false));
+        // inita: ultima escrita na tabela OFDM (cpll_nonpilot) e registradores do initg
+        assert_eq!((f.phy[&0x4C0], f.phy[&0x804], f.phy[&0x472], f.phy[&0x2F]), (0x98, 0xC480, 0x11 << 10 | 5, 0x202));
         assert_eq!(iniciar(&mut f, &mut G::novo(9, 4, 8, 0)), Err(8));
     }
     #[test] fn loopback_com_vazamento_alto() {

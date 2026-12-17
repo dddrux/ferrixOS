@@ -33,7 +33,7 @@ const PHY_VER: usize = 0x3E0; const PHY0: usize = 0x3E6; const RADIO_CTL: usize 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhyRadio { pub analog: u8, pub tipo: u8, pub phy_rev: u8, pub fabricante: u16, pub radio: u16, pub radio_rev: u8 }
-pub struct Teste { pub ucode: Versao, pub etapa2: Option<PhyRadio>, pub sonda: Option<crate::phy_g::Sonda>, pub init: Option<Result<crate::ginit::G, u8>> }
+pub struct Teste { pub ucode: Versao, pub etapa2: Option<PhyRadio>, pub sonda: Option<crate::phy_g::Sonda>, pub init: Option<Result<crate::ginit::G, u8>>, pub escuta: Option<crate::rx::Escuta> }
 
 /// Percorre um arquivo de initvals ('i', versao 1, contagem BE): registros [offset|0x8000 = 32 bits][valor BE].
 fn initvals(fw: &[u8], mut grava: impl FnMut(usize, u32, bool)) -> Result<(), Erro> {
@@ -142,7 +142,7 @@ pub fn testar<H: Hw>(h: &mut H, fw: &[u8], tabelas: Option<[&[u8]; 2]>, bfl: u32
     if h.r32(TMSLOW) == !0 { return Err(Erro::SemNucleo) }
     liga(h);
     let c = h.r32(MACCTL); h.w32(MACCTL, c | GMODE | IHR_EN);
-    let r = microcodigo(h, corpo).and_then(|ucode| { let etapa2 = match tabelas { Some(t) => Some(identifica(h, t)?), None => None }; let init = etapa2.map(|p| { let mut g = crate::ginit::G::novo(p.phy_rev, p.analog, p.radio_rev, bfl); crate::ginit::iniciar(h, &mut g).map(|_| g) }); let sonda = etapa2.map(|_| crate::phy_g::sonda(h)); Ok(Teste { ucode, etapa2, sonda, init }) });
+    let r = microcodigo(h, corpo).and_then(|ucode| { let etapa2 = match tabelas { Some(t) => Some(identifica(h, t)?), None => None }; let init = etapa2.map(|p| { let mut g = crate::ginit::G::novo(p.phy_rev, p.analog, p.radio_rev, bfl); crate::ginit::iniciar(h, &mut g).map(|_| g) }); let sonda = etapa2.map(|_| crate::phy_g::sonda(h)); let escuta = match init { Some(Ok(g)) => Some(crate::rx::escutar(h, &g)), _ => None }; Ok(Teste { ucode, etapa2, sonda, init, escuta }) });
     let c = h.r32(MACCTL); h.w32(MACCTL, c & !PSM_RUN);
     desliga(h, 0);
     r
