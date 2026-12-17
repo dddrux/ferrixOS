@@ -1,7 +1,7 @@
 //! ABI de syscalls do Linux i386 (`int 0x80`: eax = numero, args em ebx ecx edx esi edi ebp, retorno em eax, erro = -errno).
 //! Processos, memoria, arquivos (fd.rs), poll/select e sockets AF_UNIX. Ainda sem: sinais, epoll, futex.
 use crate::{kprintln, paging::{Kind, Shm}, task::{self, UFrame}};
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 
 const EFAULT: i32 = -14; const ENOMEM: i32 = -12; const ENOSYS: i32 = -38; const ESRCH: i32 = -3; const EINVAL: i32 = -22;
 
@@ -62,9 +62,16 @@ fn sys_wait4(pid: i32, st: u32, opt: u32) -> i32 {
         Ok(Some((t, status))) => { if st != 0 && put(st, &status.to_le_bytes()) != 0 { return EFAULT } t as i32 }
     }
 }
+/// Segmentos compartilhados nomeados: mmap(MAP_SHARED|MAP_ANONYMOUS) com fd = chave (!= -1) devolve o mesmo segmento a quem pedir a mesma chave (vive ate desligar).
+static SHMS: crate::sync::IrqLock<Vec<(u32, Arc<Shm>)>> = crate::sync::IrqLock::new(Vec::new());
+fn shm_get(key: u32, pages: usize) -> Option<Arc<Shm>> {
+    if key == u32::MAX { return Shm::new(pages) }
+    if let Some(s) = SHMS.lock(|v| v.iter().find(|e| e.0 == key).map(|e| e.1.clone())) { return if s.frames.len() >= pages { Some(s) } else { None } }
+    let s = Shm::new(pages)?; SHMS.lock(|v| v.push((key, s.clone()))); Some(s)
+}
 fn sys_mmap(a: u32, len: u32, prot: u32, flags: u32, fd: u32, pgoff: u32) -> i32 {
     let Some(asp) = task::cur().aspace.clone() else { return EFAULT };
-    let kind = if flags & 0x20 == 0 { match crate::fd::mmap_kind(fd, pgoff << 12, len) { Ok(k) => k, Err(e) => return e } } else if flags & 1 != 0 { match Shm::new(((len + 0xFFF) >> 12) as usize) { Some(s) => Kind::Shared(s, 0), None => return ENOMEM } } else { Kind::Anon };
+    let kind = if flags & 0x20 == 0 { match crate::fd::mmap_kind(fd, pgoff << 12, len) { Ok(k) => k, Err(e) => return e } } else if flags & 1 != 0 { match shm_get(fd, ((len + 0xFFF) >> 12) as usize) { Some(s) => Kind::Shared(s, 0), None => return ENOMEM } } else { Kind::Anon };
     match asp.get().map(a, len, prot & 7, kind, flags & 0x10 != 0) { Some(x) => x as i32, None => ENOMEM }
 }
 fn sys_uname(p: u32) -> i32 {

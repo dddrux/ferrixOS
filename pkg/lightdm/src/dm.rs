@@ -1,8 +1,8 @@
 //! Gerenciador de login grafico (estilo LightDM), no "tty7". Tema escuro, tudo desenhado por codigo.
 //! Tab ou clique troca de campo, Enter entra, Esc limpa; Ctrl+Alt+F1..F6 vai para os terminais de texto, tambem com o desktop aberto.
 use crate::{console, fb, input, keyboard, rtc, task, tty};
-use alloc::{format, string::String, vec::Vec};
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
+use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
 use kcore::scancode::Key;
 
 pub enum Out { Tty(usize), Login(usize) }
@@ -32,10 +32,22 @@ fn origin() -> (usize, usize, usize, usize) {
     let (w, h) = fb::mode().map_or((640, 480), |m| (m.w as usize, m.h as usize));
     (w, h, (w - BOX_W) / 2, (h - PH - BOX_H) / 2)
 }
+/// Fundo pronto na RAM (w*h). Decodificado uma vez; voltar de um terminal so copia.
+static FUNDO: AtomicPtr<u32> = AtomicPtr::new(core::ptr::null_mut());
+fn fundo(w: usize, h: usize) -> Option<&'static [u32]> {
+    let mut p = FUNDO.load(Relaxed);
+    if p.is_null() {
+        let img = kcore::image::decode(crate::uland::foto()?)?;
+        let mut v: Vec<u32> = Vec::new(); v.try_reserve_exact(w * h).ok()?; v.resize(w * h, 0);
+        for (y, row) in v.chunks_exact_mut(w).enumerate() { img.cover_row(w, h, y, row) }
+        p = Box::leak(v.into_boxed_slice()).as_mut_ptr(); FUNDO.store(p, Relaxed);
+    }
+    Some(unsafe { core::slice::from_raw_parts(p, w * h) }) // o modo de video nao muda depois do boot
+}
 fn background() {
     let (w, h, _, _) = origin();
-    match crate::uland::lago() {
-        Some(l) => { let mut row = alloc::vec![0u32; w]; for y in 0..h { kcore::image::cover_row(l, kcore::image::LAGO_W, kcore::image::LAGO_H, w, h, y, &mut row); fb::put_row(0, y, &row) } }
+    match fundo(w, h) {
+        Some(v) => for (y, row) in v.chunks_exact(w).enumerate() { fb::put_row(0, y, row) },
         None => for y in 0..h { let t = (y * 32 / h) as u32; fb::rect(0, y, w, 1, 0x16202E + t * 0x000102) },
     }
     let y = h - PH;

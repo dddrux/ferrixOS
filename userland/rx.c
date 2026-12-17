@@ -11,8 +11,9 @@ static long sc(long n,long a,long b,long c,long d,long e,long f){ long r; sc_f=f
 #define S1(n,a) sc(n,(long)(a),0,0,0,0,0)
 #define S2(n,a,b) sc(n,(long)(a),(long)(b),0,0,0,0)
 #define S3(n,a,b,c) sc(n,(long)(a),(long)(b),(long)(c),0,0,0)
-void*memcpy(void*d,const void*s,unsigned n){void*r=d;__asm__ volatile("rep movsb":"+D"(d),"+S"(s),"+c"(n)::"memory");return r;}
-void*memset(void*d,int c,unsigned n){void*r=d;__asm__ volatile("rep stosb":"+D"(d),"+c"(n):"a"(c):"memory");return r;}
+// por palavras de 4 bytes (movsl/stosl): no C7, movsb/stosb byte a byte e bem mais lento
+void*memcpy(void*d,const void*s,unsigned n){void*r=d;unsigned q=n>>2;__asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(q)::"memory");q=n&3;__asm__ volatile("rep movsb":"+D"(d),"+S"(s),"+c"(q)::"memory");return r;}
+void*memset(void*d,int c,unsigned n){void*r=d;unsigned q=n>>2,v=(c&255)*0x01010101u;__asm__ volatile("rep stosl":"+D"(d),"+c"(q):"a"(v):"memory");q=n&3;__asm__ volatile("rep stosb":"+D"(d),"+c"(q):"a"(v):"memory");return r;}
 void*memmove(void*d,const void*s,unsigned n){ u8*a=d;const u8*b=s; if(a<b||a>=b+n){ while(n--)*a++=*b++; } else { a+=n;b+=n; while(n--)*--a=*--b; } return d; }
 static int slen(const char*s){int n=0;while(s[n])n++;return n;}
 static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==*b;}

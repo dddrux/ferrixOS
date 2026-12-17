@@ -1,6 +1,6 @@
 /* gba para o Ferrix: core mGBA freestanding. Uso: gba [-w] [-f] ROM.gba
 /* -f: grava "emu=N render=M" (por segundo) em /tmp/gba.fps.
- * -w: janela do rx (quadros em /tmp/gba.fb, teclas em /tmp/gba.keys). Sem -w: tela cheia em /dev/fb0, Esc sai. */
+ * -w: janela do rx (quadros em memoria compartilhada, teclas em /tmp/gba.keys). Sem -w: tela cheia em /dev/fb0, Esc sai. */
 #include "ma_sys.h"
 #include <string.h>
 #include <mgba/core/core.h>
@@ -31,18 +31,23 @@ void ma_heap_area(void** b, size_t* s) {
 	*b = (void*) p; *s = HEAP;
 }
 static uint32_t bar[240 * 160];
+/* q04 (janela): quadros em memoria compartilhada com o rx (chave 0x6742): [0]=contador, 16 bytes de cabecalho, 2 quadros 240x160 de 32 bpp.
+ * Escreve no quadro que o rx NAO esta lendo, publica o contador e manda 1 byte pelo fd 15 (socket do rx) para acordar o rx. */
+static volatile uint32_t* shm;
+static uint32_t* shm_slot(void) { return (uint32_t*) shm + 4 + ((shm[0] + 1) & 1) * 240 * 160; }
+static void shm_pub(void) { __asm__ volatile("" ::: "memory"); shm[0]++; char c = 1; sc(4, 15, &c, 1); }
 /* progresso da leitura: texto no console (tela cheia) ou barra na janela */
-static void progresso(int win, int ofd, int pct) {
+static void progresso(int win, int pct) {
 	if (!win) { char t[] = "\rCarregando o jogo...   0%"; int i = sizeof t - 3, v = pct; do { t[i--] = '0' + v % 10; v /= 10; } while (v); ma_puts(t, sizeof t - 1); return; }
-	if (ofd < 0) return;
+	if (!shm) return;
 	for (int y = 74; y < 86; y++) for (int x = 20; x < 220; x++)
 		bar[y * 240 + x] = (x - 20) < pct * 2 ? 0x3d8bfd : 0x303030;
-	sc(19, ofd, 0, 0); sc(4, ofd, bar, sizeof bar);
+	memcpy(shm_slot(), bar, sizeof bar); shm_pub();
 }
 static void die(const char* m) { ma_puts(m, strlen(m)); ma_exit(1); }
 
 static uint16_t vbuf[240 * 160], prev[240 * 160];
-static uint32_t out[240 * 160], rgb[65536], line[240 * 8];
+static uint32_t rgb[65536], line[240 * 8];
 static void nolog(struct mLogger* l, int c, enum mLogLevel v, const char* f, va_list a) { (void) l; (void) c; (void) v; (void) f; (void) a; }
 static struct mLogger quiet = { nolog, NULL };
 
@@ -92,10 +97,11 @@ int ferrix_main(int* sp) {
 		if ((uint32_t) sc(45, base + size, 0, 0) != base + size) die("gba: sem memoria para a ROM\n");
 		rom = (uint8_t*) base;
 	}
-	int lfd = win ? sc(5, "/tmp/gba.fb", 1, 0) : -1, last = -1;
+	int last = -1;
+	if (win) { int m = sc6(192, 0, 16 + 2 * 240 * 160 * 4, 3, 0x21, 0x6742); if (m < 0 && m > -4096) die("gba: sem memoria compartilhada\n"); shm = (volatile uint32_t*) m; }
 	for (int got = lazy ? size : 0; got < size; ) {
 		int pct = (got >> 10) * 100 / ((size >> 10) + 1);
-		if (pct != last) progresso(win, lfd, last = pct);
+		if (pct != last) progresso(win, last = pct);
 		/* 8 KiB = uma chamada de BIOS: o kernel mascara teclado e mouse durante cada uma */
 		int want = size - got > 8192 ? 8192 : size - got;
 		int n = sc(3, fd, rom + got, want);
@@ -104,7 +110,6 @@ int ferrix_main(int* sp) {
 		sc(158, 0, 0, 0);
 	}
 	sc(6, fd, 0, 0);
-	if (lfd >= 0) sc(6, lfd, 0, 0);
 	if (!win) ma_puts("\n", 1);
 
 	mLogSetDefaultLogger(&quiet);
@@ -126,11 +131,11 @@ int ferrix_main(int* sp) {
 		rgb[c] = ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
 	}
 
-	int ofd = -1, kfd = -1, ev = -1, pitch = 0, s = 1;
+	int kfd = -1, ev = -1, pitch = 0, s = 1;
 	uint8_t* fb = NULL;
 	if (win) {
-		ofd = sc(5, "/tmp/gba.fb", 1, 0); kfd = sc(5, "/tmp/gba.keys", 0, 0);
-		if (ofd < 0 || kfd < 0) die("gba: sem os arquivos da janela\n");
+		kfd = sc(5, "/tmp/gba.keys", 0, 0);
+		if (kfd < 0) die("gba: sem o arquivo de teclas da janela\n");
 	} else {
 		uint32_t v[40], f[17];
 		int ffd = sc(5, "/dev/fb0", 2, 0);
@@ -149,7 +154,6 @@ int ferrix_main(int* sp) {
 	uint16_t keys = 0;
 	uint32_t tgt = us(), fsec = us(), nemu = 0, nrend = 0;
 	int ffps = fpsf ? sc(5, "/tmp/gba.fps", 0x241, 0644) : -1;
-	uint32_t seq = 0;
 	int dsp = sc(5, "/dev/dsp", 1, 0);
 	int skipped = 0, first = 1, late = 0;
 	for (;;) {
@@ -166,8 +170,8 @@ int ferrix_main(int* sp) {
 		}
 		core->setKeys(core, keys & 1023);
 		int32_t behind = (int32_t) (us() - tgt);
-		/* em dia: desenha todos (60/s). Atrasado: pula 1 a cada 2; muito atrasado (janela): 3 a cada 4 */
-		int render = behind < 8000 || skipped >= (!win ? 4 : behind > 100000 ? 3 : 1);
+		/* em dia: desenha todos (60/s). Atrasado: pula 1 a cada 2; bem atrasado (>40 ms): 2 a cada 3; muito (>100 ms): 3 a cada 4 (4 a cada 5 em tela cheia) */
+		int render = behind < 8000 || skipped >= (behind > 100000 ? (win ? 3 : 4) : behind > 40000 ? 2 : 1);
 		gba->video.frameskip = render ? 0 : 1000;
 		gba->video.frameskipCounter = render ? 0 : 1000;
 		core->runFrame(core); nemu++;
@@ -175,11 +179,12 @@ int ferrix_main(int* sp) {
 		if (render) {
 			skipped = 0; nrend++;
 			if (win) {
-				/* quadro igual: nao regrava. O contador depois do quadro avisa o rx que mudou */
+				/* quadro igual: nao publica (o rx so acorda quando ha quadro novo) */
 				if (first || memcmp(prev, vbuf, sizeof vbuf)) {
 					memcpy(prev, vbuf, sizeof vbuf);
-					for (int i = 0; i < 240 * 160; i++) out[i] = rgb[vbuf[i]];
-					seq++; sc(19, ofd, 0, 0); sc(4, ofd, out, sizeof out); sc(4, ofd, &seq, 4);
+					uint32_t* o = shm_slot();
+					for (int i = 0; i < 240 * 160; i++) o[i] = rgb[vbuf[i]];
+					shm_pub();
 				}
 			} else for (int y = 0; y < 160; y++) {
 				/* so vai para o framebuffer a linha que mudou */

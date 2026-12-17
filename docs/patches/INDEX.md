@@ -32,3 +32,9 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 27 · GBA janela 60 fps · sem teto de 30, contador de quadro, desenho pelo Openbox, gba.fps · docs/patches/27-gba-60fps.md
 28 · Som no GBA · init ADI, /dev/dsp, áudio do mGBA · docs/patches/28-som-adi-gba.md
 29 · Som: DMA · pontes PCI, TCSEL, diagnóstico lpib/pico · docs/patches/29-som-dma.md
+q01 · LightDM nítido · JPEG 1280x720 decodificado no kernel (`kcore::image`), fundo montado na RAM, framebuffer do kernel em WC, lago.565 fora do pacote · testado no QEMU, não no 2133
+q02 · Console rápido · rolagem redesenha só as células que mudaram, sem ler o framebuffer · testado no QEMU, não no 2133
+q03 · Velocidade · rx copia/preenche memória por palavras e usa -O2; kcore com opt-level=2 · testado no QEMU, ganho não medido no 2133
+q04 · GBA em janela · quadro em memória compartilhada, rx acorda por quadro (socketpair), ampliação 2x direta · compilado (rx, gba), kernel não compilado aqui · não medido no 2133
+q05 · GBA núcleo e ritmo · gba compilado com -mtune=c3-2, pulo de quadro em degraus (1/2, 2/3, 3/4) em janela e tela cheia · compilado, não medido no 2133
+q06 · QEMU em 1280x720 · kernel prefere 1280x720 quando o BIOS de vídeo é o do QEMU (SeaBIOS), tools/qemu-720.sh · não compilado (sem Rust aqui)

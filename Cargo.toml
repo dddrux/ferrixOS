@@ -17,3 +17,6 @@ opt-level = 3
 
 [profile.dev]
 panic = "abort"
+
+[profile.release.package.kcore]
+opt-level = 2

@@ -2,10 +2,10 @@
 // GBA 240x160 -> janela (vizinho mais proximo). Mapa de colunas montado 1x por chamada (antes: 2 divisoes por pixel); linha de origem repetida = copia da linha ja pronta (rep movsl)
 static short gxm[4096];
 static void gba_draw(int cx,int cy,int cw,int ch){ if(cw<=0||ch<=0)return; int x0=cx>cx0?cx:cx0,x1=cx+cw<cx1?cx+cw:cx1,y0=cy>cy0?cy:cy0,y1=cy+ch<cy1?cy+ch:cy1,n=x1-x0; if(n<=0||y1<=y0||n>4096)return;
-  for(int i=0;i<n;i++)gxm[i]=(x0+i-cx)*240/cw; int ls=-1; u32*pd=0;
+  int x2=cw==480&&ch==320,xo=x0-cx; if(!x2)for(int i=0;i<n;i++)gxm[i]=(x0+i-cx)*240/cw; int ls=-1; u32*pd=0;
   for(int py=y0;py<y1;py++){ int sy=(py-cy)*160/ch; u32*d=scn+py*W+x0;
     if(sy==ls){ u32*s=pd; unsigned c=n; __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(c)::"memory"); }
-    else { const u32*src=gbuf+sy*240; for(int i=0;i<n;i++)d[i]=src[gxm[i]]; ls=sy; }
+    else { const u32*src=gbuf+sy*240; if(x2)for(int i=0;i<n;i++)d[i]=src[(xo+i)>>1]; else for(int i=0;i<n;i++)d[i]=src[gxm[i]]; ls=sy; }
     pd=scn+py*W+x0; } }
 static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
   fill(x,y,w->w,w->h,f?0x2f4468:0x50555c); fill(x+1,y+1,w->w-2,TH-1,f?acc:0x6b727b);

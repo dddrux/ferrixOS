@@ -10,7 +10,7 @@ pub use kcore::fbdev::Mode;
 const W0: usize = 80; const H0: usize = 25; const GW: usize = 8; const GH: usize = 16;
 const PAL: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
                         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
-const WANT: [(u32, u32); 6] = [(1280, 768), (1280, 800), (1024, 768), (1024, 600), (800, 600), (640, 480)];
+const WANT: [(u32, u32); 7] = [(1280, 768), (1280, 800), (1024, 768), (1024, 600), (800, 600), (640, 480), (1280, 720)];   // 1280x720: so o QEMU a prefere (ver find_mode)
 
 struct St { on: bool, m: Mode, scale: usize, ox: usize, oy: usize, w: usize, h: usize, cur: (usize, usize), cur_on: bool, cells: Vec<u16>, wallpaper: Vec<u32>, font: [u8; 256 * GH] }
 static mut ST: St = St { on: false, m: Mode { w: 0, h: 0, bpp: 0, pitch: 0, base: 0 }, scale: 1, ox: 0, oy: 0, w: W0, h: H0, cur: (0, 0), cur_on: true, cells: Vec::new(), wallpaper: Vec::new(), font: [0; 256 * GH] };
@@ -95,6 +95,8 @@ fn find_mode() -> Option<(u32, Mode)> {
     vbe(0x4F00, 0, 0, info as u32)?;
     if rd32(info) != 0x4153_4556 { return None }                       // "VESA"
     let p = rd32(info + 14); let list = ((p >> 16) as usize) * 16 + (p & 0xFFFF) as usize;
+    let oem = rd32(info + 6); let oem = ((oem >> 16) as usize) * 16 + (oem & 0xFFFF) as usize;
+    let qemu = b"SeaBIOS".iter().enumerate().all(|(i, &c)| rd8(oem + i) as u8 == c);   // BIOS de video do QEMU: abre em 1280x720
     let mut best: Option<(usize, u32, Mode)> = None;
     for k in 0..256 {
         let n = rd16(list + k * 2); if n == 0xFFFF { break }
@@ -104,7 +106,7 @@ fn find_mode() -> Option<(u32, Mode)> {
         if (rd8(mi + 31), rd8(mi + 32), rd8(mi + 33), rd8(mi + 34), rd8(mi + 35), rd8(mi + 36)) != (8, 16, 8, 8, 8, 0) { continue }   // BGRX
         let (w, h, base) = (rd16(mi + 18), rd16(mi + 20), rd32(mi + 40));
         if !(0xC000_0000..0xFF80_0000).contains(&base) { continue }
-        let Some(rank) = WANT.iter().position(|&x| x == (w, h)) else { continue };
+        let Some(rank) = WANT.iter().position(|&x| x == (w, h)).map(|r| if qemu && (w, h) == (1280, 720) { 0 } else { r + 1 }) else { continue };
         if best.map_or(true, |(r, _, _)| rank < r) { best = Some((rank, n, Mode { w, h, bpp, pitch: rd16(mi + 16), base })) }
     }
     best.map(|(_, n, m)| (n, m))
@@ -254,16 +256,22 @@ fn draw(row: usize, col: usize) {
         }
     }
 }
-/// Rola `n` linhas para cima copiando linhas de pixels; a de baixo fica com `blank`.
+/// Rola `n` linhas para cima sem ler o framebuffer (ler memoria WC e muito lento): com o engine 2D, ele copia;
+/// sem ele, redesenha pelas celulas so o que mudou.
 pub fn scroll(n: usize, blank: u16) {
     let s = st(); let (w, h) = (s.w, s.h); let (ch, k) = (GH * s.scale, s.scale);
-    s.cells.copy_within(n * w.., 0);
-    let nb = s.cells.len(); for c in &mut s.cells[nb - n * w..] { *c = blank }
-    let bytes = w * GW * k * 4;
-    if !crate::accel::copy(s.ox, s.oy + n * ch, s.ox, s.oy, w * GW * k, (h - n) * ch) {
-        for y in 0..(h - n) * ch { unsafe { core::ptr::copy_nonoverlapping(row_ptr(s.oy + y + n * ch).add(s.ox) as *const u8, row_ptr(s.oy + y).add(s.ox) as *mut u8, bytes) } }
+    let n = n.min(h); let len = s.cells.len();
+    if crate::accel::copy(s.ox, s.oy + n * ch, s.ox, s.oy, w * GW * k, (h - n) * ch) {
+        s.cells.copy_within(n * w.., 0);
+        for c in &mut s.cells[len - n * w..] { *c = blank }
+        for r in h - n..h { for c in 0..w { draw(r, c) } }
+        return
     }
-    for r in h - n..h { for c in 0..w { draw(r, c) } }
+    let cursor = s.cur.0 * w + s.cur.1; // o sublinhado do cursor esta na tela: redesenhar essa celula
+    for i in 0..len {
+        let novo = s.cells.get(i + n * w).copied().unwrap_or(blank); // a origem fica a frente: ainda nao foi sobrescrita
+        if s.cells[i] != novo || i == cursor { s.cells[i] = novo; draw(i / w, i % w) }
+    }
 }
 
 // ---- interface usada por vga.rs (so com `active()`) ----

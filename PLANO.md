@@ -1,5 +1,7 @@
 # PLANO — Ferrix: o que falta depois do P20
 
+**Próximos:** qualidade/velocidade/GBA em `docs/PLANO-QUALIDADE.md` (patches q01–q05).
+
 Esta lista só tem o que **falta**. Ao terminar um patch: apague a seção dele daqui, escreva `docs/patches/NN-nome.md`
 (modelo em `docs/patches/_MODELO.md`) e acrescente uma linha em `docs/patches/INDEX.md`. Regras completas em `prompt.md`.
 Um patch por rodada. Zip = `patch-NN.zip` (NN = número abaixo; `b` = continuação), só com os arquivos alterados. Os patches 1–20 foram entregues; esta lista não está vazia porque vários itens dependem de teste no HP 2133.

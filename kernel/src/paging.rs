@@ -68,7 +68,8 @@ pub fn kernel_fault(va: u32) -> bool {
         let m = master(); let di = (va >> 22) as usize;
         if m.add(di).read() == 0 { let Some(t) = table_get() else { return false }; m.add(di).write(t | P | W) }
         let pt = fp(m.add(di).read() & !0xFFF, 6) as *mut u32; let ti = ((va >> 12) & 0x3FF) as usize;
-        if pt.add(ti).read() == 0 { pt.add(ti).write((va & !0xFFF) | P | W | PCD_PWT) }
+        // o framebuffer vai em write-combining (PWT = entrada 1 do PAT); o resto do MMIO, sem cache
+        if pt.add(ti).read() == 0 { let cache = if crate::fb::wc_for(va) { 0x08 } else { PCD_PWT }; pt.add(ti).write((va & !0xFFF) | P | W | cache) }
         (fp(arch::cr3() & !0xFFF, 7) as *mut u32).add(di).write(m.add(di).read());
     }
     arch::invlpg(va); true
