@@ -476,12 +476,19 @@ bool GBALoadROM(struct GBA* gba, struct VFile* vf) {
 	if (popcount32(gba->memory.romSize) != 1) {
 		// This ROM is either a bad dump or homebrew. Emulate flash cart behavior.
 #ifndef FIXED_ROM_BUFFER
-		void* newRom = anonymousMemoryMap(GBA_SIZE_ROM0);
+		/* Ferrix: heap pequeno; 32 MiB falhava (NULL -> page fault). Usa so a proxima potencia de 2. */
+		size_t fitSize = toPow2(gba->pristineRomSize);
+		if (fitSize < 0x2000) fitSize = 0x2000;
+		void* newRom = anonymousMemoryMap(fitSize);
+		if (!newRom) {
+			mLOG(GBA, WARN, "Couldn't allocate ROM copy");
+			return false;
+		}
 		memcpy(newRom, gba->memory.rom, gba->pristineRomSize);
 		gba->memory.rom = newRom;
 #endif
-		gba->memory.romSize = GBA_SIZE_ROM0;
-		gba->memory.romMask = GBA_SIZE_ROM0 - 1;
+		gba->memory.romSize = fitSize;
+		gba->memory.romMask = fitSize - 1;
 		gba->isPristine = false;
 	}
 	if (gba->cpu && gba->memory.activeRegion >= GBA_REGION_ROM0) {
