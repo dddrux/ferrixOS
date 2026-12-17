@@ -91,20 +91,44 @@ impl tplink_wifi::b43::Hw for B43Hw {
     fn cfg_w32(&mut self, o: u8, v: u32) { crate::pci::write32(self.d.bus, self.d.dev, self.d.func, o, v) }
     fn delay_us(&mut self, us: u32) { crate::hal::delay_us(us) }
 }
-/// Etapa 1 do radio: so o microcodigo. Sem o arquivo no pacote, nao toca no chip.
+/// Le a SPROM (BAR0+0x1000; 0x800 em chipcommon rev >= 31) e resume numa linha. Nao depende da janela do BAR0.
+fn b43_sprom(mmio: *mut u8) -> String {
+    for base in [0x1000usize, 0x800] {
+        // SAFETY: `mmio` mapeia 16 KiB do BAR0 e a SPROM ocupa 128 bytes a partir de `base`.
+        let r = tplink_wifi::sprom::ler(|i| unsafe { (mmio.add(base + i * 2) as *const u16).read_volatile() });
+        match r {
+            Ok(p) => { let m = p.mac; return format!("\nwifi: SPROM rev {} em {:#x}; MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}; boardflags {:08x}", p.rev, base, m[0], m[1], m[2], m[3], m[4], m[5], p.bfl) }
+            Err(e) if base == 0x800 => return format!("\nwifi: SPROM invalida: {:?}", e),
+            Err(_) => {}
+        }
+    }
+    String::new()
+}
+/// Etapas 1 e 2 do radio (microcodigo, initvals, IDs). Sem o arquivo no pacote, nao toca no chip.
 fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
     use tplink_wifi::ssb::Bus;
     let Some(fw) = crate::uland::arquivo("ucode13.fw") else { return "ucode13.fw ausente na imagem".into() };
-    crate::kprintln!("wifi: carregando microcodigo (se travar aqui, gere a imagem sem firmware/)");
+    crate::kprintln!("wifi: carregando firmware (se travar aqui, gere a imagem sem firmware/)");
     crate::klog::flush_quiet();
     let mut janela = SsbBus { d, mmio };
     let antes = janela.window();
     janela.set_window(0x1800_0000 + nucleo as u32 * 0x1000);
-    let r = tplink_wifi::b43::testar_microcodigo(&mut B43Hw { d, mmio }, fw);
+    let tabelas = match (crate::uland::arquivo("b0g0initvals13.fw"), crate::uland::arquivo("b0g0bsinitvals13.fw")) { (Some(a), Some(b)) => Some([a, b]), _ => None };
+    let r = tplink_wifi::b43::testar(&mut B43Hw { d, mmio }, fw, tabelas);
     janela.set_window(antes);
+    let sp = b43_sprom(mmio);
     match r {
-        Ok(v) => format!("microcodigo RESPONDEU: rev {} patch {} data {:04x} hora {:04x}", v.rev, v.patch, v.data, v.hora),
-        Err(e) => format!("microcodigo falhou: {:?}", e),
+        Ok(t) => {
+            let v = t.ucode;
+            let mut s = format!("microcodigo RESPONDEU: rev {} patch {} data {:04x} hora {:04x}", v.rev, v.patch, v.data, v.hora);
+            match t.etapa2 {
+                Some(p) => s += &format!("\nwifi: initvals aplicados; PHY analog {} tipo {} rev {}; radio {:04x} rev {} fab {:03x}", p.analog, p.tipo, p.phy_rev, p.radio, p.radio_rev, p.fabricante),
+                None => s += "\nwifi: initvals ausentes na imagem",
+            }
+            if let Some(q) = t.sonda { s += &format!("\nwifi: PHY OFDM ver {:04x}; reg canal apos 1/6/11: {}/{}/{}", q.ofdm_ver, q.canais[0], q.canais[1], q.canais[2]) }
+            s + &sp
+        }
+        Err(e) => format!("firmware falhou: {:?}{}", e, sp),
     }
 }
 fn wifi_init(d: Option<PciDev>) -> Result<String, String> {

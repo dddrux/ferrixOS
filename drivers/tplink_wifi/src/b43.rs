@@ -1,5 +1,5 @@
-//! BCM4311 (nucleo 802.11 rev 13), etapa 1: liga o nucleo, carrega o microcodigo e le a resposta dele.
-//! Sequencia e registradores conforme b43/ssb do Linux 6.6. Ainda NAO ha radio (initvals, PHY, TX/RX).
+//! BCM4311 (nucleo 802.11 rev 13): liga o nucleo, carrega o microcodigo (etapa 1), aplica os initvals e identifica PHY e radio (etapa 2).
+//! Sequencia e registradores conforme b43/ssb do Linux 6.6. Ainda NAO ha radio (init do PHY, canal, TX/RX).
 //! A janela do BAR0 ja deve apontar para o nucleo 802.11.
 
 pub trait Hw {
@@ -28,6 +28,37 @@ const SHM_UCODE: u32 = 0; const SHM_SHARED: u32 = 1; const SHM_SCRATCH: u32 = 2;
 pub enum Erro { Firmware, SemNucleo, SemResposta(u32), Antigo(u16) }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Versao { pub rev: u16, pub patch: u16, pub data: u16, pub hora: u16 }
+
+const PHY_VER: usize = 0x3E0; const PHY0: usize = 0x3E6; const RADIO_CTL: usize = 0x3F6; const RADIO_HI: usize = 0x3F8; const RADIO_LO: usize = 0x3FA;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhyRadio { pub analog: u8, pub tipo: u8, pub phy_rev: u8, pub fabricante: u16, pub radio: u16, pub radio_rev: u8 }
+pub struct Teste { pub ucode: Versao, pub etapa2: Option<PhyRadio>, pub sonda: Option<crate::phy_g::Sonda> }
+
+/// Percorre um arquivo de initvals ('i', versao 1, contagem BE): registros [offset|0x8000 = 32 bits][valor BE].
+fn initvals(fw: &[u8], mut grava: impl FnMut(usize, u32, bool)) -> Result<(), Erro> {
+    if fw.len() < 8 || fw[0] != b'i' || fw[1] != 1 { return Err(Erro::Firmware) }
+    let mut p = &fw[8..];
+    for _ in 0..u32::from_be_bytes([fw[4], fw[5], fw[6], fw[7]]) {
+        let [a, b, resto @ ..] = p else { return Err(Erro::Firmware) };
+        let off = u16::from_be_bytes([*a, *b]);
+        let (larga, n) = (off & 0x8000 != 0, if off & 0x8000 != 0 { 4 } else { 2 });
+        let off = (off & 0x7FFF) as usize;
+        if resto.len() < n || off >= 0x1000 { return Err(Erro::Firmware) }
+        grava(off, resto[..n].iter().fold(0, |v, &x| v << 8 | x as u32), larga);
+        p = &resto[n..];
+    }
+    if p.is_empty() { Ok(()) } else { Err(Erro::Firmware) }
+}
+
+fn identifica<H: Hw>(h: &mut H, tabelas: [&[u8]; 2]) -> Result<PhyRadio, Erro> {
+    for t in tabelas { initvals(t, |o, v, larga| if larga { h.w32(o, v) } else { h.w16(o, v as u16) })?; }
+    h.w16(PHY0, 0); // liga o bloco analogico
+    let p = h.r16(PHY_VER);
+    h.w16(RADIO_CTL, 1); let _ = h.r16(RADIO_CTL); let lo = h.r16(RADIO_LO) as u32;
+    h.w16(RADIO_CTL, 1); let _ = h.r16(RADIO_CTL); let id = lo | (h.r16(RADIO_HI) as u32) << 16;
+    Ok(PhyRadio { analog: (p >> 12) as u8, tipo: (p >> 8) as u8 & 0xF, phy_rev: p as u8, fabricante: id as u16 & 0xFFF, radio: (id >> 12) as u16, radio_rev: (id >> 28) as u8 })
+}
 
 /// Confere o cabecalho b43 ('u', versao 1, tamanho BE) e devolve o corpo.
 pub fn corpo_ucode(fw: &[u8]) -> Result<&[u8], Erro> {
@@ -83,7 +114,8 @@ fn liga<H: Hw>(h: &mut H) {
 fn shm<H: Hw>(h: &mut H, rota: u32, palavra: u32) { h.w32(SHM_CTL, rota << 16 | palavra); }
 /// Leitura/escrita de 16 bits na memoria compartilhada (`off` em bytes, par).
 fn shm_off<H: Hw>(h: &mut H, off: u32) -> usize { shm(h, SHM_SHARED, off >> 2); if off & 3 == 0 { SHM_DATA } else { SHM_DATA_HI } }
-fn shm_r16<H: Hw>(h: &mut H, off: u32) -> u16 { let r = shm_off(h, off); h.r16(r) }
+pub(crate) fn shm_r16<H: Hw>(h: &mut H, off: u32) -> u16 { let r = shm_off(h, off); h.r16(r) }
+pub(crate) fn shm_w16<H: Hw>(h: &mut H, off: u32, v: u16) { let r = shm_off(h, off); h.w16(r, v) }
 
 fn microcodigo<H: Hw>(h: &mut H, corpo: &[u8]) -> Result<Versao, Erro> {
     h.w32(MACCTL, IHR_EN | SHM_EN | GMODE | INFRA);
@@ -102,14 +134,15 @@ fn microcodigo<H: Hw>(h: &mut H, corpo: &[u8]) -> Result<Versao, Erro> {
     Ok(v)
 }
 
-/// Etapa 1 completa. O nucleo volta desligado ao final, com ou sem sucesso.
-pub fn testar_microcodigo<H: Hw>(h: &mut H, fw: &[u8]) -> Result<Versao, Erro> {
+/// Etapa 1 e, se `tabelas` (initvals, bsinitvals) vier, a 2. O nucleo volta desligado ao final, com ou sem sucesso.
+pub fn testar<H: Hw>(h: &mut H, fw: &[u8], tabelas: Option<[&[u8]; 2]>) -> Result<Teste, Erro> {
     let corpo = corpo_ucode(fw)?;
+    for t in tabelas.iter().flatten() { initvals(t, |_, _, _| {})?; } // valida antes de tocar no chip
     cristal(h);
     if h.r32(TMSLOW) == !0 { return Err(Erro::SemNucleo) }
     liga(h);
     let c = h.r32(MACCTL); h.w32(MACCTL, c | GMODE | IHR_EN);
-    let r = microcodigo(h, corpo);
+    let r = microcodigo(h, corpo).and_then(|ucode| { let etapa2 = match tabelas { Some(t) => Some(identifica(h, t)?), None => None }; let sonda = etapa2.map(|_| crate::phy_g::sonda(h)); Ok(Teste { ucode, etapa2, sonda }) });
     let c = h.r32(MACCTL); h.w32(MACCTL, c & !PSM_RUN);
     desliga(h, 0);
     r
@@ -117,29 +150,30 @@ pub fn testar_microcodigo<H: Hw>(h: &mut H, fw: &[u8]) -> Result<Versao, Erro> {
 
 #[cfg(test)] mod tests {
     use super::*;
-    struct Fake { macctl: u32, tms: u32, shm: u32, up: Vec<u32>, irq: u32, mudo: bool }
+    struct Fake { macctl: u32, tms: u32, shm: u32, up: Vec<u32>, iv: Vec<(usize, u32)>, irq: u32, mudo: bool }
     impl Hw for Fake {
-        fn r16(&mut self, o: usize) -> u16 { match (self.shm, o) { (0x1_0000, SHM_DATA) => 410, (0x1_0000, SHM_DATA_HI) => 2160, _ => 0 } }
+        fn r16(&mut self, o: usize) -> u16 { match (self.shm, o) { (0x1_0000, SHM_DATA) => 410, (0x1_0000, SHM_DATA_HI) => 2160, (_, PHY_VER) => 0x4208, (_, RADIO_LO) => 0x017F, (_, RADIO_HI) => 0x8205, _ => 0 } }
         fn r32(&mut self, o: usize) -> u32 { match o { MACCTL => self.macctl, IRQ_REASON => self.irq, TMSLOW => self.tms, _ => 0 } }
-        fn w16(&mut self, _: usize, _: u16) {}
+        fn w16(&mut self, o: usize, v: u16) { if o == 0x20 { self.iv.push((o, v as u32)) } }
         fn w32(&mut self, o: usize, v: u32) {
             match o {
                 MACCTL => { if v & PSM_RUN != 0 && !self.mudo && !self.up.is_empty() { self.irq = 1 } self.macctl = v }
                 IRQ_REASON => self.irq &= !v, TMSLOW => self.tms = v, SHM_CTL => self.shm = v,
-                SHM_DATA if self.shm == 0x100_0000 => self.up.push(v), _ => {}
+                SHM_DATA if self.shm == 0x100_0000 => self.up.push(v), 0x40 => self.iv.push((o, v)), _ => {}
             }
         }
         fn cfg_r32(&mut self, _: u8) -> u32 { 0 }
         fn cfg_w32(&mut self, _: u8, _: u32) {}
         fn delay_us(&mut self, _: u32) {}
     }
-    fn fake(mudo: bool) -> Fake { Fake { macctl: 0, tms: T_RESET, shm: 0, up: vec![], irq: 0, mudo } }
+    fn fake(mudo: bool) -> Fake { Fake { macctl: 0, tms: T_RESET, shm: 0, up: vec![], iv: vec![], irq: 0, mudo } }
     const FW: [u8; 16] = [b'u', 1, 0, 0, 0, 0, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8];
+    const IV: [u8; 18] = [b'i', 1, 0, 0, 0, 0, 0, 2, 0, 0x20, 0x12, 0x34, 0x80, 0x40, 0xAA, 0xBB, 0xCC, 0xDD];
     #[test] fn carrega_le_versao_e_desliga() {
-        let mut f = fake(false); let v = testar_microcodigo(&mut f, &FW).unwrap();
-        assert_eq!((v.rev, v.patch), (410, 2160)); assert_eq!(f.up, [0x0102_0304, 0x0506_0708]);
+        let mut f = fake(false); let v = testar(&mut f, &FW, Some([&IV, &IV])).unwrap();
+        assert_eq!((v.ucode.rev, v.ucode.patch), (410, 2160)); let p = v.etapa2.unwrap(); assert_eq!((p.tipo, p.phy_rev, p.fabricante, p.radio, p.radio_rev), (2, 8, 0x17F, 0x2050, 8)); assert_eq!(f.iv, [(0x20, 0x1234), (0x40, 0xAABB_CCDD), (0x20, 0x1234), (0x40, 0xAABB_CCDD)]); assert_eq!(f.up, [0x0102_0304, 0x0506_0708]);
         assert!(f.tms & T_RESET != 0 && f.macctl & PSM_RUN == 0);
     }
-    #[test] fn sem_resposta() { assert_eq!(testar_microcodigo(&mut fake(true), &FW), Err(Erro::SemResposta(0))); }
+    #[test] fn sem_resposta() { assert_eq!(testar(&mut fake(true), &FW, None).err(), Some(Erro::SemResposta(0))); }
     #[test] fn rejeita_arquivo_cortado() { assert_eq!(corpo_ucode(&FW[..12]), Err(Erro::Firmware)); }
 }

@@ -11,3 +11,5 @@ pub mod phy;
 pub mod scan;
 pub mod ssb;
 pub mod b43;
+pub mod sprom;
+pub mod phy_g;
