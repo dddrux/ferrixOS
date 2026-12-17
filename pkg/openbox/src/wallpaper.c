@@ -89,6 +89,9 @@ static int pwr; /* 0 normal, 1 desligando, 2 reiniciando, 3 suspenso (tela preta
 static int render_jogo(void){ if(!nz||menu_open||mconf.on||pwr)return 0; Win*w=&ws[zo[nz-1]]; if(w->type!=T_GBA||w->min)return 0;
   int x=w->x+2,y=w->y+TH,cw=w->w-4,ch=w->h-TH-2; if(dx0<x||dy0<y||dx1>x+cw||dy1>y+ch||dy1>H-PH)return 0;
   gba_draw(x,y,cw,ch); blit(dx0,dy0,dx1,dy1); dx1=dx0=0; return 1; }
+static void senha_desenha(void){ int x=W/2-200,y=H/2-55; char m[64]; for(int i=0;i<sn.n;i++)m[i]='*'; m[sn.n]=0;
+  fill(x,y,400,110,0x2b303b); text(x+12,y+10,"Senha da rede",0xffffff,-1,1); text(x+150,y+10,sn.ssid,0x7fd0ff,-1,1);
+  fill(x+12,y+36,376,26,0x11151c); text(x+18,y+41,m,0xffffff,-1,1); text(x+12,y+80,"Enter conecta (min. 8) - Esc cancela",0x9aa4b2,-1,1); }
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   if(render_jogo())return;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
@@ -96,6 +99,7 @@ static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   if(ilive){ icon32(W-70,20,IC32_INST); text(W-94,56,"Instalador",0xffffff,-1,1); }
   for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); if(menu_open)draw_menu();
   if(mconf.on)modo_desenha();
+  if(sn.on)senha_desenha();
   if(pwr){ fill(0,0,W,H,0); if(pwr<3){ const char*m=pwr==1?"Desligando...":"Reiniciando..."; text(W/2-txw(m)/2,H/2-8,m,0xffffff,-1,1); } }
   S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }

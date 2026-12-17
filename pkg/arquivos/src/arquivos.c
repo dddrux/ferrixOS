@@ -9,7 +9,8 @@ static void fm_go(Fm*f,const char*p){ char t[96]; scpy(t,p,96); scpy(f->prev,f->
 static void fm_cd(Fm*f,const char*nm){ int l=slen(f->path); scpy(f->prev,f->path,96);
   if(seq(nm,"..")){ while(l>1&&f->path[l-1]!='/')l--; if(l>1)l--; f->path[l]=0; } else { if(l>1)f->path[l++]='/'; scpy(f->path+l,nm,96-l); } fm_load(f); }
 static void fm_full(Fm*f,int k,char*o){ scpy(o,f->path,96); if(slen(o)>1)scat(o,"/",96); scat(o,f->n[k],96); }
-static void fm_open(Fm*f,int k){ if(f->d[k]){fm_cd(f,f->n[k]);return;} static char t[96]; fm_full(f,k,t); pend=t; add_win(T_NOTES); }
+static void ac_go(Fm*f,const char*p,int app);
+static void fm_open(Fm*f,int k){ if(f->d[k]){fm_cd(f,f->n[k]);return;} static char t[96]; fm_full(f,k,t); ac_go(f,t,-1); }
 // apaga arquivo ou pasta inteira: reabre a pasta a cada item, pois apagar muda as posicoes
 static int rm_tree(const char*p,int depth){ long fd=S2(5,p,0); if(fd<0||depth>6)return -1; char buf[512]; long n=S3(220,fd,buf,sizeof buf);
   if(n<0){ S1(6,fd); return (int)S1(10,p); }

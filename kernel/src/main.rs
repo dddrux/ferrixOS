@@ -10,7 +10,7 @@ mod arch;
 mod bios;
 mod console;
 mod diag;
-mod drv;
+mod drv; mod e1000;
 mod hal;
 mod installer;
 #[path = "../../abi/kapi.rs"] pub mod kapi;

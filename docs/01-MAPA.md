@@ -57,3 +57,4 @@
 - P02: `kcore/src/datapack.rs` (pacote FXDT) + `kernel/src/uland.rs` (`load`/`bins`) + `tools/mkimage` (`@nome=arquivo`) · `kcore/src/clock.rs` (TSC→µs) + `kernel/src/pit.rs` (micros, timer fino RTC) + `task::sleep_us`/`yield_cheap`.
 - P03: `kcore/src/image.rs` (`cover_row`) · `fb::put_row` · `dm.rs background()` · `uland::lago()` · `pkg/openbox/src/wallpaper.c` (só foto/ppm) · `tools/mkwall.py` gera `userland/wall.jpg` + `userland/lago.565`.
 - P04: `tools/mkfont.py` → `userland/fonte-*.bin` (incbin no `rx.c`: `gal/ab/uadv/txw/gch/text`).
+- P16: `pkg/arquivos/src/assoc.h` (tabela ext→app, pura) + `abrircom.c` (E/S, submenu `m_ow`, `ac_go`) · teste `tests/assoc_test.c`.

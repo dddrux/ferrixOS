@@ -16,9 +16,9 @@ userland:
 	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -Wl,-z,noseparate-code -mgeneral-regs-only -Os -w -o userland/rx.elf userland/rx.c
 	strip -s -R .comment -R .note.gnu.build-id -R .eh_frame -R .note.gnu.property userland/rx.elf
 
-$(OUT)/ferrix.img: FORCE
+# rx.elf e sempre recompilado: um binario velho deixava o menu Iniciar sem as opcoes novas
+$(OUT)/ferrix.img: FORCE userland
 	@mkdir -p $(OUT)
-	@test -f userland/rx.elf || $(MAKE) -s userland
 	cargo build -q --release -p ferrix-boot --target $(TARGET) $(BUILDSTD)
 	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFEATURES)
 	objcopy -O binary $(REL)/ferrix-boot $(OUT)/boot.bin

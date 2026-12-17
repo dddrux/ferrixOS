@@ -6,7 +6,7 @@ const Z4: [u8; 4] = [0; 4];
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum DhcpSt { Idle, Discover, Request, Bound }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum TcpState { Closed, Connecting, Open }
 
-struct Dhcp { st: DhcpSt, xid: u32, t0: u32, server: [u8; 4], offer: [u8; 4], first: bool }
+struct Dhcp { st: DhcpSt, xid: u32, t0: u32, server: [u8; 4], offer: [u8; 4], first: bool, lease_ms: u32, t_bound: u32 }
 struct DnsQ { active: bool, id: u16, name: [u8; 64], n: usize, t0: u32, res: Option<[u8; 4]>, tries: u8 }
 pub struct Tcp {
     state: TcpState, lport: u16, rip: [u8; 4], rport: u16, una: u32, nxt: u32, rcv: u32,
@@ -16,12 +16,15 @@ pub struct Tcp {
 pub struct Stack {
     pub mac: [u8; 6], pub ip: [u8; 4], pub mask: [u8; 4], pub gw: [u8; 4], pub dns: [u8; 4],
     now: u32, arp: [([u8; 4], [u8; 6]); 8], arp_i: usize, ipid: u16, dhcp: Dhcp, dnsq: DnsQ, pub ping_ok: bool, pub tcp: Tcp,
+    cache: [Cached; 8], cache_i: usize,
 }
+#[derive(Clone, Copy)] struct Cached { name: [u8; 64], n: usize, ip: [u8; 4], t0: u32, ttl_ms: u32 }
 
 impl Stack {
     pub fn new(mac: [u8; 6]) -> Stack {
         Stack { mac, ip: Z4, mask: Z4, gw: Z4, dns: Z4, now: 0, arp: [(Z4, [0; 6]); 8], arp_i: 0, ipid: 1,
-            dhcp: Dhcp { st: DhcpSt::Idle, xid: 0, t0: 0, server: Z4, offer: Z4, first: true },
+            dhcp: Dhcp { st: DhcpSt::Idle, xid: 0, t0: 0, server: Z4, offer: Z4, first: true, lease_ms: 0, t_bound: 0 },
+            cache: [Cached { name: [0; 64], n: 0, ip: Z4, t0: 0, ttl_ms: 0 }; 8], cache_i: 0,
             dnsq: DnsQ { active: false, id: 0, name: [0; 64], n: 0, t0: 0, res: None, tries: 0 }, ping_ok: false,
             tcp: Tcp { state: TcpState::Closed, lport: 0, rip: Z4, rport: 0, una: 0, nxt: 0, rcv: 0, txb: [0; 2048], txn: 0, txs: 0, sent: false, t_last: 0, tries: 0,
                 rxb: [0; 8192], rxh: 0, rxn: 0, fin_rx: false, fin_want: false, fin_sent: false, fin_acked: false, err: false } }
@@ -100,20 +103,26 @@ impl Stack {
         self.now = now;
         if matches!(self.dhcp.st, DhcpSt::Discover | DhcpSt::Request) && (self.dhcp.first || now.wrapping_sub(self.dhcp.t0) >= 2500) {
             self.dhcp.first = false; self.dhcp.t0 = now; self.dhcp_send(if self.dhcp.st == DhcpSt::Discover { 1 } else { 3 }, tx) }
+        if self.dhcp.st == DhcpSt::Bound && self.dhcp.lease_ms > 0 {
+            let age = now.wrapping_sub(self.dhcp.t_bound);
+            if age >= self.dhcp.lease_ms { self.dhcp_start(now) }                       // venceu: comeca de novo
+            else if age >= self.dhcp.lease_ms / 2 && now.wrapping_sub(self.dhcp.t0) >= 30_000 { self.dhcp.t0 = now; self.dhcp_send(3, tx) }   // renova (T1)
+        }
         if self.dnsq.active && self.dnsq.res.is_none() && now.wrapping_sub(self.dnsq.t0) >= 1000 { if self.dnsq.tries >= 5 { self.dnsq.active = false } else { self.dnsq.tries += 1; self.dnsq.t0 = now; self.dns_send(tx) } }
         self.tcp_poll(tx);
     }
 
     // ---------- DHCP ----------
     pub fn dhcp_start(&mut self, now: u32) {
-        self.ip = Z4; self.mask = Z4; self.gw = Z4; self.dns = Z4; self.dhcp.st = DhcpSt::Discover; self.dhcp.first = true; self.dhcp.t0 = now;
+        self.ip = Z4; self.mask = Z4; self.gw = Z4; self.dns = Z4; self.dhcp.st = DhcpSt::Discover; self.dhcp.first = true; self.dhcp.t0 = now; self.dhcp.lease_ms = 0; for c in self.cache.iter_mut() { c.n = 0 }
         self.dhcp.xid = now ^ u32::from_be_bytes([self.mac[2], self.mac[3], self.mac[4], self.mac[5]]) ^ 0x4658_0000;
     }
     fn dhcp_send(&mut self, kind: u8, tx: Tx) {
         let mut d = [0u8; 300]; d[0] = 1; d[1] = 1; d[2] = 6; put32(&mut d, 4, self.dhcp.xid); put16(&mut d, 10, 0x8000); d[28..34].copy_from_slice(&self.mac);
         d[236..240].copy_from_slice(&[99, 130, 83, 99]); let mut o = 240;
         d[o..o + 3].copy_from_slice(&[53, 1, kind]); o += 3;
-        if kind == 3 { d[o] = 50; d[o + 1] = 4; d[o + 2..o + 6].copy_from_slice(&self.dhcp.offer); o += 6; d[o] = 54; d[o + 1] = 4; d[o + 2..o + 6].copy_from_slice(&self.dhcp.server); o += 6 }
+        if self.ip != Z4 { d[12..16].copy_from_slice(&self.ip) }        // renovacao: ciaddr, sem opcoes 50/54
+        else if kind == 3 { d[o] = 50; d[o + 1] = 4; d[o + 2..o + 6].copy_from_slice(&self.dhcp.offer); o += 6; d[o] = 54; d[o + 1] = 4; d[o + 2..o + 6].copy_from_slice(&self.dhcp.server); o += 6 }
         d[o..o + 5].copy_from_slice(&[55, 3, 1, 3, 6]); o += 5; d[o] = 255; o += 1;
         let dd = d; self.udp_send([255; 4], 68, 67, &dd[..o.max(300)], tx);
     }
@@ -123,10 +132,15 @@ impl Stack {
         while i + 1 < d.len() && d[i] != 255 { if d[i] == 0 { i += 1; continue } let (c, l) = (d[i], d[i + 1] as usize); if i + 2 + l > d.len() { break } let v = &d[i + 2..i + 2 + l];
             match c { 53 if l == 1 => kind = v[0], 54 if l == 4 => srv.copy_from_slice(v), 1 if l == 4 => mask.copy_from_slice(v), 3 if l >= 4 => gw.copy_from_slice(&v[..4]), 6 if l >= 4 => dns.copy_from_slice(&v[..4]), _ => {} } i += 2 + l }
         let yi = [d[16], d[17], d[18], d[19]];
+        let mut lease = 0u32; let mut i = 240;
+        while i + 1 < d.len() && d[i] != 255 { if d[i] == 0 { i += 1; continue } let l = d[i + 1] as usize; if i + 2 + l > d.len() { break } if d[i] == 51 && l == 4 { lease = be32(d, i + 2) } i += 2 + l }
+        let lease_ms = lease.min(1_000_000) * 1000;
         match (self.dhcp.st, kind) {
             (DhcpSt::Discover, 2) => { self.dhcp.offer = yi; self.dhcp.server = srv; self.dhcp.st = DhcpSt::Request; self.dhcp.t0 = self.now; self.dhcp_send(3, tx) }
-            (DhcpSt::Request, 5) => { self.ip = yi; self.mask = if mask == Z4 { [255, 255, 255, 0] } else { mask }; self.gw = gw; self.dns = if dns == Z4 { gw } else { dns }; self.dhcp.st = DhcpSt::Bound;
+            (DhcpSt::Request, 5) => { self.ip = yi; self.mask = if mask == Z4 { [255, 255, 255, 0] } else { mask }; self.gw = gw; self.dns = if dns == Z4 { gw } else { dns }; self.dhcp.st = DhcpSt::Bound; self.dhcp.lease_ms = lease_ms; self.dhcp.t_bound = self.now;
                 if gw != Z4 { self.arp_pkt(1, [0; 6], gw, tx) } }
+            (DhcpSt::Bound, 5) => { self.dhcp.t_bound = self.now; if lease_ms > 0 { self.dhcp.lease_ms = lease_ms } }
+            (DhcpSt::Bound, 6) => { let now = self.now; self.dhcp_start(now) }
             (DhcpSt::Request, 6) => { self.dhcp.st = DhcpSt::Discover; self.dhcp.first = true }
             _ => {}
         }
@@ -136,6 +150,8 @@ impl Stack {
     pub fn dns_query(&mut self, name: &str, now: u32, tx: Tx) -> bool {
         let n = name.len(); if n == 0 || n > 63 { return false }
         self.dnsq.name[..n].copy_from_slice(name.as_bytes()); self.dnsq.n = n; self.dnsq.id = (now as u16) ^ 0x4658; self.dnsq.res = None; self.dnsq.active = true; self.dnsq.tries = 0; self.dnsq.t0 = now;
+        let hit = self.cache.iter().find(|c| c.n == n && c.name[..n].eq_ignore_ascii_case(name.as_bytes()) && now.wrapping_sub(c.t0) < c.ttl_ms).map(|c| c.ip);
+        if let Some(ip) = hit { self.dnsq.res = Some(ip); self.dnsq.active = false; return true }
         self.dns_send(tx); true
     }
     pub fn dns_result(&self) -> Option<[u8; 4]> { self.dnsq.res }
@@ -151,7 +167,11 @@ impl Stack {
         let mut i = 12; for _ in 0..be16(d, 4) { i = match skip(i) { Some(x) => x + 4, None => return } }
         for _ in 0..be16(d, 6) { i = match skip(i) { Some(x) => x, None => return }; if i + 10 > d.len() { return }
             let (t, l) = (be16(d, i), be16(d, i + 8) as usize); i += 10; if i + l > d.len() { return }
-            if t == 1 && l == 4 { self.dnsq.res = Some([d[i], d[i + 1], d[i + 2], d[i + 3]]); return } i += l }
+            if t == 1 && l == 4 {
+                let ip = [d[i], d[i + 1], d[i + 2], d[i + 3]]; self.dnsq.res = Some(ip);
+                let ttl_ms = be32(d, i - 6).min(3600) * 1000;
+                self.cache[self.cache_i % 8] = Cached { name: self.dnsq.name, n: self.dnsq.n, ip, t0: self.now, ttl_ms }; self.cache_i += 1;
+                return } i += l }
     }
 
     // ---------- ICMP ----------
@@ -206,7 +226,8 @@ impl Stack {
         let now = self.now; let st = self.tcp.state;
         if st == TcpState::Connecting && now.wrapping_sub(self.tcp.t_last) >= 1000 { if self.tcp.tries >= 5 { self.tcp.state = TcpState::Closed; self.tcp.err = true } else { self.tcp.tries += 1; self.tcp.t_last = now; let s = self.tcp.una; self.tcp_seg(0x02, s, 0, tx) } }
         if st != TcpState::Open { return }
-        let t = &mut self.tcp; let due = !t.sent || now.wrapping_sub(t.t_last) >= 1000;
+        let t = &mut self.tcp; let due = !t.sent || now.wrapping_sub(t.t_last) >= 1000u32 << t.tries.min(3);       // recuo exponencial
+        if t.txn > 0 && t.sent && due { if t.tries >= 6 { t.state = TcpState::Closed; t.err = true; return } t.tries += 1 }
         if t.txn > 0 && due { let n = t.txn.min(1000); t.sent = true; t.txs = n; t.t_last = now; t.nxt = t.una.wrapping_add(n as u32); let s = t.una; self.tcp_seg(0x18, s, n, tx) }
         else if t.txn == 0 && t.fin_want && !t.fin_acked && (!t.fin_sent || now.wrapping_sub(t.t_last) >= 1000) { t.fin_sent = true; t.t_last = now; t.nxt = t.una.wrapping_add(1); let s = t.una; self.tcp_seg(0x11, s, 0, tx) }
         else if t.fin_rx && t.fin_acked { t.state = TcpState::Closed }

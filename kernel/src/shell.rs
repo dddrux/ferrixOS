@@ -198,6 +198,8 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         "ping" => { w!(o, "{}", crate::net::cmd_ping(args.first().copied().unwrap_or(""))) }
         "wifi" => { w!(o, "{}", crate::net::cmd_wifi(a)) }
         "nslookup" => { w!(o, "{}", crate::net::cmd_nslookup(args.first().copied().unwrap_or(""))) }
+        "get" | "curl" => { w!(o, "{}", crate::net::cmd_get(args.first().copied().unwrap_or(""))) }
+        "route" => { w!(o, "{}", crate::net::cmd_route()) }
         "browse" => { w!(o, "{}", crate::net::cmd_browse(args.first().copied().unwrap_or(""))) }
         "neofetch" => {
             let b = boot();

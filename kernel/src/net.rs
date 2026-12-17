@@ -42,21 +42,27 @@ kmodule!(NET_MOD, Module { name: "net", kind: Kind::Misc, prio: 30, pci: &[], in
 use alloc::boxed::Box;
 pub trait Nic: Send { fn mac(&self) -> [u8; 6]; fn send(&mut self, f: &[u8]); fn recv(&mut self, buf: &mut [u8]) -> Option<usize>;
     /// Placas Wi-Fi devolvem `Some(self)`; placas de cabo mantem o padrao.
-    fn wifi(&mut self) -> Option<&mut dyn Radio> { None } }
+    fn wifi(&mut self) -> Option<&mut dyn Radio> { None }
+    /// Placas de cabo devolvem `Some(enlace ativo)`; a pilha refaz o DHCP quando o cabo volta.
+    fn link(&mut self) -> Option<bool> { None } }
 /// Controle do radio Wi-Fi (parte 3). Nao pode bloquear (roda no IRQ0). `scan`/`connect` devem mudar `state()` na hora (Scan/Conn);
 /// no fim: Up (associado e com chaves), ou Down (falhou/desconectou). `take_aps` devolve a lista uma vez ao fim do scan.
 pub trait Radio { fn scan(&mut self); fn connect(&mut self, ssid: &str, pass: &str); fn disconnect(&mut self);
     fn state(&self) -> St; fn ssid(&self) -> String; fn take_aps(&mut self) -> Option<Vec<Ap>>; }
-struct Net { nic: Box<dyn Nic>, st: Box<knet::Stack>, buf: [u8; 1600], last: (St, [u8; 4]) }
+struct Net { nic: Box<dyn Nic>, st: Box<knet::Stack>, buf: [u8; 1600], last: (St, [u8; 4]), link: bool, t_link: u32 }
 static NET: IrqLock<Option<Box<Net>>> = IrqLock::new(None);
 fn now_ms() -> u32 { crate::pit::ticks().wrapping_mul(1000 / crate::pit::HZ) }
-pub fn attach(mut nic: Box<dyn Nic>) { if nic.wifi().is_some() { set_state(St::Down, "", [0; 4]) } let st = Box::new(knet::Stack::new(nic.mac())); NET.lock(|n| *n = Some(Box::new(Net { nic, st, buf: [0; 1600], last: (St::Down, [0; 4]) }))) }
+pub fn attach(mut nic: Box<dyn Nic>) { if nic.wifi().is_some() { set_state(St::Down, "", [0; 4]) } let st = Box::new(knet::Stack::new(nic.mac())); NET.lock(|n| *n = Some(Box::new(Net { nic, st, buf: [0; 1600], last: (St::Down, [0; 4]), link: false, t_link: 0 }))) }
 pub fn present() -> bool { NET.lock(|n| n.is_some()) }
 /// Chamada pelo timer (IRQ0, a cada 20 ms): drena a placa para a pilha e roda os temporizadores (DHCP, ARP, TCP, DNS).
 pub fn poll() {
     NET.lock(|n| {
         let Some(n) = n else { return };
-        let Net { nic, st, buf, last } = &mut **n; let now = now_ms();
+        let Net { nic, st, buf, last, link, t_link } = &mut **n; let now = now_ms();
+        if now.wrapping_sub(*t_link) >= 1000 {
+            *t_link = now;
+            if let Some(up) = nic.link() { if up && !*link { st.dhcp_start(now) } *link = up; }
+        }
         while let Some(len) = nic.recv(&mut buf[..]) { st.rx(&buf[..len], now, &mut |f: &[u8]| nic.send(f)); }
         st.poll(now, &mut |f: &[u8]| nic.send(f));
         if let Some(r) = nic.wifi() { radio_step(r, st, last, now); }
@@ -202,7 +208,18 @@ fn html_to_text(body: &[u8], limit: usize) -> String {
 
 /// Navegador textual experimental: HTTP/1.x sem TLS, limitado a 8 KiB por resposta.
 /// Suporta corpo Content-Length e Transfer-Encoding: chunked; redirects e HTTPS nao sao suportados.
-pub fn cmd_browse(url: &str) -> String {
+pub fn cmd_browse(url: &str) -> String { http(url, false) }
+/// `get`/`curl`: igual ao browse, mas devolve o corpo cru (da para redirecionar para um arquivo).
+pub fn cmd_get(url: &str) -> String { http(url, true) }
+pub fn cmd_route() -> String {
+    with(|s, _| {
+        if !s.configured() { return "sem rota (sem IP; tente dhcp)\n".to_string() }
+        let net = [s.ip[0] & s.mask[0], s.ip[1] & s.mask[1], s.ip[2] & s.mask[2], s.ip[3] & s.mask[3]];
+        format!("destino          via              mascara\n{:<16} direto           {}\ndefault          {:<16} 0.0.0.0\n", ip4(net), ip4(s.mask), ip4(s.gw))
+    }).unwrap_or_else(|| NONE.to_string())
+}
+fn http(url: &str, raw_body: bool) -> String {
+    let url_owned; let url = if url.contains("://") { url } else { url_owned = format!("http://{}", url); &url_owned };
     if url.len() > 512 { return "browse: URL excede 512 bytes\n".to_string() }
     let raw = match url.strip_prefix("http://") { Some(v) => v, None => return "browse: somente http:// e suportado (HTTPS ainda nao implementado)\n".to_string() };
     let split = raw.find('/').unwrap_or(raw.len());
@@ -249,7 +266,7 @@ pub fn cmd_browse(url: &str) -> String {
     if (300..400).contains(&code) { return format!("browse: redirecionamento HTTP {} (ainda nao seguido automaticamente)\n", code) }
     if code == 0 { return "browse: codigo HTTP invalido\n".to_string() }
     let lower = headers.to_ascii_lowercase();
-    if lower.contains("content-type: image/") || lower.contains("content-type: application/octet-stream") {
+    if !raw_body && (lower.contains("content-type: image/") || lower.contains("content-type: application/octet-stream")) {
         return format!("browse: conteudo binario nao exibivel ({})\n", status)
     }
     let mut body = response[body_at..].to_vec();
@@ -258,6 +275,7 @@ pub fn cmd_browse(url: &str) -> String {
     } else if let Some(line) = lower.lines().find(|l| l.starts_with("content-length:")) {
         if let Ok(n) = line[15..].trim().parse::<usize>() { if n > body.len() && !truncated { return "browse: resposta HTTP incompleta\n".to_string() } body.truncate(n); }
     }
+    if raw_body { return format!("{}{}", String::from_utf8_lossy(&body), if truncated { "\n[cortado em 8 KiB]\n" } else { "" }) }
     let text = html_to_text(&body, 6000);
     if text.is_empty() { format!("{}\nbrowse: pagina sem texto legivel\n", status) }
     else { format!("{}\n{}\n", status, text) }

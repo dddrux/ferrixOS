@@ -14,7 +14,8 @@ static const MI m_acc[]={{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_C
 static const MI m_sys[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Gerenciador de Tarefas",IC_TASKS,A_TASKS,0},{0}};
 static const MI m_win[]={{"Maximizar/Restaurar",IC_UP,A_WMAX,0},{"Minimizar",IC_BACK,A_WMIN,0},{"-",0,0,0},{"Fechar",IC_DEL,A_WCLOSE,0},{0}};
 // menu do botao direito no app de arquivos (acoes 150..155)
-static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{"-",0,0,0},{"Restaurar (lixeira)",IC_UP,157,0},{"Esvaziar lixeira",IC_DEL,158,0},{0}};
+static MI m_ow[12];
+static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"Abrir com",IC_FILES,0,m_ow},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{"-",0,0,0},{"Restaurar (lixeira)",IC_UP,157,0},{"Esvaziar lixeira",IC_DEL,158,0},{0}};
 static const u8 dic[3]={IC32_HOME,IC32_TERM,IC32_NOTES}; static int dpx[3]={64,64,64},dpy[3]={24,112,200},dsel=-1,dmv; static const char*dlb[3]={"Home","Terminal","Notas"};
 static const MI m_gba[]={{"Sonic Advance",IC_GAME,A_GBA,0},{"Sonic Advance 2",IC_GAME,A_GBA2,0},{0}};
 static const MI m_f3d[]={{"Cubo",IC_GAME,A_F3D1,0},{"Corredor",IC_GAME,A_F3D2,0},{0}};

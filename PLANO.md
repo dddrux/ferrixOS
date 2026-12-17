@@ -21,18 +21,13 @@ tudo é testado no PC por `cargo test` (kcore/knet/kwifi/drivers) e `gcc` (userl
 - Carregável como módulo do kernel/userland, `/dev/f3d` ou biblioteca estática; backend do `pkg/tinygl` sobre o F3D (para portar jogos GL simples); modo jogo do `rx` (P09) como saída; demos (cubo, corredor, GBA com filtro).
 - Aceite: demo 3D em tela cheia ≥ 30 fps no 2133 em 800×480.
 
-## P15 — Configurações ampliadas
-- Páginas: Aparência (tema/cores/fonte), Tela (xrandr), Som, Energia (suspensão/tampa/ventoinha), Teclado (layout/repetição), Mouse, Rede, Data/hora, Aplicativos padrão, Atualizações (pkg), Sistema/Sobre (CPU, RAM, disco, versões).
-- Aceite: todas as páginas abrem, salvam em `/home/live/.config` e reaplicam no boot.
+## P16b — Interface melhor (o que sobrou do P16)
+- (P16 feito: "Abrir com" — ver `docs/patches/16-abrir-com.md`.) Falta: tema coeso (cantos, sombras leves, ícones novos), barra de tarefas e menu Iniciar com busca e categorias, animações curtas sem custar CPU, janelas com redimensionar/snap, visualizador de imagens (hoje só `.ppm` vira papel de parede).
+- Aceite: capturas do QEMU antes/depois; sem queda de fps no GBA; `make -s` e `make userland` ok.
 
-## P16 — Interface melhor + "Abrir com"
-- Tema coeso (cantos, sombras leves, ícones novos, barra de tarefas e menu Iniciar com busca e categorias, animações curtas sem custar CPU), janelas com redimensionar/snap.
-- Menu de contexto de arquivo com **Abrir com ▸** (seta com submenu de apps), associações por extensão em `/etc/abrir-com` e `~/.config/abrir-com`, "usar sempre"; `.gba` → gba, etc.
-- Aceite: clique direito em `.gba`/`.txt`/imagem mostra a lista certa; associação persiste.
-
-## P17 — Internet 1: rede completa
-- Ethernet e Wi-Fi (WPA2 via `kwifi`/driver TP-Link) com DHCP, DNS (cache), TCP robusto (retransmissão, janela), reconexão, rotas; `ping`, `get`/`curl` mínimo, `nslookup`, painel Rede com status e lista de Wi-Fi.
-- Aceite: testes de `knet`/`kwifi` no PC (captura simulada); no hardware: abrir uma URL HTTP.
+## P17b — Wi-Fi: o que sobrou
+- (Feito: `kwifi::sta` e senha no painel — ver `docs/patches/17b-wifi-estacao.md`.) Falta: `Phy` real (precisa do ID PCI/USB exato e, provavelmente, firmware) e o adaptador no kernel (`Radio`+`Nic` sobre `Sta`, PBKDF2 fora do IRQ0, snonce aleatório). Se o tg3 falhar no 2133, corrigir primeiro.
+- Aceite: no 2133, conectar a uma rede WPA2 e abrir uma URL HTTP.
 
 ## P18 — Internet 2: TLS, hora e `pkg` online
 - TLS 1.2/1.3 (cliente) com certificados raiz embutidos, HTTPS no `get`, NTP para a hora, `pkg update` por `http(s)` (P08), verificação de assinatura dos índices.

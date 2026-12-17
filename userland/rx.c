@@ -85,6 +85,7 @@ static int shift,ctrl,alt,altgr,caps;
 
 #include "modo.h"
 #include "quadro.h"
+#include "../pkg/openbox/src/senha.h"
 #include "../pkg/openbox/src/janelas.c"
 #include "../pkg/terminal/src/vt.c"
 #include "../pkg/openbox/src/gerente.c"
@@ -100,4 +101,5 @@ static int shift,ctrl,alt,altgr,caps;
 #include "../pkg/openbox/src/cliques.c"
 #include "../pkg/openbox/src/desenho.c"
 #include "../pkg/openbox/src/wallpaper.c"
+#include "../pkg/arquivos/src/abrircom.c"
 #include "../pkg/openbox/src/entrada.c"

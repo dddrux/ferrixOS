@@ -47,3 +47,19 @@ fn csum_ok(f: &[u8]) -> bool { csum(&[&f[14..34]]) == 0 }
     s.tcp_close(); let o = cap(&mut s, 1700); assert_eq!(l4(&o[0])[13], 0x11);
     feed(&mut s, &seg(5006, iss + 7, 0x11, &[]), 1800); assert!(s.tcp_eof()); assert_eq!(s.tcp_state(), TcpState::Closed);
 }
+
+#[test] fn lease_renova_e_dns_em_cache() {
+    let mut s = Stack::new(SM); s.dhcp_start(0); let out = cap(&mut s, 0); let xid = l4(&out[0])[12..16].to_vec();
+    let reply = |kind: u8| { let mut b = vec![0u8; 240]; b[0] = 2; b[1] = 1; b[2] = 6; b[4..8].copy_from_slice(&xid); b[16..20].copy_from_slice(&[10, 0, 0, 50]); b[236..240].copy_from_slice(&[99, 130, 83, 99]);
+        b.extend([53, 1, kind, 54, 4, 10, 0, 0, 1, 51, 4, 0, 0, 0, 100, 3, 4, 10, 0, 0, 1, 255]); udp([255; 4], [255; 6], 67, 68, &b) };
+    feed(&mut s, &reply(2), 1); feed(&mut s, &reply(5), 2); assert_eq!(s.dhcp_state(), DhcpSt::Bound);
+    let mut a = vec![0, 1, 8, 0, 6, 4, 0, 2]; a.extend(PM); a.extend(PIP); a.extend(SM); a.extend([10, 0, 0, 50]); feed(&mut s, &eth(SM, 0x0806, &a), 3);
+    assert!(cap(&mut s, 40_000).is_empty());
+    let o = cap(&mut s, 50_100); assert_eq!(o.len(), 1); assert_eq!(&l4(&o[0])[8 + 12..8 + 16], &[10, 0, 0, 50]);   // renovacao em T1
+    let mut v = vec![]; assert!(s.dns_query("a.br", 60_000, &mut |f| v.push(f.to_vec()))); let q = l4(&v[0])[8..].to_vec();
+    let mut r = q[..2].to_vec(); r.extend([0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]); r.extend(&q[12..]); r.extend([0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4]);
+    feed(&mut s, &udp([10, 0, 0, 50], SM, 53, 40053, &r), 60_010);
+    let mut v = vec![]; s.dns_query("A.BR", 61_000, &mut |f| v.push(f.to_vec())); assert!(v.is_empty()); assert_eq!(s.dns_result(), Some([1, 2, 3, 4]));
+    let mut v = vec![]; s.dns_query("a.br", 130_000, &mut |f| v.push(f.to_vec())); assert_eq!(v.len(), 1);            // TTL venceu
+    cap(&mut s, 200_000); assert_eq!(s.dhcp_state(), DhcpSt::Discover);                                             // lease venceu
+}

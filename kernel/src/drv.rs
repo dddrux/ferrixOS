@@ -102,7 +102,7 @@ kmodule!(TPLINK_WIFI, Module { name: "tplink_wifi", kind: Kind::Misc, prio: 20,
     pci: &[PciMatch { vendor: 0x168C, device: 0xFFFF, class: 0x0280 }, PciMatch { vendor: 0x1814, device: 0xFFFF, class: 0x0280 }, PciMatch { vendor: 0x10EC, device: 0xFFFF, class: 0x0280 }, PciMatch { vendor: 0x14E4, device: 0x4312, class: 0x0280 }, PciMatch { vendor: 0x14E4, device: 0x4315, class: 0x0280 }],
     init: wifi_init, test: None });
 
-// ---- Ethernet: Broadcom NetXtreme tg3 (HP 2133: 14e4:169c). ETAPA 1: MAC/PHY/link; TX/RX ainda nao ----
+// ---- Ethernet: Broadcom NetXtreme tg3 (HP 2133: 14e4:169c). MAC/PHY/link e TX/RX (drivers/tg3_eth::nic) ----
 fn eth_init(d: Option<PciDev>) -> Result<String, String> {
     use viachrome9::Hal;
     let d = d.ok_or("sem dispositivo")?;
@@ -122,11 +122,38 @@ fn eth_init(d: Option<PciDev>) -> Result<String, String> {
     let rd = |r: u8| t.phy_read(1, r, &dl);
     let (id1, id2, bmsr) = (rd(tg3_eth::MII_PHYSID1), rd(tg3_eth::MII_PHYSID2), rd(tg3_eth::MII_BMSR));
     let link = match bmsr { Ok(b) => if b & 4 != 0 { "link UP" } else { "link down" }, Err(_) => "PHY sem resposta" };
-    let s = format!("{} {:04x}:{:04x} sub {:04x}:{:04x} BAR0 {:#x} mac {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}{} phy {:?}/{:?} bmsr {:?} {} mac_mode {:#x} status {:#x} (somente diagnostico; TX/RX ainda nao)",
+    let s = format!("{} {:04x}:{:04x} sub {:04x}:{:04x} BAR0 {:#x} mac {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}{} phy {:?}/{:?} bmsr {:?} {} mac_mode {:#x} status {:#x} ",
         tg3_eth::chipset_name(d.vendor, d.device).unwrap_or("Broadcom tg3"), d.vendor, d.device, sub & 0xFFFF, sub >> 16, bar0, m[0], m[1], m[2], m[3], m[4], m[5], if tg3_eth::Tg3::mac_valid(m) { "" } else { " (INVALIDO)" },
         id1, id2, bmsr, link, t.rd(tg3_eth::MAC_MODE), t.rd(tg3_eth::MAC_STATUS));
     crate::kprintln!("eth: {}", s);
     if !tg3_eth::Tg3::mac_valid(m) { return Err(s) }
-    Ok(s)
+    let r = crate::hal::dma_alloc(core::mem::size_of::<tg3_eth::nic::Rings>(), 4096) as *mut tg3_eth::nic::Rings;
+    if r.is_null() { return Err("tg3: sem memoria para os aneis".to_string()) }
+    let mut n = unsafe { tg3_eth::nic::Nic::new(TgBus { mmio: p, b: d.bus, d: d.dev, f: d.func }, r) };
+    n.init(m).map_err(|e| e.to_string())?;
+    crate::net::attach(alloc::boxed::Box::new(TgNic { n, phy: t, mac: m }));
+    Ok(format!("{} | TX/RX ligado", s))
+}
+struct TgBus { mmio: *mut u8, b: u8, d: u8, f: u8 }
+impl tg3_eth::nic::Bus for TgBus {
+    fn r(&self, o: usize) -> u32 { unsafe { core::ptr::read_volatile(self.mmio.add(o) as *const u32) } }
+    fn w(&mut self, o: usize, v: u32) { unsafe { core::ptr::write_volatile(self.mmio.add(o) as *mut u32, v) } }
+    fn cr(&self, o: u8) -> u32 { crate::pci::read32(self.b, self.d, self.f, o) }
+    fn cw(&mut self, o: u8, v: u32) { crate::pci::write32(self.b, self.d, self.f, o, v) }
+    fn delay_us(&self, us: u32) { crate::hal::delay_us(us) }
+}
+struct TgNic { n: tg3_eth::nic::Nic<TgBus>, phy: tg3_eth::Tg3, mac: [u8; 6] }
+unsafe impl Send for TgNic {}
+impl crate::net::Nic for TgNic {
+    fn mac(&self) -> [u8; 6] { self.mac }
+    fn send(&mut self, f: &[u8]) { let _ = self.n.send(f); }
+    fn recv(&mut self, buf: &mut [u8]) -> Option<usize> { self.n.recv(buf) }
+    fn link(&mut self) -> Option<bool> {
+        let dl = |us: u32| crate::hal::delay_us(us);
+        let _ = self.phy.phy_read(1, tg3_eth::MII_BMSR, &dl);              // bit de link e "latched": ler duas vezes
+        let up = self.phy.phy_read(1, tg3_eth::MII_BMSR, &dl).map(|v| v & 4 != 0).unwrap_or(false);
+        if up { if let Ok(a) = self.phy.phy_read(1, 0x19, &dl) { self.n.set_speed(a) } }
+        Some(up)
+    }
 }
 kmodule!(TG3_ETH, Module { name: "tg3_eth", kind: Kind::Misc, prio: 20, pci: &[PciMatch { vendor: 0x14E4, device: 0x169C, class: 0xFFFF }], init: eth_init, test: None });

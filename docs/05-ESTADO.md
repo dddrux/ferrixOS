@@ -66,3 +66,6 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P13: `kcore::f3d::r2` + comando `f3dbench`. Testado no PC e no QEMU; números do HP 2133 pendentes. Para compilar o kernel no ambiente do Claude: apt `rustc-1.97 cargo-1.97 rust-1.97-src` + `PATH=/usr/lib/rust-1.97/bin:$PATH RUSTC_BOOTSTRAP=1 make -s`.
 - P14 (parcial): `pkg/f3d` (libf3d.a + `f3ddemo`, `make f3d`), `r2::{Frame,render_tris,Texture::update,Opts::load}`. QEMU ok (cubo/corredor); 2133 NAO medido; backend TinyGL pendente; `gba` dá page fault eip=080d8640 (anterior ao P14).
 - P15: Ajustes com 12 páginas, `/home/live/.config/ferrix.conf` lido no boot do rx. Boot-apply testado no QEMU; gravação pela UI NAO testada. Som/ventoinha/apps padrão só salvam. Rode `make userland`.
+- P16 (parcial): "Abrir com" (`pkg/arquivos/src/{assoc.h,abrircom.c}`), testado no PC (`tests/assoc_test.c`); rx compila; clique/menu NAO testado em QEMU/2133. Tema/Iniciar com busca/snap = P16b. Rode `make userland`.
+- P17: rede por cabo (`tg3_eth::nic`, NAO testado no 2133) e e1000 (testado no QEMU: DHCP/ping/HTTP); `make` agora sempre recompila o rx (menu Iniciar antigo). Wi-Fi = P17b.
+- P17b (parcial): `kwifi::sta` + caixa de senha; testados só no PC. Falta rádio (ID da placa) e adaptador no kernel.

@@ -1,6 +1,7 @@
 //! tg3_eth etapa 1 (somente leitura): MAC, PHY e link. Offsets dos registradores conforme o driver tg3 do Linux (de memoria: CONFIRMAR no hardware com o log).
 //! Nao configura aneis, DMA nem buffers: nao envia nem recebe pacotes ainda.
 #![cfg_attr(not(test), no_std)]
+pub mod nic;
 pub const BROADCOM: u16 = 0x14E4;
 pub const BCM5788: u16 = 0x169C;
 pub fn supported(vendor: u16, device: u16) -> bool { vendor == BROADCOM && device == BCM5788 }
