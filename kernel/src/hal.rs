@@ -2,6 +2,8 @@
 use crate::{arch, pci};
 use alloc::alloc::{alloc_zeroed, Layout};
 pub struct KHal;
+/// Diagnostico: com isso ligado, cada linha de `trace` do hda2133 e gravada no LOG.TXT na hora (sobrevive a travamento).
+pub static FLUSH_TRACE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub fn delay_us(us: u32) { for _ in 0..us { arch::io_wait() } }       // ~1 us por io_wait
 pub fn dma_alloc(len: usize, align: usize) -> *mut u8 {
     match Layout::from_size_align(len.max(1), align.max(16)) { Ok(l) => unsafe { alloc_zeroed(l) }, Err(_) => core::ptr::null_mut() }
@@ -25,5 +27,5 @@ impl hda2133::Hal for KHal {
     fn flush_cache(&self) { arch::wbinvd() }
     fn flush_range(&self, p: *const u8, n: usize) { arch::flush_range(p, n) }
     fn delay_us(&self, us: u32) { delay_us(us) }
-    fn trace(&self, a: core::fmt::Arguments) { crate::console::_print(a); crate::console::_print(format_args!("\n")) }
+    fn trace(&self, a: core::fmt::Arguments) { crate::console::_print(a); crate::console::_print(format_args!("\n")); if FLUSH_TRACE.load(core::sync::atomic::Ordering::Relaxed) { crate::klog::flush_quiet() } }
 }

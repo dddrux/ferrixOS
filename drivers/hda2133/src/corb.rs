@@ -85,7 +85,10 @@ fn via_corb<H: Hal>(f: &mut Fila, c: &Controller, h: &H, verb: u32) -> Result<u3
     h.flush_range(pe as *const u8, 4); // VIA C7 nao da snoop: o verb tem que chegar na RAM antes do CORBWP
     c.write16(CORBWP, wp)?; f.wp = wp;
     for _ in 0..1000 {
-        while (c.read16(RIRBWP)? & 0xFF) != f.rp {
+        let wpr = (c.read16(RIRBWP)? & 0xFF) % f.rn; // modulo o anel: RIRBWP fora da faixa nao pode prender o laco
+        let mut n = 0u16;
+        while wpr != f.rp && n < f.rn {
+            n += 1;
             f.rp = (f.rp + 1) % f.rn;
             let pr = unsafe { (f.rirb.virt as *const u64).add(f.rp as usize) };
             h.flush_range(pr as *const u8, 8); // descarta a linha de cache velha: o controlador escreveu na RAM

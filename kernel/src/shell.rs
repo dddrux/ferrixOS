@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "somteste", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -281,6 +281,26 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
             let from = lines.len().saturating_sub(n);
             if from > 0 { wl!(o, "(last {} of {} lines; use 'dmesg N' for more)", n, lines.len()) }
             for l in &lines[from..] { wl!(o, "{}", l) }
+        }
+        "somteste" => {
+            use core::sync::atomic::Ordering::Relaxed;
+            crate::hal::FLUSH_TRACE.store(true, Relaxed);
+            wl!(o, "somteste: log gravado a cada passo; se travar, reinicie e leia LOG.TXT");
+            let mut h = crate::hal::KHal;
+            match hda2133::audio::Audio::start(&mut h, hda2133::pcm::Format::CD) {
+                Err(e) => { wl!(o, "som: falhou: {}", e) }
+                Ok(mut a) => {
+                    if let Err(e) = a.dump(&h) { wl!(o, "dump: {}", e) }
+                    if let Err(e) = a.tone(&h, 440, 12000) { wl!(o, "tone: {}", e) }
+                    let t0 = pit::ticks();
+                    while pit::ticks().wrapping_sub(t0) < 200 { arch::hlt() }
+                    if let Err(e) = a.diag(&h) { wl!(o, "diag: {}", e) }
+                    let _ = a.stop(&h);
+                    wl!(o, "somteste: fim (ouviu o tom de 440 Hz?)");
+                }
+            }
+            crate::hal::FLUSH_TRACE.store(false, Relaxed);
+            klog::flush_quiet();
         }
         "history" => for (i, h) in s.hist.iter().enumerate() { wl!(o, "{:>4}  {}", i + 1, h) },
         "loadkeys" => match args.first().copied() {
