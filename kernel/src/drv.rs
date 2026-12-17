@@ -133,6 +133,7 @@ fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
             if let Some(e) = t.escuta { s += &format!("\nwifi: escuta: radio {}; tsf {} us; quadros {}; 1o len {}", if e.radio_hw { "ligado" } else { "DESLIGADO na chave" }, e.tsf_us, e.quadros, e.primeiro_len) }
             if let Some(e) = t.escuta {
                 s += &format!("\nwifi: quadros com erro {}; redes vistas {}", e.ruins, e.redes.iter().flatten().count());
+                if let Some(d) = e.diag { s += &format!("\nwifi: rx ruim: ctl {:08x} hdr {:08x} status {:08x}", d[0], d[1], d[2]) }
                 for (r, _) in e.redes.iter().flatten() {
                     let nome: String = String::from_utf8_lossy(r.ssid()).chars().map(|c| if c.is_control() { '?' } else { c }).collect();
                     s += &format!("\nwifi: rede \"{}\" canal {} {}", nome, r.channel, if r.wpa2 { "WPA2" } else if r.secure { "protegida" } else { "aberta" });
