@@ -33,7 +33,7 @@ const PHY_VER: usize = 0x3E0; const PHY0: usize = 0x3E6; const RADIO_CTL: usize 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhyRadio { pub analog: u8, pub tipo: u8, pub phy_rev: u8, pub fabricante: u16, pub radio: u16, pub radio_rev: u8 }
-pub struct Teste { pub ucode: Versao, pub etapa2: Option<PhyRadio>, pub sonda: Option<crate::phy_g::Sonda> }
+pub struct Teste { pub ucode: Versao, pub etapa2: Option<PhyRadio>, pub sonda: Option<crate::phy_g::Sonda>, pub init: Option<Result<crate::ginit::G, u8>> }
 
 /// Percorre um arquivo de initvals ('i', versao 1, contagem BE): registros [offset|0x8000 = 32 bits][valor BE].
 fn initvals(fw: &[u8], mut grava: impl FnMut(usize, u32, bool)) -> Result<(), Erro> {
@@ -135,14 +135,14 @@ fn microcodigo<H: Hw>(h: &mut H, corpo: &[u8]) -> Result<Versao, Erro> {
 }
 
 /// Etapa 1 e, se `tabelas` (initvals, bsinitvals) vier, a 2. O nucleo volta desligado ao final, com ou sem sucesso.
-pub fn testar<H: Hw>(h: &mut H, fw: &[u8], tabelas: Option<[&[u8]; 2]>) -> Result<Teste, Erro> {
+pub fn testar<H: Hw>(h: &mut H, fw: &[u8], tabelas: Option<[&[u8]; 2]>, bfl: u32) -> Result<Teste, Erro> {
     let corpo = corpo_ucode(fw)?;
     for t in tabelas.iter().flatten() { initvals(t, |_, _, _| {})?; } // valida antes de tocar no chip
     cristal(h);
     if h.r32(TMSLOW) == !0 { return Err(Erro::SemNucleo) }
     liga(h);
     let c = h.r32(MACCTL); h.w32(MACCTL, c | GMODE | IHR_EN);
-    let r = microcodigo(h, corpo).and_then(|ucode| { let etapa2 = match tabelas { Some(t) => Some(identifica(h, t)?), None => None }; let sonda = etapa2.map(|_| crate::phy_g::sonda(h)); Ok(Teste { ucode, etapa2, sonda }) });
+    let r = microcodigo(h, corpo).and_then(|ucode| { let etapa2 = match tabelas { Some(t) => Some(identifica(h, t)?), None => None }; let init = etapa2.map(|p| { let mut g = crate::ginit::G::novo(p.phy_rev, p.analog, p.radio_rev, bfl); crate::ginit::iniciar(h, &mut g).map(|_| g) }); let sonda = etapa2.map(|_| crate::phy_g::sonda(h)); Ok(Teste { ucode, etapa2, sonda, init }) });
     let c = h.r32(MACCTL); h.w32(MACCTL, c & !PSM_RUN);
     desliga(h, 0);
     r
@@ -170,10 +170,10 @@ pub fn testar<H: Hw>(h: &mut H, fw: &[u8], tabelas: Option<[&[u8]; 2]>) -> Resul
     const FW: [u8; 16] = [b'u', 1, 0, 0, 0, 0, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8];
     const IV: [u8; 18] = [b'i', 1, 0, 0, 0, 0, 0, 2, 0, 0x20, 0x12, 0x34, 0x80, 0x40, 0xAA, 0xBB, 0xCC, 0xDD];
     #[test] fn carrega_le_versao_e_desliga() {
-        let mut f = fake(false); let v = testar(&mut f, &FW, Some([&IV, &IV])).unwrap();
+        let mut f = fake(false); let v = testar(&mut f, &FW, Some([&IV, &IV]), 0).unwrap();
         assert_eq!((v.ucode.rev, v.ucode.patch), (410, 2160)); let p = v.etapa2.unwrap(); assert_eq!((p.tipo, p.phy_rev, p.fabricante, p.radio, p.radio_rev), (2, 8, 0x17F, 0x2050, 8)); assert_eq!(f.iv, [(0x20, 0x1234), (0x40, 0xAABB_CCDD), (0x20, 0x1234), (0x40, 0xAABB_CCDD)]); assert_eq!(f.up, [0x0102_0304, 0x0506_0708]);
         assert!(f.tms & T_RESET != 0 && f.macctl & PSM_RUN == 0);
     }
-    #[test] fn sem_resposta() { assert_eq!(testar(&mut fake(true), &FW, None).err(), Some(Erro::SemResposta(0))); }
+    #[test] fn sem_resposta() { assert_eq!(testar(&mut fake(true), &FW, None, 0).err(), Some(Erro::SemResposta(0))); }
     #[test] fn rejeita_arquivo_cortado() { assert_eq!(corpo_ucode(&FW[..12]), Err(Erro::Firmware)); }
 }

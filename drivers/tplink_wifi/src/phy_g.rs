@@ -17,10 +17,13 @@ pub fn radio_r<H: Hw>(h: &mut H, reg: u16) -> u16 { h.w16(RADIO_CTL, reg | 0x80)
 pub fn radio_w<H: Hw>(h: &mut H, reg: u16, v: u16) { h.w16(RADIO_CTL, reg); h.w16(RADIO_LO, v) }
 pub fn radio_maskset<H: Hw>(h: &mut H, reg: u16, mask: u16, set: u16) { let v = radio_r(h, reg); radio_w(h, reg, v & mask | set) }
 
+/// So o registrador de frequencia.
+pub fn freq<H: Hw>(h: &mut H, ch: u8) { h.w16(CHANNEL, CODIGOS[ch as usize - 1] as u16) }
+
 /// Sintoniza o canal 1..=14. `japao`: pais Japao (o canal 14 la nao usa o ajuste ACPR). Devolve false se o canal for invalido.
 pub fn canal<H: Hw>(h: &mut H, ch: u8, japao: bool) -> bool {
     if !(1..=14).contains(&ch) { return false }
-    h.w16(CHANNEL, CODIGOS[ch as usize - 1] as u16);
+    freq(h, ch);
     let ext = h.r16(CHANNEL_EXT);
     if ch == 14 {
         let hf = shm_r16(h, HOSTF1);

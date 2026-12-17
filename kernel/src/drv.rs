@@ -92,17 +92,17 @@ impl tplink_wifi::b43::Hw for B43Hw {
     fn delay_us(&mut self, us: u32) { crate::hal::delay_us(us) }
 }
 /// Le a SPROM (BAR0+0x1000; 0x800 em chipcommon rev >= 31) e resume numa linha. Nao depende da janela do BAR0.
-fn b43_sprom(mmio: *mut u8) -> String {
+fn b43_sprom(mmio: *mut u8) -> (String, u32) {
     for base in [0x1000usize, 0x800] {
         // SAFETY: `mmio` mapeia 16 KiB do BAR0 e a SPROM ocupa 128 bytes a partir de `base`.
         let r = tplink_wifi::sprom::ler(|i| unsafe { (mmio.add(base + i * 2) as *const u16).read_volatile() });
         match r {
-            Ok(p) => { let m = p.mac; return format!("\nwifi: SPROM rev {} em {:#x}; MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}; boardflags {:08x}", p.rev, base, m[0], m[1], m[2], m[3], m[4], m[5], p.bfl) }
-            Err(e) if base == 0x800 => return format!("\nwifi: SPROM invalida: {:?}", e),
+            Ok(p) => { let m = p.mac; return (format!("\nwifi: SPROM rev {} em {:#x}; MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}; boardflags {:08x}", p.rev, base, m[0], m[1], m[2], m[3], m[4], m[5], p.bfl), p.bfl) }
+            Err(e) if base == 0x800 => return (format!("\nwifi: SPROM invalida: {:?}", e), 0),
             Err(_) => {}
         }
     }
-    String::new()
+    (String::new(), 0)
 }
 /// Etapas 1 e 2 do radio (microcodigo, initvals, IDs). Sem o arquivo no pacote, nao toca no chip.
 fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
@@ -113,10 +113,10 @@ fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
     let mut janela = SsbBus { d, mmio };
     let antes = janela.window();
     janela.set_window(0x1800_0000 + nucleo as u32 * 0x1000);
+    let (sp, bfl) = b43_sprom(mmio);
     let tabelas = match (crate::uland::arquivo("b0g0initvals13.fw"), crate::uland::arquivo("b0g0bsinitvals13.fw")) { (Some(a), Some(b)) => Some([a, b]), _ => None };
-    let r = tplink_wifi::b43::testar(&mut B43Hw { d, mmio }, fw, tabelas);
+    let r = tplink_wifi::b43::testar(&mut B43Hw { d, mmio }, fw, tabelas, bfl);
     janela.set_window(antes);
-    let sp = b43_sprom(mmio);
     match r {
         Ok(t) => {
             let v = t.ucode;
@@ -124,6 +124,11 @@ fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
             match t.etapa2 {
                 Some(p) => s += &format!("\nwifi: initvals aplicados; PHY analog {} tipo {} rev {}; radio {:04x} rev {} fab {:03x}", p.analog, p.tipo, p.phy_rev, p.radio, p.radio_rev, p.fabricante),
                 None => s += "\nwifi: initvals ausentes na imagem",
+            }
+            match t.init {
+                Some(Ok(g)) => s += &format!("\nwifi: PHY init parcial ok: maxlb {} trsw {} initval {:04x}", g.max_lb_gain, g.trsw_rx_gain, g.initval),
+                Some(Err(rr)) => s += &format!("\nwifi: PHY init: radio rev {} nao suportado", rr),
+                None => {}
             }
             if let Some(q) = t.sonda { s += &format!("\nwifi: PHY OFDM ver {:04x}; reg canal apos 1/6/11: {}/{}/{}", q.ofdm_ver, q.canais[0], q.canais[1], q.canais[2]) }
             s + &sp
