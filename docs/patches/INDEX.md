@@ -28,3 +28,4 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 23 · Gravação pela BIOS · EHCI não é ligado se o boot pode ser USB (`kcore::edd`) · docs/patches/23-gravacao-bios-usb.md
 24 · Instalador e ROMS · copia a ROMS para o disco alvo · docs/patches/24-instalador-roms.md
 25 · Partição única · MBR só com / e /home; sem ROMS; log fora da MBR · docs/patches/25-particao-unica.md
+26 · FAT32 (1/3) · script e opção FERRIX_FAT32=1 no install.sh · docs/patches/26-fat32-formato.md

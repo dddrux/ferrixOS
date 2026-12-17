@@ -79,3 +79,4 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P23: EHCI só liga com boot ATA/SATA (corrige "erro de gravacao do disco (BIOS)", causa provável); hotplug USB off no boot por pendrive. Kernel NÃO compilado.
 - P24: Instalador copia a ROMS (antes era removida da MBR). Kernel NÃO compilado; reinstalar para testar.
 - P25: partição única (substitui P24); log no setor 2048 fora da MBR. Kernel e mkimage NÃO compilados.
+- P26: FAT32 só no PC (opt-in). Falta kernel (2/3) e Instalador (3/3).

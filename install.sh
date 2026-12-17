@@ -48,12 +48,18 @@ $SUDO sync
 echo "==> verificando"
 $SUDO cmp -n "$SIZE" "$IMG" "$DEV" || die "a verificacao falhou: grave de novo (ou troque o pendrive)"
 echo "==> criando particao unica (/ e /home)"
+if [ "${FERRIX_FAT32:-}" = 1 ]; then
+# formato novo, em teste: o kernel so le a partir do patch 2
+X=""; for x in out/gba out/f3ddemo out/xrandr; do [ -f "$x" ] && X="$X $x"; done
+$SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/pendrive-fat32.py "$DEV" tools/semente rons $X || die "nao consegui criar a FAT32"
+else
 $SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/esticar-home.py "$DEV" || die "nao consegui esticar o HOME"
 $SUDO python3 tools/home.py "$DEV" semear tools/semente
 $SUDO python3 tools/home.py "$DEV" semear rons
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba); o menu GBA nao abrira jogos"; fi
 if [ -f out/f3ddemo ]; then $SUDO python3 tools/home.py "$DEV" colocar out/f3ddemo; else echo "aviso: out/f3ddemo nao existe (rode make f3d)"; fi
 if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
+fi
 $SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true
 echo "pronto. Dê boot pelo pendrive em modo BIOS/Legacy (CSM). No HP 2133: F9 e escolha o USB."
