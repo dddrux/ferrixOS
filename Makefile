@@ -28,7 +28,7 @@ $(OUT)/ferrix.img: FORCE userland
 	@for d in modules/*/; do n=$$(basename $$d); p=mod-$$n; \
 	  cargo build -q --release -p $$p --target $(TARGET) $(BUILDSTD) || exit 1; \
 	  ld -m elf_i386 -r -u ferrix_module_init -o $(OUT)/$$n.ko $(REL)/lib$$(echo $$p | tr - _).a || exit 1; done
-	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ @rx=userland/rx.elf $(foreach f,$(wildcard firmware/b43/*13.fw),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
+	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ @rx=userland/rx.elf $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 test-image: KFEATURES = --features qemu-exit

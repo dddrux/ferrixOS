@@ -86,7 +86,9 @@ fn aplist() -> String {
 /// `wifi [status]`, `wifi scan`, `wifi connect <ssid> [senha]`, `wifi disconnect`.
 pub fn cmd_wifi(a: &[&str]) -> String {
     if wst() == St::NoDev {
-        if let Some(w) = crate::usb::wifi() { return alloc::format!("wifi: {} detectado; radio ainda sem driver\n", w) }
+        if let Some(w) = crate::usb::wifi() { let fw = match crate::usb::wifi_iniciar() { Ok(()) => "firmware carregado e rodando", Err(e) => e };
+            return alloc::format!("wifi: {} detectado; {}; radio ainda sem driver\n", w, fw)
+        }
         let dica = if crate::usb::ativo() { "" } else { " (USB desligado: no boot por pendrive adaptadores USB nao sao vistos)" };
         return alloc::format!("wifi: nenhum adaptador Wi-Fi (wlan0) carregou{}\n", dica)
     }

@@ -8,6 +8,7 @@ pub mod e820;
 pub mod edd;
 pub mod fat;
 pub mod fatfs; pub mod fatw; pub mod usbproto;
+pub mod rtl8188e;
 pub mod frame;
 pub mod heap;
 pub mod image;

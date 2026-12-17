@@ -20,6 +20,7 @@ struct Hc { op: usize, blk: usize, cmd: usize, bounce: usize, devs: Vec<Dev>, po
 unsafe impl Send for Hc {}
 static HC: Kcell<Option<Hc>> = Kcell::new(None);
 static BOOT: AtomicUsize = AtomicUsize::new(0); // 0 = BIOS; n = dispositivo n-1 e o disco de boot
+static FW_OK: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false); // impede reentrada (log gravado de dentro de IRQ)
 /// Procura o pendrive cujo setor 0 e identico ao lido pela BIOS e passa a usa-lo como disco de boot.
 pub fn adotar_boot(setor0: &[u8]) -> bool {
@@ -30,14 +31,38 @@ pub fn adotar_boot(setor0: &[u8]) -> bool {
 /// E/S do disco de boot pelo EHCI; `None` = continua pela BIOS.
 pub fn boot_io(escreve: bool, lba: u64, buf: &mut [u8]) -> Option<Result<(), u8>> {
     let i = BOOT.load(SeqCst).checked_sub(1)?;
-    if BUSY.swap(true, SeqCst) { return Some(Err(0xAA)) }
-    let r = if escreve { write(i, lba, buf).and_then(|_| sync(i)) } else { read(i, lba, buf) };
-    BUSY.store(false, SeqCst);
-    Some(r)
+    Some(if escreve { write(i, lba, buf).and_then(|_| sync(i)) } else { read(i, lba, buf) })
 }
 static WIFI: Kcell<Option<(usize, String)>> = Kcell::new(None); // (porta, descricao)
 /// Adaptador Wi-Fi USB reconhecido (sem radio ainda).
 pub fn wifi() -> Option<String> { WIFI.get().as_ref().map(|w| w.1.clone()) }
+static WIFI_DEV: Kcell<Option<(u8, u32)>> = Kcell::new(None); // (endereco USB, corte)
+struct Rtl<'a> { h: &'a mut Hc, addr: u8 }
+impl kcore::rtl8188e::Chip for Rtl<'_> {
+    fn r8(&mut self, a: u16) -> Result<u8, &'static str> {
+        if self.h.control(self.addr, up::rtl_read(a, 1), true, 1)? != 1 { return Err("leitura incompleta") }
+        Ok(unsafe { rv((self.h.cmd + CTL) as *const u8) })
+    }
+    fn write(&mut self, a: u16, d: &[u8]) -> Result<(), &'static str> {
+        unsafe { core::ptr::copy_nonoverlapping(d.as_ptr(), (self.h.cmd + CTL) as *mut u8, d.len()) }
+        self.h.control(self.addr, up::setup(0x40, 0x05, a, 0, d.len() as u16), false, d.len()).map(|_| ())
+    }
+    fn delay_us(&mut self, us: u64) { wait_us(us) }
+}
+/// Liga o adaptador e carrega o firmware (chamado pelo comando `wifi`, nunca no boot).
+pub fn wifi_iniciar() -> Result<(), &'static str> {
+    if FW_OK.load(SeqCst) { return Ok(()) }
+    let (addr, corte) = (*WIFI_DEV.get()).ok_or("adaptador nao respondeu na deteccao")?;
+    let nome = if corte >= 8 { "rtl8188eufw_i.bin" } else { "rtl8188eufw.bin" };
+    let fw = crate::uland::arquivo(nome).ok_or("firmware ausente na imagem")?;
+    let h = HC.get().as_mut().ok_or("USB desligado")?;
+    if BUSY.swap(true, SeqCst) { return Err("USB ocupado, tente de novo") }
+    let mut c = Rtl { h, addr };
+    let r = kcore::rtl8188e::power_on(&mut c).and_then(|_| kcore::rtl8188e::load_firmware(&mut c, fw));
+    BUSY.store(false, SeqCst);
+    FW_OK.store(r.is_ok(), SeqCst);
+    r
+}
 /// `false` = EHCI nao foi iniciado (boot por pendrive ou sem controlador).
 pub fn ativo() -> bool { HC.get().is_some() }
 
@@ -207,6 +232,8 @@ impl Hc {
             Ok(_) => String::from("registrador incompleto"),
             Err(e) => format!("sem resposta: {}", e),
         };
+        let addr_corte = if let Ok(4) = lido { Some((addr, unsafe { rv((self.cmd + CTL) as *const u32) } >> 12 & 15)) } else { None };
+        *WIFI_DEV.get() = addr_corte;
         let s = format!("RTL8188EUS {:04x}:{:04x} na porta {}, {}", vid, pid, p, chip);
         crate::kprintln!("wifi: {}; radio ainda sem driver", s);
         *WIFI.get() = Some((p, s));
@@ -252,11 +279,18 @@ pub fn poll() -> bool {
         if sc & 2 != 0 { w32(a, (sc & !0x2A) | 2) } // limpa CSC
         let con = r32(a) & 1 != 0;
         if !con && h.ports[p] != 0 {
-            if WIFI.get().as_ref().map_or(false, |w| w.0 == p) { *WIFI.get() = None; }
+            if WIFI.get().as_ref().map_or(false, |w| w.0 == p) { *WIFI.get() = None; *WIFI_DEV.get() = None; FW_OK.store(false, SeqCst); }
             if h.ports[p] >= 2 { let i = h.ports[p] as usize - 2; if let Some(d) = h.devs.get_mut(i) { d.gone = true; crate::kprintln!("usb: '{}' removido", d.name) } }
             h.ports[p] = 0; ch = true;
         } else if con && h.ports[p] == 0 {
-            match h.enumerate(p) { Some(_) => { let i = h.devs.iter().position(|d| d.port == p && !d.gone).unwrap_or(0); h.ports[p] = i as u8 + 2 } None => h.ports[p] = 1 }
+            wait_us(100_000); // contato estavel antes do reset (debounce do USB 2.0)
+            h.ports[p] = 1;
+            for _ in 0..3 {
+                if h.enumerate(p).is_some() { h.ports[p] = h.devs.iter().position(|d| d.port == p && !d.gone).unwrap_or(0) as u8 + 2; break }
+                // reconhecido (Wi-Fi), lento (foi para o companheiro) ou desconectado: nao repete
+                if WIFI.get().as_ref().map_or(false, |w| w.0 == p) || r32(a) & (1 << 13) != 0 || r32(a) & 1 == 0 { break }
+                wait_us(200_000);
+            }
             ch = true;
         }
     }
@@ -264,11 +298,19 @@ pub fn poll() -> bool {
     ch
 }
 
+/// Indice do dispositivo adotado como disco de boot.
+pub fn boot_idx() -> Option<usize> { BOOT.load(SeqCst).checked_sub(1) }
 pub fn slots() -> usize { HC.get().as_ref().map_or(0, |h| h.devs.len()) }
 /// (presente, setores, assinatura MBR) do dispositivo `i`.
 pub fn info(i: usize) -> Option<(u32, u32)> { HC.get().as_ref().and_then(|h| h.devs.get(i)).filter(|d| !d.gone && !d.eject).map(|d| (d.blocks, d.sig)) }
 
-pub fn read(i: usize, lba: u64, out: &mut [u8]) -> Result<(), u8> {
+fn travado<T>(f: impl FnOnce() -> Result<T, u8>) -> Result<T, u8> {
+    if BUSY.swap(true, SeqCst) { return Err(0xAA) }
+    let r = f(); BUSY.store(false, SeqCst); r
+}
+pub fn read(i: usize, lba: u64, out: &mut [u8]) -> Result<(), u8> { travado(|| read_cru(i, lba, out)) }
+pub fn write(i: usize, lba: u64, data: &[u8]) -> Result<(), u8> { travado(|| write_cru(i, lba, data)) }
+fn read_cru(i: usize, lba: u64, out: &mut [u8]) -> Result<(), u8> {
     let h = HC.get().as_mut().ok_or(1u8)?; let d = h.devs.get(i).filter(|d| !d.gone).ok_or(1u8)?;
     let (n, blocks) = ((out.len() / 512) as u64, d.blocks as u64); if lba + n > blocks { return Err(2) }
     for (l, k) in up::chunks(lba as u32, n as u32, MAX_SECT as u32) {
@@ -280,7 +322,7 @@ pub fn read(i: usize, lba: u64, out: &mut [u8]) -> Result<(), u8> {
     }
     Ok(())
 }
-pub fn write(i: usize, lba: u64, data: &[u8]) -> Result<(), u8> {
+fn write_cru(i: usize, lba: u64, data: &[u8]) -> Result<(), u8> {
     let h = HC.get().as_mut().ok_or(1u8)?; let d = h.devs.get(i).filter(|d| !d.gone).ok_or(1u8)?;
     let (n, blocks) = ((data.len() / 512) as u64, d.blocks as u64); if lba + n > blocks { return Err(2) }
     for (l, k) in up::chunks(lba as u32, n as u32, MAX_SECT as u32) {
@@ -293,9 +335,10 @@ pub fn write(i: usize, lba: u64, data: &[u8]) -> Result<(), u8> {
     Ok(())
 }
 /// SYNCHRONIZE CACHE: chamado depois de cada operacao de escrita.
-pub fn sync(i: usize) -> Result<(), u8> { let h = HC.get().as_mut().ok_or(1u8)?; h.scsi(i, &up::sync_cache10(), true, 0).map(|_| ()).or(Ok(())) }
+pub fn sync(i: usize) -> Result<(), u8> { travado(|| { let h = HC.get().as_mut().ok_or(1u8)?; let _ = h.scsi(i, &up::sync_cache10(), true, 0); Ok(()) }) }
 /// Ejecao segura: sync + START STOP UNIT; o dispositivo deixa de aparecer ate ser desplugado e plugado de novo.
 pub fn eject(i: usize) -> Result<(), u8> {
-    let h = HC.get().as_mut().ok_or(1u8)?; if i >= h.devs.len() { return Err(1) }
-    let _ = h.scsi(i, &up::sync_cache10(), true, 0); let _ = h.scsi(i, &up::eject(), true, 0); h.devs[i].eject = true; Ok(())
+    if BOOT.load(SeqCst) == i + 1 { return Err(1) } // nunca ejeta o disco de boot
+    travado(|| { let h = HC.get().as_mut().ok_or(1u8)?; if i >= h.devs.len() { return Err(1) }
+    let _ = h.scsi(i, &up::sync_cache10(), true, 0); let _ = h.scsi(i, &up::eject(), true, 0); h.devs[i].eject = true; Ok(()) })
 }

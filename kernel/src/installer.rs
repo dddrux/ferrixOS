@@ -4,8 +4,8 @@
 use crate::bios;
 pub fn run() -> Result<(), &'static str> { Err("use o icone Instalador no desktop (startx)") }
 const MARCA: &[u8; 4] = b"FXIN";
-/// Setores por chamada (16 KiB). A syscall roda com interrupcoes desligadas: bloco pequeno = mouse solto.
-const BLOCO: u32 = 32;
+/// Setores por chamada (64 KiB): o cliente faz uma chamada por quadro, entao bloco pequeno deixava a copia lenta.
+const BLOCO: u32 = 128;
 fn setores(drive: u8) -> u64 {
     let p = bios::LOW_BUF as *mut u8;
     unsafe { core::ptr::write_bytes(p, 0, 30); (p as *mut u16).write_volatile(0x1A) }

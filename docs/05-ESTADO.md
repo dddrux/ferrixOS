@@ -79,9 +79,16 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P23: EHCI só liga com boot ATA/SATA (corrige "erro de gravacao do disco (BIOS)", causa provável); hotplug USB off no boot por pendrive. Kernel NÃO compilado.
 - P24: Instalador copia a ROMS (antes era removida da MBR). Kernel NÃO compilado; reinstalar para testar.
 - P25: partição única (substitui P24); log no setor 2048 fora da MBR. Kernel e mkimage NÃO compilados.
+- P26: USB nativo ligado por padrao no Live; entrada "USB pela BIOS" (usbbios) como reserva; se o pendrive nao for reencontrado, reinicia. Compila; nao testado em hardware.
+- P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
 - P26: FAT32 só no PC (opt-in). Falta kernel (2/3) e Instalador (3/3).
+- P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
 - P27 (VIS): GBA janela sem teto de 30 fps, contador de quadro, gba.fps (desenho segue no Openbox). Compila; NAO testado em QEMU/2133.
 - P28 (VIS): init ADI no hda2133, /dev/dsp, som no gba. Compila; NAO testado em QEMU/2133.
 - P29 (VIS): bus master nas pontes + TCSEL no hda2133; linha "som: lpib" no log. NAO testado no 2133.
 - P24a: RTL8188EUS (USB) so e detectado (usb.rs + usbproto; mensagem no comando wifi). kcore testado; kernel NAO compilado. Falta: USB com boot por pendrive, firmware, radio TX/RX, ligar no kwifi.
 - P24b: boot por pendrive com `usbnativo` (menu avancado) passa o disco de boot para o EHCI. NAO compilado no kernel nem testado. Falta: firmware, radio TX/RX, ligar no kwifi.
+- P24c: firmware do RTL8188EUS (firmware/rtlwifi, do driver GPL) + power-on em kcore::rtl8188e, disparado pelo comando wifi. Imagem compila (Rust 1.97); kcore 108 testes. Nao testado em hardware. Falta: MAC/EFUSE, init do MAC/BB/RF, TX/RX, varredura, ligar no kwifi.
+- P25: USB: debounce + 3 tentativas na deteccao, trava unica para E/S, pendrives pelo EHCI em vez da BIOS desligada, firmware carregado uma vez. Compila; nao testado em hardware. Falta: UHCI/OHCI, HID, hub.
+- P26: USB nativo ligado por padrao no Live; entrada "USB pela BIOS" (usbbios) como reserva; se o pendrive nao for reencontrado, reinicia. Compila; nao testado em hardware.
+- P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.

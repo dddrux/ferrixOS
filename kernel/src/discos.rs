@@ -35,21 +35,28 @@ fn label(sec: &[u8], fat32: bool) -> String {
 }
 
 /// O driver EHCI reseta o controlador e a BIOS perde os discos USB: se o boot pode ser USB, nao liga (senao toda gravacao falha).
-pub fn init(usbnativo: bool) {
-    if crate::bios::boot_fora_do_usb() { crate::usb::init() }
-    else if usbnativo { adotar_boot() }
-    else { crate::kprintln!("usb: EHCI desligado (boot pode ser USB); pendrives so pela BIOS") }
+pub fn init(usbbios: bool) {
+    if usbbios { crate::kprintln!("usb: modo BIOS (EHCI desligado)") }
+    else if crate::bios::boot_fora_do_usb() { crate::usb::init() }
+    else { adotar_boot() }
     rescan();
 }
 
-/// Boot por pendrive com `usbnativo`: guarda o setor 0 (BIOS), liga o EHCI e reencontra o mesmo disco.
+/// Boot por pendrive: guarda o setor 0 (BIOS), liga o EHCI e reencontra o mesmo disco.
 fn adotar_boot() {
     let Ok(mut s) = buf(512) else { return };
     if bios::read(bios::boot_drive(), 0, &mut s).is_err() { crate::kprintln!("usb: nao li o disco de boot; EHCI segue desligado"); return }
     crate::usb::init();
     if !crate::usb::ativo() { return }
     if crate::usb::adotar_boot(&s) { crate::kprintln!("usb: disco de boot agora pelo EHCI") }
-    else { crate::kprintln!("usb: ERRO: pendrive de boot nao reencontrado; NADA sera salvo. Reinicie sem 'usbnativo'") }
+    else {
+        // a BIOS ja perdeu o pendrive: seguir assim perderia tudo que fosse salvo
+        crate::console::set_quiet(false);
+        crate::kprintln!("usb: ERRO: pendrive de boot nao reencontrado. Reiniciando em 15 s; no menu escolha 'USB pela BIOS'");
+        let fim = crate::pit::ticks().wrapping_add(15 * crate::pit::HZ);
+        while (crate::pit::ticks().wrapping_sub(fim) as i32) < 0 { crate::arch::hlt() }
+        crate::arch::reboot()
+    }
 }
 
 /// Refaz a busca no maximo a cada 2 s (chamado ao listar /mnt).
@@ -62,8 +69,14 @@ pub fn rescan() {
     let mut sigs: Vec<u32> = Vec::new();
     let mut drives: Vec<u8> = Vec::new();
     for drive in 0x80u8..0x88 { if bios::read(drive, 0, &mut sec).is_err() { break } sigs.push(u32::from_le_bytes([sec[440], sec[441], sec[442], sec[443]])); drives.push(drive) }
-    // pendrive que a BIOS ja expoe (mesma assinatura de disco) fica so com a BIOS: evita dois caminhos para o mesmo disco
-    for i in 0..crate::usb::slots() { if let Some((_, sig)) = crate::usb::info(i) { if sig == 0 || !sigs.contains(&sig) { drives.push(crate::usb::DRIVE0 + i as u8) } } }
+    // com o EHCI ligado a BIOS perde os pendrives: os repetidos (mesma assinatura) passam para o driver nativo.
+    // O disco de boot adotado continua como drive da BIOS (bios::xfer o redireciona).
+    for i in 0..crate::usb::slots() {
+        if crate::usb::boot_idx() == Some(i) { continue }
+        let Some((_, sig)) = crate::usb::info(i) else { continue };
+        if sig != 0 { let boot = crate::bios::boot_drive(); drives.retain(|&d| d >= crate::usb::DRIVE0 || d == boot || sigs.get((d - 0x80) as usize) != Some(&sig)) }
+        drives.push(crate::usb::DRIVE0 + i as u8);
+    }
     for drive in drives {
         if rd(drive, 0, &mut sec).is_err() { continue }
         let mut cands: Vec<u64> = Vec::new();
