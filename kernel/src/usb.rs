@@ -300,6 +300,12 @@ pub fn poll() -> bool {
 
 /// Indice do dispositivo adotado como disco de boot.
 pub fn boot_idx() -> Option<usize> { BOOT.load(SeqCst).checked_sub(1) }
+/// Estado das portas, para foto da tela quando o boot nativo falha.
+pub fn diagnostico() {
+    let Some(h) = HC.get().as_ref() else { return };
+    for p in 0..h.ports.len() { crate::kprintln!("usb: porta {} PORTSC {:08x} estado {}", p, r32(h.port(p)), h.ports[p]) }
+    crate::kprintln!("usb: {} disco(s) enumerado(s), STS {:08x}", h.devs.len(), r32(h.op + OP_STS));
+}
 pub fn slots() -> usize { HC.get().as_ref().map_or(0, |h| h.devs.len()) }
 /// (presente, setores, assinatura MBR) do dispositivo `i`.
 pub fn info(i: usize) -> Option<(u32, u32)> { HC.get().as_ref().and_then(|h| h.devs.get(i)).filter(|d| !d.gone && !d.eject).map(|d| (d.blocks, d.sig)) }

@@ -81,8 +81,10 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P25: partição única (substitui P24); log no setor 2048 fora da MBR. Kernel e mkimage NÃO compilados.
 - P26: USB nativo ligado por padrao no Live; entrada "USB pela BIOS" (usbbios) como reserva; se o pendrive nao for reencontrado, reinicia. Compila; nao testado em hardware.
 - P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
+- P28: bug no 2133: "pendrive de boot nao encontrado" com USB nativo. Padrao voltou para BIOS; `usbnativo` insiste 5 s e mostra PORTSC. Causa ainda desconhecida.
 - P26: FAT32 só no PC (opt-in). Falta kernel (2/3) e Instalador (3/3).
 - P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
+- P28: bug no 2133: "pendrive de boot nao encontrado" com USB nativo. Padrao voltou para BIOS; `usbnativo` insiste 5 s e mostra PORTSC. Causa ainda desconhecida.
 - P27 (VIS): GBA janela sem teto de 30 fps, contador de quadro, gba.fps (desenho segue no Openbox). Compila; NAO testado em QEMU/2133.
 - P28 (VIS): init ADI no hda2133, /dev/dsp, som no gba. Compila; NAO testado em QEMU/2133.
 - P29 (VIS): bus master nas pontes + TCSEL no hda2133; linha "som: lpib" no log. NAO testado no 2133.
@@ -92,3 +94,4 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P25: USB: debounce + 3 tentativas na deteccao, trava unica para E/S, pendrives pelo EHCI em vez da BIOS desligada, firmware carregado uma vez. Compila; nao testado em hardware. Falta: UHCI/OHCI, HID, hub.
 - P26: USB nativo ligado por padrao no Live; entrada "USB pela BIOS" (usbbios) como reserva; se o pendrive nao for reencontrado, reinicia. Compila; nao testado em hardware.
 - P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
+- P28: bug no 2133: "pendrive de boot nao encontrado" com USB nativo. Padrao voltou para BIOS; `usbnativo` insiste 5 s e mostra PORTSC. Causa ainda desconhecida.

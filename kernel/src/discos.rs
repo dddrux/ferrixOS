@@ -35,10 +35,10 @@ fn label(sec: &[u8], fat32: bool) -> String {
 }
 
 /// O driver EHCI reseta o controlador e a BIOS perde os discos USB: se o boot pode ser USB, nao liga (senao toda gravacao falha).
-pub fn init(usbbios: bool) {
-    if usbbios { crate::kprintln!("usb: modo BIOS (EHCI desligado)") }
-    else if crate::bios::boot_fora_do_usb() { crate::usb::init() }
-    else { adotar_boot() }
+pub fn init(usbnativo: bool) {
+    if crate::bios::boot_fora_do_usb() { crate::usb::init() }
+    else if usbnativo { adotar_boot() }
+    else { crate::kprintln!("usb: EHCI desligado (boot pode ser USB); pendrives so pela BIOS") }
     rescan();
 }
 
@@ -46,14 +46,22 @@ pub fn init(usbbios: bool) {
 fn adotar_boot() {
     let Ok(mut s) = buf(512) else { return };
     if bios::read(bios::boot_drive(), 0, &mut s).is_err() { crate::kprintln!("usb: nao li o disco de boot; EHCI segue desligado"); return }
+    crate::console::set_quiet(false); // as mensagens do USB precisam aparecer: o log nao sera gravado se falhar
     crate::usb::init();
     if !crate::usb::ativo() { return }
-    if crate::usb::adotar_boot(&s) { crate::kprintln!("usb: disco de boot agora pelo EHCI") }
+    // apos o reset do controlador o pendrive pode demorar a reaparecer: insiste por ate 5 s
+    let mut achou = crate::usb::adotar_boot(&s);
+    let fim = crate::pit::ticks().wrapping_add(5 * crate::pit::HZ);
+    while !achou && (crate::pit::ticks().wrapping_sub(fim) as i32) < 0 {
+        crate::arch::hlt();
+        if crate::usb::poll() { achou = crate::usb::adotar_boot(&s) }
+    }
+    if achou { crate::kprintln!("usb: disco de boot agora pelo EHCI") }
     else {
         // a BIOS ja perdeu o pendrive: seguir assim perderia tudo que fosse salvo
-        crate::console::set_quiet(false);
-        crate::kprintln!("usb: ERRO: pendrive de boot nao reencontrado. Reiniciando em 15 s; no menu escolha 'USB pela BIOS'");
-        let fim = crate::pit::ticks().wrapping_add(15 * crate::pit::HZ);
+        crate::usb::diagnostico();
+        crate::kprintln!("usb: ERRO: pendrive de boot nao reencontrado. FOTOGRAFE a tela; reinicio em 30 s");
+        let fim = crate::pit::ticks().wrapping_add(30 * crate::pit::HZ);
         while (crate::pit::ticks().wrapping_sub(fim) as i32) < 0 { crate::arch::hlt() }
         crate::arch::reboot()
     }

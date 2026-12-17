@@ -24,7 +24,7 @@ static ADV: [Entry; 4] = [
     Entry { title: "Ferrix Live (verbose boot)", act: Act::Boot("verbose") },
     Entry { title: "Ferrix Live (recovery mode)", act: Act::Boot("single verbose nofb") },
     Entry { title: "Ferrix Live (US keyboard layout)", act: Act::Boot("quiet kbd=us") },
-    Entry { title: "Ferrix Live (USB pela BIOS - modo seguro)", act: Act::Boot("verbose usbbios") },
+    Entry { title: "Ferrix Live (USB nativo - teste do adaptador Wi-Fi)", act: Act::Boot("verbose usbnativo") },
 ];
 static MAIN: [Entry; 3] = [
     Entry { title: "Ferrix Live", act: Act::Boot("quiet") },
