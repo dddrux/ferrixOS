@@ -59,7 +59,9 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     let n = ((livre * pct / 100) as u32) & !7;
     let idx = (n / 128).clamp(4096, 65536) & !7;
     if !HOME.swap(true, SeqCst) { for s in [0, idx, (n / 2) & !7] { if bios::write(dst, home as u64 + s as u64, &[0u8; 512]).is_err() { return -5 } } }
+    let ks = [mbr[508], mbr[509]];   // setores do kernel (mkimage): ficam em 508..510, dentro da 4a entrada da tabela; zerar isso deixava o boot sem kernel (tela preta + reinicio)
     for i in 0..4 { let o = 446 + 16 * i; if o != h { mbr[o..o + 16].fill(0) } }
+    mbr[508..510].copy_from_slice(&ks);
     mbr[h] = 0x80;
     mbr[h + 12..h + 16].copy_from_slice(&n.to_le_bytes());
     mbr[440..444].copy_from_slice(MARCA);
