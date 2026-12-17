@@ -38,3 +38,4 @@ q03 · Velocidade · rx copia/preenche memória por palavras e usa -O2; kcore co
 q04 · GBA em janela · quadro em memória compartilhada, rx acorda por quadro (socketpair), ampliação 2x direta · compilado (rx, gba), kernel não compilado aqui · não medido no 2133
 q05 · GBA núcleo e ritmo · gba compilado com -mtune=c3-2, pulo de quadro em degraus (1/2, 2/3, 3/4) em janela e tela cheia · compilado, não medido no 2133
 q06 · QEMU em 1280x720 · kernel prefere 1280x720 quando o BIOS de vídeo é o do QEMU (SeaBIOS), tools/qemu-720.sh · não compilado (sem Rust aqui)
+volume · menu de volume na barra (ícone, /proc/volume, mudo, roda do mouse) · rx compilado, kernel não compilado aqui · não testado no QEMU

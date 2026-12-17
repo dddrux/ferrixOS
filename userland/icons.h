@@ -31,7 +31,12 @@
 #define IC_GAME 28
 #define IC_DISK 29
 #define IC_NEXT 30
-#define IC_N 31
+#define IC_VOLH 31
+#define IC_VOLM 32
+#define IC_VOLL 33
+#define IC_VOLX 34
+#define IC_DOWN 35
+#define IC_N 36
 #define IC32_HOME 0
 #define IC32_TERM 1
 #define IC32_NOTES 2

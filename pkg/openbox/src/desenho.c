@@ -37,12 +37,21 @@ static int wf_read(void){ static char b[900]; long n=-1,fd=S2(5,"/proc/wifi",0);
 static void wf_icon(int x,int y){ int up=seq(wf_st,"up"),busy=seq(wf_st,"scan")||seq(wf_st,"conn");
   icon(x+6,y+6,up?IC_NET:busy?IC_NETBUSY:IC_NETOFF);
   if(up){ int nb=wf_bars(); for(int i=0;i<4;i++)fill(x+7+i*4,y+PH-4,3,2,i<nb?0x7fd0ff:0x59616e); } } // sinal
+// ---- Volume na barra: le/escreve /proc/volume (vol N / mute M); icone muda com o nivel; menu em entrada.c, roda do mouse sobre o icone ----
+static int vol_v=100,vol_m,vol_i;
+static void vol_read(void){ char b[40]; long n=-1,fd=S2(5,"/proc/volume",0); if(fd>=0){n=S3(3,fd,b,39);S1(6,fd);} if(n<6)return; b[n]=0; int v=0; const char*p=b+4; while(*p>='0'&&*p<='9')v=v*10+*p++-'0'; vol_v=v; while(*p&&*p!='\n')p++; if(*p)p++; vol_m=p[0]=='m'&&p[5]=='1'; }
+static int vol_ic(void){ return vol_m||!vol_v?IC_VOLX:vol_v<34?IC_VOLL:vol_v<67?IC_VOLM:IC_VOLH; }
+static char*vol_num(char*d,int n){ if(n>=100){*d++='1';*d++='0';*d++='0';} else { if(n>=10)*d++='0'+n/10; *d++='0'+n%10; } *d=0; return d; }
+static void vol_cmd(const char*s){ long fd=S3(5,"/proc/volume",1,0); if(fd>=0){ int n=0; while(s[n])n++; S3(4,fd,s,n); S1(6,fd); } vol_read(); damage(W-134,H-PH,30,PH); }
+static void vol_set(int n){ if(n<0)n=0; if(n>100)n=100; char c[12]="set "; char*e=vol_num(c+4,n); *e++='\n'; *e=0; vol_cmd(c); }
+static int vol_wheel(int v){ if(my<H-PH||mx<W-134||mx>=W-106)return 0; vol_set(vol_v+(v>0?5:-5)); return 1; }
+static void vol_icon(int x,int y){ if(!vol_i){vol_i=1;vol_read();} icon(x+6,y+6,vol_ic()); }
 static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x262a31); fill(0,y,W,1,0x4a5160);
   fill(3,y+3,62,PH-6,menu_open?acc:0x39414d); icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);
   fill(66,y+4,1,PH-8,0x4a5160); fill(158,y+4,1,PH-8,0x4a5160); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }
   int x=164;
   for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); fill(x,y+3,120,PH-6,f?acc:0x39414d); char t[16];scpy(t,ws[i].title,13); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1);  x+=124; }
-  char b[12];clockstr(b,1); text(W-txw(b)-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); }
+  char b[12];clockstr(b,1); text(W-txw(b)-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); vol_icon(W-134,y); }
 static void draw_menu(void){ for(int L=0;L<menu_open;L++){ Mn*m=&mn[L]; fill(m->x,m->y,m->w,m->h,0x2b313a); box(m->x,m->y,m->w,m->h,0x7d8896); int y=m->y+2,k=0;
   for(const MI*i=m->it;i->t;i++,k++){ int h=mih(i); if(SEP(i))fill(m->x+4,y+3,m->w-8,1,0x4a5160);
     else { if(k==m->sel)fill(m->x+2,y,m->w-4,h,acc); icon(m->x+6,y+3,i->ic); text(m->x+28,y+3,i->t,0xffffff,-1,1); if(i->sub)text(m->x+m->w-16,y+3,">",0xffffff,-1,1); } y+=h; } } }

@@ -20,13 +20,18 @@ static void wifi_menu(void){ int k=0; wf_read();
   if(!seq(wf_st,"nodev")){ m_wifi[k]=(MI){"-",0,0,0}; k++; m_wifi[k]=(MI){"Buscar redes",IC_SYS,200,0}; k++; if(seq(wf_st,"up")){ m_wifi[k]=(MI){"Desconectar",IC_BACK,201,0}; k++; } }
   m_wifi[k]=(MI){0,0,0,0}; open_menu_w(m_wifi,W-170,-1); }
 static void senha_key(int code){ int r=sn_key(code,kchar(code)); if(!r)return; if(r==2){ char c[128]; sn_cmd(c); wf_cmd(c); } if(r>1)sn_close(); damage(0,0,W,H); }
+static char vol_tx[40]; static MI m_vol[9];
+static void vol_menu(void){ vol_read(); char*e=wsa(vol_tx,"Volume ["); for(int i=0;i<10;i++)*e++=(!vol_m&&i<(vol_v+5)/10)?'#':'-'; *e=0; e=wsa(e,"] "); if(vol_m)wsa(e,"mudo"); else{ e=vol_num(e,vol_v); wsa(e,"%"); }
+  int k=0; m_vol[k++]=(MI){vol_tx,vol_ic(),0,0}; m_vol[k++]=(MI){"-",0,0,0}; m_vol[k++]=(MI){"Aumentar (+10%)",IC_UP,185,0}; m_vol[k++]=(MI){"Diminuir (-10%)",IC_DOWN,186,0};
+  m_vol[k++]=(MI){vol_m?"Ativar som":"Silenciar",vol_m?IC_VOLH:IC_VOLX,187,0}; m_vol[k++]=(MI){"-",0,0,0}; m_vol[k++]=(MI){"Metade (50%)",IC_VOLM,189,0}; m_vol[k++]=(MI){"Maximo (100%)",IC_VOLH,188,0}; m_vol[k]=(MI){0,0,0,0}; open_menu_w(m_vol,W-190,-1); }
+static void vol_act(int a){ if(a==185)vol_set(vol_v+10); else if(a==186)vol_set(vol_v-10); else if(a==187)vol_cmd(vol_m?"unmute\n":"mute\n"); else if(a==188)vol_set(100); else if(a==189)vol_set(50); vol_menu(); }
 static void wifi_act(int a){ if(a==200)wf_cmd("scan\n"); else if(a==201)wf_cmd("disconnect\n"); else if(a>=210&&a-210<wf_n&&wf_ap[a-210].sec){ sn_open(wf_ap[a-210].s); damage(0,0,W,H); }
   else if(a>=210&&a-210<wf_n){ char c[96],*e=wsa(c,"connect\t"); e=wsa(e,wf_ap[a-210].s); wsa(e,"\t\n"); wf_cmd(c); } wf_read(); }
 /* Energia: sincroniza o HOME, mostra a tela de aviso e chama reboot(88). Se a placa nao desligar por software (ate o P10/ACPI), a mensagem fica na tela. */
 static void power(int a){ if(gpid>0)gba_stop(); pwr=a==A_OFF?1:2; damage(0,0,W,H); render(); S0(36); S3(88,0xfee1dead,672274793,a==A_OFF?0x4321FEDC:0x01234567); }
 static void menu_act(int a){ if(a==A_GBA||a==A_GBA2||a==A_F3D1||a==A_F3D2){ const char*r=a==A_GBA?"/home/live/sonic1.gba":a==A_GBA2?"/home/live/sonic.gba":a==A_F3D1?"cubo":"corredor";
     if(gpid>0&&r!=grom){ int st; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA)close_win(i); gba_stop(); S3(114,gpid,&st,0); gpid=0; gba_fin(); }
-    grom=r; add_win(T_GBA); damage(0,H-PH,W,PH); return; } if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=160&&a<180){ac_act(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_OFF||a==A_REBOOT)power(a); else if(a==A_SUSP){ pwr=3; damage(0,0,W,H); } else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
+    grom=r; add_win(T_GBA); damage(0,H-PH,W,PH); return; } if(a>=150&&a<160){fm_menu(a);damage(0,0,W,H);return;} if(a>=160&&a<180){ac_act(a);damage(0,0,W,H);return;} if(a>=185&&a<190){vol_act(a);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?5:1; } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_OFF||a==A_REBOOT)power(a); else if(a==A_SUSP){ pwr=3; damage(0,0,W,H); } else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
   else if(a==A_WMAX){toggle_max(mwin);} else if(a==A_WMIN){ws[mwin].min=1;wdamage(mwin);focus_top();} else if(a==A_WCLOSE)close_win(mwin); damage(0,H-PH,W,PH); }
 static void menu_hover(void){ for(int L=menu_open-1;L>=0;L--){ Mn*m=&mn[L]; int k=mhit(m,mx,my); if(k==-2)continue; const MI*it=k>=0?m->it+k:0; if(it&&SEP(it)){it=0;k=-1;}
   if(k!=m->sel){m->sel=k;mdmg();} if(L==0){ if(it&&it->sub){ if(menu_open<2||mn[1].it!=(const MI*)it->sub)open_sub(k); } else if(menu_open==2){mdmg();menu_open=1;} } return; } }
@@ -55,7 +60,7 @@ static void mouse_btn(int left,int right){
   if(mconf.on){ if(left)modo_clique(); return; }
   if(left){
     if(menu_open){menu_click();return;}
-    if(my>=H-PH){ int x=164; if(mx<68){ open_menu(0,-1); return; } if(mx>=W-104&&mx<W-80){ wifi_menu(); return; }
+    if(my>=H-PH){ int x=164; if(mx<68){ open_menu(0,-1); return; } if(mx>=W-104&&mx<W-80){ wifi_menu(); return; } if(mx>=W-134&&mx<W-106){ vol_menu(); return; }
       if(mx>=70&&mx<158){ int k=(mx-70)/22; add_win(k==0?T_TERM:k==1?T_FILES:k==2?T_NOTES:T_CALC); damage(0,H-PH,W,PH); return; }
       for(int i=0;i<MAXW;i++)if(ws[i].used){ if(mx>=x&&mx<x+120){ Win*w=&ws[i]; if(w->min){w->min=0;set_focus(i);wdamage(i);} else if(i==focus){w->min=1;wdamage(i);focus_top();} else set_focus(i); damage(0,H-PH,W,PH); return;}  x+=124; } return; }
     int i=pick(mx,my);
@@ -119,7 +124,7 @@ int cmain(void){
     if(pwr==3){ int any=0; for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[512]; S3(3,p[d].fd,b,sizeof b); any=1; } if(any){ pwr=0; damage(0,0,W,H); } if(dx1>dx0){render();ox=mx;oy=my;} continue; } // suspenso: so acorda
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
-      else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8)wheel(val); moved=1; }
+      else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8){ if(!vol_wheel(val))wheel(val); } moved=1; }
         else if(ty==1&&(cd==0x110||cd==0x111)){ int pri=mouse_left?0x111:0x110; if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==pri,cd!=pri);} else if(cd==pri){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
     if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(mouse_accel){ if(ax>10)dxs*=2; if(ay>10)dys*=2; } { static int rxm,rym; rxm+=dxs*mvel; dxs=rxm/4; rxm-=dxs*4; rym+=dys*mvel; dys=rym/4; rym-=dys*4; } mouse_move(dxs,dys); }
     { static int mon_; if(mon_&&!mconf.on)cfg_save(); mon_=mconf.on; }

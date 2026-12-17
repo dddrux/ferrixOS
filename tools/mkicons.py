@@ -15,6 +15,7 @@ ICONS = [  # (ID, nome-do-png-no-tema)
  ("NET","network-wireless"),("NETOFF","network-offline"),("NETBUSY","network-transmit-receive"),
  ("INST","system-software-install"),("GAME","input-gaming"),
  ("DISK","drive-harddisk"),("NEXT","go-next"),
+ ("VOLH","audio-volume-high"),("VOLM","audio-volume-medium"),("VOLL","audio-volume-low"),("VOLX","audio-volume-muted"),("DOWN","go-down"),
 ]
 BIG = [("HOME","user-home"),("TERM","utilities-terminal"),("NOTES","accessories-text-editor"),
  ("INST","system-software-install")]  # area de trabalho, 32px (usar sempre IC32_*, nunca IC_*)
