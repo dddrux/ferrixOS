@@ -42,9 +42,17 @@ static int vol_v=100,vol_m,vol_i;
 static void vol_read(void){ char b[40]; long n=-1,fd=S2(5,"/proc/volume",0); if(fd>=0){n=S3(3,fd,b,39);S1(6,fd);} if(n<6)return; b[n]=0; int v=0; const char*p=b+4; while(*p>='0'&&*p<='9')v=v*10+*p++-'0'; vol_v=v; while(*p&&*p!='\n')p++; if(*p)p++; vol_m=p[0]=='m'&&p[5]=='1'; }
 static int vol_ic(void){ return vol_m||!vol_v?IC_VOLX:vol_v<34?IC_VOLL:vol_v<67?IC_VOLM:IC_VOLH; }
 static char*vol_num(char*d,int n){ if(n>=100){*d++='1';*d++='0';*d++='0';} else { if(n>=10)*d++='0'+n/10; *d++='0'+n%10; } *d=0; return d; }
-static void vol_cmd(const char*s){ long fd=S3(5,"/proc/volume",1,0); if(fd>=0){ int n=0; while(s[n])n++; S3(4,fd,s,n); S1(6,fd); } vol_read(); damage(W-134,H-PH,30,PH); }
+static void vol_cmd(const char*s){ long fd=S3(5,"/proc/volume",1,0); if(fd>=0){ int n=0; while(s[n])n++; S3(4,fd,s,n); S1(6,fd); } vol_read(); damage(W-137,H-PH-140,34,140+PH); }
 static void vol_set(int n){ if(n<0)n=0; if(n>100)n=100; char c[12]="set "; char*e=vol_num(c+4,n); *e++='\n'; *e=0; vol_cmd(c); }
-static int vol_wheel(int v){ if(my<H-PH||mx<W-134||mx>=W-106)return 0; vol_set(vol_v+(v>0?5:-5)); return 1; }
+// slider: clique no icone abre; arraste (swipe) ajusta
+static int sl_open;
+#define SLX (W-137)
+#define SLY (H-PH-140)
+static int sl_hit(void){ return sl_open&&mx>=SLX&&mx<SLX+34&&my>=SLY&&my<H-PH; }
+static void sl_draw(void){ if(!sl_open)return; int v=vol_m?0:vol_v; char t[8]; vol_num(t,v); fill(SLX,SLY,34,138,0x2b313a); box(SLX,SLY,34,138,0x7d8896); text(SLX+17-txw(t)/2,SLY+5,t,0xffffff,-1,1);
+  fill(SLX+15,SLY+28,4,100,0x4a5160); fill(SLX+15,SLY+128-v,4,v,acc); fill(SLX+8,SLY+125-v,18,6,0xffffff); }
+static void sl_drag(void){ int v=SLY+128-my; v=v<0?0:v>100?100:v; if(v!=vol_v||vol_m)vol_set(v); }
+static int vol_wheel(int v){ if(!sl_hit()&&(my<H-PH||mx<W-134||mx>=W-106))return 0; vol_set(vol_v+(v>0?5:-5)); return 1; }
 static void vol_icon(int x,int y){ if(!vol_i){vol_i=1;vol_read();} icon(x+6,y+6,vol_ic()); }
 static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x262a31); fill(0,y,W,1,0x4a5160);
   fill(3,y+3,62,PH-6,menu_open?acc:0x39414d); icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);

@@ -92,6 +92,8 @@ pub fn write(fd: u32, p: u32, len: u32) -> i32 {
             Obj::Tty => { console::tty_str(&String::from_utf8_lossy(&b)); n as i32 }
             Obj::Null | Obj::Zero => n as i32,
             Obj::Dsp => crate::som::write(&b),
+            // controles em /proc: cada write e um comando; nao mesclar com o texto lido (senao "mute 0" vira "mute")
+            Obj::File if matches!(&o.path[..], "/proc/volume" | "/proc/wifi") => { if vfs::write_bytes(&o.path, &b, false).is_err() { return EACCES } n as i32 }
             Obj::File => {
                 let mut d = vfs::read_bytes(&o.path).unwrap_or_default();
                 let at = if o.flags & O_APPEND != 0 { d.len() } else { o.off as usize }.min(1 << 24);
