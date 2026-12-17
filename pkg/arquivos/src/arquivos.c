@@ -37,7 +37,7 @@ static void fm_del(Fm*f){ if(f->sel<0)return; char t[96]; fm_full(f,f->sel,t);
 static void fm_mkdir(Fm*f){ char t[96],nm[16]; if(is_ro(f->path)){ scpy(f->st,"somente leitura",40); return; } for(int i=0;i<9;i++){ scpy(nm,"nova_pasta",16); if(i){char d[2]={'1'+i,0};scat(nm,d,16);} scpy(t,f->path,96); if(slen(t)>1)scat(t,"/",96); scat(t,nm,96);
     if(S1(39,t)>=0){ S0(36); fm_load(f); for(int k=0;k<f->ne;k++)if(seq(f->n[k],nm))f->sel=k; return; } } scpy(f->st,"mkdir falhou",40); }
 // copiar / recortar / colar
-static char clip[96]; static int clip_cut;
+static char clip[96]; static int clip_cut; static long paste_pid; static int paste_cut,paste_t0,paste_last; static long paste_tot; static char paste_dst[96]; static long ms(void);
 static const char*bname(const char*p);
 static void fm_clip(Fm*f,int cut){ if(f->sel<0)return; fm_full(f,f->sel,clip); clip_cut=cut; scpy(f->st,cut?"recortado":"copiado",40); }
 static int cpath(char*o,const char*d,const char*n){ if(slen(d)+slen(n)+2>96)return -1; scpy(o,d,96); if(slen(o)>1)scat(o,"/",96); scat(o,n,96); return 0; }
@@ -51,11 +51,23 @@ static int copy_tree(const char*s,const char*d,int depth){ long in=S2(5,s,0); if
 // nome livre em `dir`: nome, nome(2), nome(3)... mantendo a extensao
 static int free_name(char*o,const char*dir,const char*nm){ if(cpath(o,dir,nm))return -1; int dot=slen(nm); for(int i=slen(nm)-1;i>0;i--)if(nm[i]=='.'){dot=i;break;}
   for(int k=2;exists(o);k++){ if(k>9)return -1; char t[96],s[4]={'(',(char)('0'+k),')',0}; if(slen(nm)>60)return -1; scpy(t,nm,dot+1); scat(t,s,96); scat(t,nm+dot,96); if(cpath(o,dir,t))return -1; } return 0; }
-static void fm_paste(Fm*f){ if(!clip[0]){scpy(f->st,"nada para colar",40);return;} if(is_ro(f->path)){scpy(f->st,"destino somente leitura",40);return;} if(clip_cut&&is_ro(clip)){scpy(f->st,"origem somente leitura: use Copiar",40);return;} char d[96]; const char*nm=bname(clip); int l=slen(clip),in=1; for(int i=0;i<l;i++)if(f->path[i]!=clip[i]){in=0;break;}
+static void fm_paste(Fm*f){ if(paste_pid>0){scpy(f->st,"aguarde: ainda colando...",40);return;} if(!clip[0]){scpy(f->st,"nada para colar",40);return;} if(is_ro(f->path)){scpy(f->st,"destino somente leitura",40);return;} if(clip_cut&&is_ro(clip)){scpy(f->st,"origem somente leitura: use Copiar",40);return;} char d[96]; const char*nm=bname(clip); int l=slen(clip),in=1; for(int i=0;i<l;i++)if(f->path[i]!=clip[i]){in=0;break;}
   if(in&&(f->path[l]=='/'||!f->path[l])){scpy(f->st,"destino dentro da propria pasta",40);return;}
   if(clip_cut){ char same[96]; if(!cpath(same,f->path,nm)&&seq(same,clip)){scpy(f->st,"ja esta aqui",40);return;} }
-  int r=free_name(d,f->path,nm); if(!r)r=clip_cut?(int)S2(38,clip,d):copy_tree(clip,d,0); if(!r&&clip_cut)clip[0]=0;
+  int r=free_name(d,f->path,nm); if(r){scpy(f->st,"falhou ao colar",40);return;}
+  // copia/move + gravacao no pendrive rodam num processo filho: a interface nao congela (fm_paste_done reaproveita o resultado)
+  long pid=S0(2);
+  if(pid==0){ int rr=clip_cut?(int)S2(38,clip,d):copy_tree(clip,d,0); int sv=(int)S0(36); S1(1,rr?1:sv<0?2:0); }
+  if(pid>0){ paste_pid=pid; paste_cut=clip_cut; paste_tot=0; { long in=S2(5,clip,0); if(in>=0){ long t=S3(19,in,0,2); S1(6,in); if(t>0)paste_tot=t; } } scpy(paste_dst,d,96); paste_t0=paste_last=(int)ms(); scpy(f->st,"colando... (pode continuar usando o sistema)",40); return; }
+  r=clip_cut?(int)S2(38,clip,d):copy_tree(clip,d,0); if(!r&&clip_cut)clip[0]=0; // sem fork: faz aqui mesmo
   int sv=(int)S0(36); fm_load(f); scpy(f->st,r?"falhou ao colar":sv<0?"colado; NAO salvo no pendrive":"colado",40); }
+static void fm_paste_tick(void){ int t=(int)ms(); if(t-paste_last<500||!paste_tot)return; paste_last=t;
+  long fd=S2(5,paste_dst,0); if(fd<0)return; long dn=S3(19,fd,0,2); S1(6,fd); if(dn<0)return; if(dn>paste_tot)dn=paste_tot;
+  int el=t-paste_t0; if(el<1)el=1; long kbs=dn/1024*1000/el; char s[44],n[12]; scpy(s,"colando ",44); scat(s,utoa((u32)(dn*100/paste_tot),n),44); scat(s,"%  ",44);
+  scat(s,utoa((u32)(kbs*10/1024/10),n),44); scat(s,".",44); scat(s,utoa((u32)(kbs*10/1024%10),n),44); scat(s," MB/s",44);
+  for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_FILES){ scpy(fm[ws[i].ti].st,s,40); wdamage(i); } }
+static void fm_paste_done(int c){ if(paste_cut&&c!=1)clip[0]=0; paste_pid=0;
+  for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_FILES){ Fm*f=&fm[ws[i].ti]; fm_load(f); scpy(f->st,c==1?"falhou ao colar":c==2?"colado; NAO salvo no pendrive":"colado",40); wdamage(i); } }
 static void fm_trash(Fm*f,const char*t){ if(seq(t,home_())){ scpy(f->st,"nao da para excluir o Home",40); return; }
   trash_mk(); char td[96],o[96],inf[96]; scpy(td,tdir_(),96);
   if(free_name(o,td,bname(t))){ scpy(f->st,"lixeira com nomes repetidos: esvazie",40); return; }

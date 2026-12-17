@@ -13,6 +13,7 @@ struct St { drive: u8, lba: u64, lay: Layout, seq: u32, next: u32, alloc: Alloc,
 static ST: IrqLock<Option<St>> = IrqLock::new(None);
 static DIRTY: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
+static YIELD: AtomicBool = AtomicBool::new(false); // gravacao pedida por syscall: cede a CPU entre blocos
 
 /// Chamado pelo vfs a cada alteracao.
 pub fn touch(p: &str) { if vfs::persisted(p) { DIRTY.store(true, Ordering::SeqCst) } }
@@ -56,6 +57,7 @@ fn write_ext(drive: u8, base: u64, ext: &[Ext], data: &[u8]) -> Result<(), &'sta
             let r = if have == want { bios::write(drive, at, &data[o..o + want]) } else { let mut t = buffer(want)?; t[..have].copy_from_slice(&data[o..o + have]); bios::write(drive, at, &t) };
             r.map_err(|_| "erro de gravacao")?;
             at += (want / 512) as u64; o += want;
+            if YIELD.load(Ordering::Relaxed) { crate::task::yield_cheap() }
         }
         off += bytes;
     }
@@ -217,6 +219,8 @@ pub fn attach() -> Result<String, &'static str> {
 }
 
 /// Grava se houve alteracao.
+/// `save` chamado por syscall (sync): outros processos (rx) seguem rodando entre os blocos gravados.
+pub fn save_bg() -> Result<(), &'static str> { YIELD.store(true, Ordering::Relaxed); let r = save(); YIELD.store(false, Ordering::Relaxed); r }
 pub fn save() -> Result<(), &'static str> {
     if ST.lock(|s| s.is_none()) { return Err("sem particao HOME") }
     if BUSY.swap(true, Ordering::SeqCst) { return Err("gravacao em andamento") }

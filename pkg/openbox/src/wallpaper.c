@@ -81,7 +81,7 @@ static void apply_res(int nw,int nh){ int ow=W,oh=H; if(nw==W&&nh==H)return; geo
 // outro programa (xrandr) trocou o modo: remapeia e pede confirmacao
 static void modo_externo(void){ u32 v[40]; if(S3(54,vfd,0x4600,v)<0)return; int ow=W,oh=H; if((int)v[0]==W&&(int)v[1]==H)return;
   geo_guarda(); if(mode_set(v[0],v[1]))modo_pede(&mconf,ow,oh,ms()); }
-static void modo_fim(int manter){ mconf.on=0; if(!manter&&mode_set(mconf.w,mconf.h))geo_volta(); damage(0,0,W,H); }
+static void modo_fim(int manter){ mconf.on=0; if(!manter&&mode_set(mconf.w,mconf.h))geo_volta(); damage(0,0,W,H); if(manter)cfg_save(); }
 #define MDX (W/2-150)
 #define MDY (H/2-50)
 static void modo_desenha(void){ char n[4]; int s=modo_resta(&mconf,ms()),k=0; if(s>9)n[k++]='0'+s/10; n[k++]='0'+s%10; n[k]=0;

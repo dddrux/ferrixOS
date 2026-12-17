@@ -104,7 +104,7 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         40 => match user_str(a) { Ok(p) => { let q = crate::vfs::norm(&me.cwd, &p); if !crate::vfs::can_write(me.uid, &q) { -13 } else if crate::vfs::kind(&q) != Some(crate::vfs::Kind::Dir) { -20 } else if crate::vfs::list(&q).map_or(true, |l| !l.is_empty()) { -39 } else { crate::vfs::rm(&q, true).map_or(-2, |_| 0) } } Err(e) => e },
         39 => match user_str(a) { Ok(p) => { let q = crate::vfs::norm(&me.cwd, &p); if !crate::vfs::can_write(me.uid, &q) { -13 } else { crate::vfs::mkdir(&q).map_or(-17, |_| 0) } } Err(e) => e },
         10 => match user_str(a) { Ok(p) => { let q = crate::vfs::norm(&me.cwd, &p); if !crate::vfs::can_write(me.uid, &q) { -13 } else { crate::vfs::rm(&q, false).map_or(-2, |_| 0) } } Err(e) => e },
-        36 => match crate::home::save() { Ok(()) => 0, Err("sem particao HOME") => -19, Err(_) => -5 },
+        36 => match crate::home::save_bg() { Ok(()) => 0, Err("sem particao HOME") => -19, Err(_) => -5 },
         38 => match (user_str(a), user_str(b)) { (Ok(x), Ok(y)) => { let (x, y) = (crate::vfs::norm(&me.cwd, &x), crate::vfs::norm(&me.cwd, &y)); if !crate::vfs::can_write(me.uid, &x) || !crate::vfs::can_write(me.uid, &y) { -13 } else { crate::vfs::rename(&x, &y).map_or(-22, |_| 0) } } (Err(e), _) | (_, Err(e)) => e },
         187 => crate::fd::sendfile(a, b),
         13 => { let t = crate::rtc::now(); crate::rtc::epoch(&t) as i32 }

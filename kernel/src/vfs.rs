@@ -51,6 +51,33 @@ fn copy_limited(bytes: &[u8], max: usize) -> Result<Vec<u8>, &'static str> {
     if bytes.len() > max { return Err("File too large") }
     let mut out=Vec::new(); out.try_reserve_exact(bytes.len()).map_err(|_| "Out of memory")?; out.extend_from_slice(bytes); Ok(out)
 }
+/// Escreve `data` em `at` (ou no fim, com `append`) de um arquivo que ja esta na RAM, sem reler e regravar o arquivo todo (copiar/colar).
+/// `None` = caso nao coberto (arquivo so no disco, /mnt, /proc): quem chama usa o caminho lento.
+pub fn write_at(p: &str, at: usize, data: &[u8], append: bool) -> Option<Result<(), &'static str>> {
+    if p.starts_with("/proc") || p.starts_with("/dev") || mnt_sub(p) || ro(p) { return None }
+    let r = FS.lock(|f| match f.get_mut(p) {
+        Some(Node::File(s)) => {
+            let at = if append { s.len() } else { at };
+            let end = match at.checked_add(data.len()) { Some(e) if e <= 32 * 1024 * 1024 => e, _ => return Some(Err("File too large")) };
+            if s.len() < end { if s.try_reserve(end - s.len()).is_err() { return Some(Err("Out of memory")) } s.resize(end, 0) }
+            s[at..end].copy_from_slice(data); Some(Ok(()))
+        }
+        _ => None,
+    });
+    if matches!(r, Some(Ok(()))) { crate::home::touch(p) }
+    r
+}
+/// Como `read_bytes`, mas um arquivo frio (so no disco) vem em blocos de 64 KiB e cede a CPU entre eles: usado pelo execve, para o rx continuar redesenhando enquanto o programa e lido do pendrive.
+pub fn read_bytes_yielding(p: &str) -> Result<Vec<u8>, &'static str> {
+    crate::discos::ensure(p);
+    if let Got::Cold(ext, len) = peek(p, usize::MAX)? {
+        let mut v = Vec::new(); v.try_reserve_exact(len).map_err(|_| "Out of memory")?;
+        let mut off = 0usize;
+        while off < len { let n = (len - off).min(64 << 10); v.extend_from_slice(&crate::home::read_ext(&ext, off, n)?); off += n; crate::task::yield_cheap(); }
+        cache_put(p, &ext, &v); return Ok(v)
+    }
+    read_bytes(p)
+}
 pub fn read_bytes_limited(p: &str, max: usize) -> Result<Vec<u8>, &'static str> {
     if let Some(v) = fetch_disk(p, max)? { return Ok(v) }
     FS.lock(|f| match f.get(p) {
@@ -193,6 +220,13 @@ pub fn cold_file(p: &str) -> Option<(Vec<Ext>, usize)> {
 }
 /// Le `n` bytes a partir de `off` (le so os setores necessarios de um arquivo no pendrive).
 pub fn read_range(p: &str, off: usize, n: usize) -> Result<Vec<u8>, &'static str> {
+    // arquivo na RAM (ou com cache): fatia direto, sem clonar o arquivo inteiro a cada bloco (antes era quadratico)
+    let hot = FS.lock(|f| match f.get(p) {
+        Some(Node::File(s)) => Some(s[off.min(s.len())..s.len().min(off.saturating_add(n))].to_vec()),
+        Some(Node::Disk(d)) => d.cache.as_ref().map(|c| c[off.min(c.len())..c.len().min(off.saturating_add(n))].to_vec()),
+        _ => None,
+    });
+    if let Some(v) = hot { return Ok(v) }
     let cold = FS.lock(|f| match f.get(p) { Some(Node::Disk(d)) if d.cache.is_none() => Some((d.ext.clone(), d.len)), _ => None });
     if let Some((ext, len)) = cold {
         if off >= len { return Ok(Vec::new()) }

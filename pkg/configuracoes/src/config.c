@@ -18,7 +18,9 @@ static u32 kbf(const char*b,const char*k){ char t[24]; u32 v=0; if(fld(b,k,t,24)
 static void tok(const char*b,const char*k,char*o,int max,int sp){ const char*p=sfind(b,k); int i=0; if(p){ p+=alen(k); while(*p&&*p!='\n'&&(!sp||*p!=' ')&&i<max-1)o[i++]=*p++; } o[i]=0; if(!i)scpy(o,"-",max); }
 static void cfg_load(void){ static char cb[2048],un[400]; char t[24]; int k;
   rdfile("/var/lib/pkgidx/updates",upd,sizeof upd);
-  rdfile("/proc/power",cb,sizeof cb); if(!fld(cb,"cpu_temp",i_temp,20))scpy(i_temp,"-",20); if(!fld(cb,"fan",i_fan,40))scpy(i_fan,"-",40); if(!fld(cb,"acpi",i_acpi,44))scpy(i_acpi,"-",44);
+  { int pw=0; for(k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==T_APPEAR&&(ws[k].ti==4||ws[k].ti==8))pw=1; // /proc/power le MSR/EC: so nas paginas Sistema/Energia (antes lia a cada clique e podia travar)
+    if(pw){ rdfile("/proc/power",cb,sizeof cb); if(!fld(cb,"cpu_temp",i_temp,20))scpy(i_temp,"-",20); if(!fld(cb,"fan",i_fan,40))scpy(i_fan,"-",40); if(!fld(cb,"acpi",i_acpi,44))scpy(i_acpi,"-",44); }
+    else if(!i_temp[0]){ scpy(i_temp,"-",20); scpy(i_fan,"-",40); scpy(i_acpi,"-",44); } }
   rdfile("/proc/cpuinfo",cb,sizeof cb); if(!fld(cb,"model name",i_cpu,44))scpy(i_cpu,"Desconhecido",44);
   rdfile("/proc/meminfo",cb,sizeof cb); u32 kb=0; if(fld(cb,"MemTotal",t,24)){ for(k=0;t[k]>='0'&&t[k]<='9';k++)kb=kb*10+(t[k]-'0'); }
   { u32 mib=kb/1024; char n[12]; if(mib>=1024){ u32 g=mib*10/1024; scpy(i_mem,utoa(g/10,n),20); scat(i_mem,".",20); scat(i_mem,utoa(g%10,n),20); scat(i_mem," GiB",20); }
@@ -122,7 +124,7 @@ static void cfg_save(void){ char n[12]; cfs[0]=0; int k;
   scat(cfs,"\nteclado=",640); scat(cfs,abnt2?"abnt2":"us",640); scat(cfs,"\nres=",640); scat(cfs,utoa(W,n),640); scat(cfs,"x",640); scat(cfs,utoa(H,n),640); scat(cfs,"\n",640);
   for(int i=0;i<NOPT;i++){ scat(cfs,opts[i].k,640); scat(cfs,"=",640); scat(cfs,utoa(opts[i].v,n),640); scat(cfs,"\n",640); }
   { int same=1,i=0; for(;cfs[i]||cfl[i];i++)if(cfs[i]!=cfl[i]){same=0;break;} if(same)return; }
-  S2(39,CFG_DIR,0755); long fd=S3(5,CFG_FILE,0x242,0644); if(fd<0)return; S3(4,fd,cfs,alen(cfs)); S1(6,fd); scpy(cfl,cfs,640); }
+  S2(39,CFG_DIR,0755); long fd=S3(5,CFG_FILE,0x242,0644); if(fd<0){ scpy(cfl,cfs,640); return; } S3(4,fd,cfs,alen(cfs)); S1(6,fd); scpy(cfl,cfs,640); }
 static int cnum(const char*p){ int v=0; while(*p>='0'&&*p<='9')v=v*10+*p++-'0'; return v; }
 static void cfg_boot(void){ if(!rdfile(CFG_FILE,cfl,sizeof cfl)){ cfl[0]=0; cfg_apply(); return; }
   const char*p=cfl; while(*p){ char k[16]; int i=0; while(*p&&*p!='='&&*p!='\n'&&i<15)k[i++]=*p++; k[i]=0; if(*p!='='){ while(*p&&*p!='\n')p++; if(*p)p++; continue; } p++;

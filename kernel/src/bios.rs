@@ -1,7 +1,7 @@
 //! INT 13h do BIOS a partir do modo protegido: um "thunk" em assembly volta ao modo real, chama a BIOS e retorna.
 //! E o unico jeito de falar com o pendrive sem driver USB (a BIOS ja o expoe como disco, que e como o boot le o kernel).
 //! Memoria baixa usada (livre depois do boot; o E820 fica em 0x500 e o setor de boot em 0x7C00, intocado):
-//!   0x4000..0x6000 buffer de transferencia (16 setores) | 0x6000 codigo do thunk | 0x6800.. controle | pilha real ate 0x6F00.
+//!   0x8000..0x10000 buffer grande (64 setores, ver BIG) | 0x4000..0x6000 buffer de transferencia (16 setores) | 0x6000 codigo do thunk | 0x6800.. controle | pilha real ate 0x6F00.
 use core::arch::global_asm;
 use core::ptr::{copy_nonoverlapping, read_volatile, write_volatile};
 use crate::{arch, pic};
@@ -9,6 +9,10 @@ use crate::{arch, pic};
 const THUNK: usize = 0x6000;
 const BOUNCE: usize = 0x4000;
 pub const BOUNCE_SECTORS: usize = 16;
+// Buffer grande (0x8000..0x10000, livre: o kernel comeca em 0x10000): ate 64 setores por INT 13h em vez de 16 = menos chamadas por MB.
+// Se a BIOS recusar, `MAXSEC` cai para 32 e depois volta ao buffer pequeno (0x4000, 16 setores).
+const BIG: usize = 0x8000;
+static MAXSEC: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(64);
 // Controle (os mesmos enderecos estao escritos a mao no assembly abaixo).
 const DAP: usize = 0x6800;     // 16 bytes
 const IDT_REAL: usize = 0x6824; // limite 0x3FF, base 0
@@ -165,8 +169,8 @@ pub fn boot_fora_do_usb() -> bool {
 }
 
 /// Uma chamada INT 13h estendida (AH = 0x42 leitura, 0x43 escrita) de ate `BOUNCE_SECTORS` setores. Erro = codigo AH da BIOS.
-fn call(ah: u8, drive: u8, lba: u64, n: usize) -> Result<(), u8> {
-    w8(DAP, 0x10); w8(DAP + 1, 0); w16(DAP + 2, n as u16); w16(DAP + 4, BOUNCE as u16); w16(DAP + 6, 0);
+fn call(ah: u8, drive: u8, lba: u64, n: usize, buf: usize) -> Result<(), u8> {
+    w8(DAP, 0x10); w8(DAP + 1, 0); w16(DAP + 2, n as u16); w16(DAP + 4, buf as u16); w16(DAP + 6, 0);
     w32(DAP + 8, lba as u32); w32(DAP + 12, (lba >> 32) as u32);
     let mut r = Regs { eax: (ah as u32) << 8, edx: drive as u32, esi: DAP as u32, ..Default::default() };
     int_call(0x13, &mut r);
@@ -177,17 +181,25 @@ fn call(ah: u8, drive: u8, lba: u64, n: usize) -> Result<(), u8> {
 fn xfer(write: bool, drive: u8, mut lba: u64, buf: &mut [u8]) -> Result<(), u8> {
     // `usbnativo`: a BIOS perdeu o pendrive de boot; o drive passa a ser atendido pelo EHCI
     if drive == boot_drive() { if let Some(r) = crate::usb::boot_io(write, lba, buf) { return r } }
-    for chunk in buf.chunks_mut(BOUNCE_SECTORS * 512) {
-        let n = chunk.len() / 512;
-        for tentativa in 0..3 {
-            if write { unsafe { copy_nonoverlapping(chunk.as_ptr(), BOUNCE as *mut u8, chunk.len()) } }
-            match call(if write { 0x43 } else { 0x42 }, drive, lba, n) {
-                Ok(()) => { if !write { unsafe { copy_nonoverlapping(BOUNCE as *const u8, chunk.as_mut_ptr(), chunk.len()) } } break }
-                Err(e) if tentativa == 2 => return Err(e),
-                Err(_) => {}
+    let mut off = 0usize;
+    while off < buf.len() {
+        let cap = MAXSEC.load(core::sync::atomic::Ordering::Relaxed);
+        let (bo, mx) = if cap > BOUNCE_SECTORS { (BIG, cap) } else { (BOUNCE, BOUNCE_SECTORS) };
+        let n = ((buf.len() - off) / 512).min(mx);
+        let chunk = &mut buf[off..off + n * 512];
+        let (mut ok, mut last) = (false, 0u8);
+        for _ in 0..(if mx > BOUNCE_SECTORS { 1 } else { 3 }) {
+            if write { unsafe { copy_nonoverlapping(chunk.as_ptr(), bo as *mut u8, chunk.len()) } }
+            match call(if write { 0x43 } else { 0x42 }, drive, lba, n, bo) {
+                Ok(()) => { if !write { unsafe { copy_nonoverlapping(bo as *const u8, chunk.as_mut_ptr(), chunk.len()) } } ok = true; break }
+                Err(e) => last = e,
             }
         }
-        lba += n as u64;
+        if !ok {
+            if mx > BOUNCE_SECTORS { MAXSEC.store(if mx > 32 { 32 } else { BOUNCE_SECTORS }, core::sync::atomic::Ordering::Relaxed); continue }
+            return Err(last)
+        }
+        lba += n as u64; off += n * 512;
     }
     Ok(())
 }

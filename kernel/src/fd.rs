@@ -95,10 +95,17 @@ pub fn write(fd: u32, p: u32, len: u32) -> i32 {
             // controles em /proc: cada write e um comando; nao mesclar com o texto lido (senao "mute 0" vira "mute")
             Obj::File if matches!(&o.path[..], "/proc/volume" | "/proc/wifi") => { if vfs::write_bytes(&o.path, &b, false).is_err() { return EACCES } n as i32 }
             Obj::File => {
+                // arquivo na RAM: escreve no lugar (sem reler/regravar o arquivo todo a cada bloco); senao, caminho lento abaixo
+                let app = o.flags & O_APPEND != 0;
+                if let Some(res) = vfs::write_at(&o.path, o.off as usize, &b, app) {
+                    if res.is_err() { return EACCES }
+                    o.off = if app { vfs::size(&o.path).unwrap_or(0) as u32 } else { o.off + b.len() as u32 }; n as i32
+                } else {
                 let mut d = vfs::read_bytes(&o.path).unwrap_or_default();
                 let at = if o.flags & O_APPEND != 0 { d.len() } else { o.off as usize }.min(1 << 24);
                 if d.len() < at + b.len() { d.resize(at + b.len(), 0) } d[at..at + b.len()].copy_from_slice(&b);
                 if vfs::write_bytes(&o.path, &d, false).is_err() { return EACCES } o.off = (at + b.len()) as u32; n as i32
+                }
             }
             Obj::Fb => {
                 let m = fb::mode().unwrap(); let (off, size) = (o.off as usize, (m.pitch * m.h) as usize);
@@ -119,6 +126,18 @@ pub fn sendfile(out: u32, inp: u32) -> i32 {
     let (o, i) = match (get(out), get(inp)) { (Ok(o), Ok(i)) => (o, i), (Err(e), _) | (_, Err(e)) => return e };
     let (o, i) = (o.get(), i.get());
     if o.flags & 3 == 0 || !matches!((&o.obj, &i.obj), (Obj::File, Obj::File)) { return EINVAL }
+    // em blocos de 64 KiB cedendo a CPU: copiar arquivo grande nao trava mais o sistema (quem chama roda num processo filho)
+    if let Some(total) = vfs::size(&i.path).filter(|&t| t > (64 << 10) && t <= (32 << 20)) {
+        if vfs::write_bytes(&o.path, &[], false).is_err() { return EACCES }
+        let mut done = 0usize; let mut slow = false;
+        while done < total {
+            let Ok(c) = vfs::read_range(&i.path, done, 64 << 10) else { return EINVAL };
+            if c.is_empty() { break }
+            match vfs::write_at(&o.path, done, &c, false) { Some(Ok(())) => {} Some(Err(_)) => return EACCES, None => { slow = true; break } }
+            done += c.len(); task::yield_cheap();
+        }
+        if !slow { return done as i32 }
+    }
     let Ok(d) = vfs::read_bytes_limited(&i.path, 32 << 20) else { return EINVAL };
     if vfs::write_bytes(&o.path, &d, false).is_err() { return EACCES }
     d.len() as i32

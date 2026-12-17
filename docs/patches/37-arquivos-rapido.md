@@ -1,0 +1,5 @@
+# 37 — Copiar/colar rápido e sem travar
+**Problema:** `write()` em arquivo relia e regravava o arquivo inteiro a cada bloco (quadrático); `read_range` clonava o arquivo inteiro a cada bloco; `sendfile` (usado pelo Colar) copiava tudo de uma vez dentro do kernel; o Colar rodava no próprio rx e ainda chamava `sync` (grava no pendrive) bloqueando a interface.
+**Solução:** `vfs::write_at` (escreve no lugar, arquivo na RAM) e fatia direta em `read_range`; `sendfile` em blocos de 64 KiB cedendo a CPU; `sync` (syscall 36) cede a CPU entre blocos de 256 KiB (`home::save_bg`); o Colar roda num processo filho (copia + sync) e o rx só confere o fim a cada volta (`fm_paste_done`), mostrando "colando..." — dá para continuar usando o sistema. Sem `fork`, cai no modo antigo.
+**Arquivos:** kernel/src/{vfs,fd,home,syscall}.rs · pkg/arquivos/src/arquivos.c · pkg/openbox/src/entrada.c
+**Testar:** `make userland && make run`; copiar um arquivo grande (ex.: ROM .gba) e colar em outra pasta: o mouse/relógio continuam; confira o arquivo com `ls -l`/`cmp`. **Kernel não compilado aqui (sem cargo); rx compilado. Não testado no 2133.**
