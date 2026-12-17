@@ -5,7 +5,7 @@
 use crate::{hal, pci, pit, sync::Kcell};
 use alloc::{format, string::String, vec::Vec};
 use core::ptr::{read_volatile as rv, write_volatile as wv};
-use core::sync::atomic::{fence, Ordering::SeqCst};
+use core::sync::atomic::{fence, AtomicBool, AtomicUsize, Ordering::SeqCst};
 use kcore::usbproto as up;
 
 const OP_CMD: usize = 0x00; const OP_STS: usize = 0x04; const OP_INTR: usize = 0x08; const OP_DS: usize = 0x10; const OP_ASYNC: usize = 0x18; const OP_CFG: usize = 0x40; const OP_PORT: usize = 0x44;
@@ -19,6 +19,27 @@ struct Dev { port: usize, addr: u8, msc: up::Msc, tin: bool, tout: bool, blocks:
 struct Hc { op: usize, blk: usize, cmd: usize, bounce: usize, devs: Vec<Dev>, ports: Vec<u8>, tag: u32 }
 unsafe impl Send for Hc {}
 static HC: Kcell<Option<Hc>> = Kcell::new(None);
+static BOOT: AtomicUsize = AtomicUsize::new(0); // 0 = BIOS; n = dispositivo n-1 e o disco de boot
+static BUSY: AtomicBool = AtomicBool::new(false); // impede reentrada (log gravado de dentro de IRQ)
+/// Procura o pendrive cujo setor 0 e identico ao lido pela BIOS e passa a usa-lo como disco de boot.
+pub fn adotar_boot(setor0: &[u8]) -> bool {
+    let mut s = [0u8; 512];
+    let mut it = (0..slots()).filter(|&i| read(i, 0, &mut s).is_ok() && s[..] == setor0[..]);
+    match (it.next(), it.next()) { (Some(i), None) => { BOOT.store(i + 1, SeqCst); true } _ => false }
+}
+/// E/S do disco de boot pelo EHCI; `None` = continua pela BIOS.
+pub fn boot_io(escreve: bool, lba: u64, buf: &mut [u8]) -> Option<Result<(), u8>> {
+    let i = BOOT.load(SeqCst).checked_sub(1)?;
+    if BUSY.swap(true, SeqCst) { return Some(Err(0xAA)) }
+    let r = if escreve { write(i, lba, buf).and_then(|_| sync(i)) } else { read(i, lba, buf) };
+    BUSY.store(false, SeqCst);
+    Some(r)
+}
+static WIFI: Kcell<Option<(usize, String)>> = Kcell::new(None); // (porta, descricao)
+/// Adaptador Wi-Fi USB reconhecido (sem radio ainda).
+pub fn wifi() -> Option<String> { WIFI.get().as_ref().map(|w| w.1.clone()) }
+/// `false` = EHCI nao foi iniciado (boot por pendrive ou sem controlador).
+pub fn ativo() -> bool { HC.get().is_some() }
 
 fn now() -> u64 { pit::micros() }
 fn wait_us(us: u64) { let t = now() + us; while now() < t { core::hint::spin_loop() } }
@@ -178,6 +199,18 @@ impl Hc {
         if r32(a) & 4 != 0 { return true }
         w32(a, (r32(a) & !0x2A) | 1 << 13); false // nao e alta velocidade: entrega ao companheiro
     }
+    /// Configura o RTL8188EUS e le a revisao do chip (prova que os registradores respondem).
+    fn rtl8188eu(&mut self, p: usize, addr: u8, vid: u16, pid: u16, config: u8) {
+        let lido = self.control(addr, up::set_config(config), false, 0).and_then(|_| { wait_us(5_000); self.control(addr, up::rtl_read(up::RTL_SYS_CFG, 4), true, 4) });
+        let chip = match lido {
+            Ok(4) => { let v = unsafe { rv((self.cmd + CTL) as *const u32) }; format!("chip corte {} (SYS_CFG {:08x})", up::rtl_cut(v), v) }
+            Ok(_) => String::from("registrador incompleto"),
+            Err(e) => format!("sem resposta: {}", e),
+        };
+        let s = format!("RTL8188EUS {:04x}:{:04x} na porta {}, {}", vid, pid, p, chip);
+        crate::kprintln!("wifi: {}; radio ainda sem driver", s);
+        *WIFI.get() = Some((p, s));
+    }
     fn enumerate(&mut self, p: usize) -> Option<Dev> {
         if !self.reset_port(p) { crate::kprintln!("usb: porta {}: dispositivo lento/full-speed (sem driver UHCI/OHCI), ignorado", p); return None }
         let slot = self.devs.iter().position(|d| d.gone).unwrap_or(self.devs.len()); if slot >= MAX_DEVS { return None }
@@ -190,6 +223,7 @@ impl Hc {
         let total = unsafe { u16::from_le_bytes([*((c + CTL + 2) as *const u8), *((c + CTL + 3) as *const u8)]) as usize }.clamp(9, 1000);
         let n = self.control(addr, up::get_descriptor(up::DT_CONFIG, 0, total as u16), true, total).ok()?;
         let mut cfg = alloc::vec![0u8; n]; unsafe { core::ptr::copy_nonoverlapping((c + CTL) as *const u8, cfg.as_mut_ptr(), n) }
+        if up::is_rtl8188eu(dev.vid, dev.pid) && cfg.len() > 5 { self.rtl8188eu(p, addr, dev.vid, dev.pid, cfg[5]); return None }
         let Some(msc) = up::find_msc(&cfg) else { crate::kprintln!("usb: {:04x}:{:04x} nao e pendrive (so armazenamento em massa e suportado)", dev.vid, dev.pid); return None };
         self.control(addr, up::set_config(msc.config), false, 0).ok()?; wait_us(5_000);
         let mut d = Dev { port: p, addr, msc, tin: false, tout: false, blocks: 0, name: format!("{:04x}:{:04x}", dev.vid, dev.pid), gone: false, eject: false, sig: 0 };
@@ -212,11 +246,13 @@ impl Hc {
 pub fn poll() -> bool {
     let Some(h) = HC.get().as_mut() else { return false };
     let mut ch = false;
+    if BUSY.swap(true, SeqCst) { return false }
     for p in 0..h.ports.len() {
         let a = h.port(p); let sc = r32(a);
         if sc & 2 != 0 { w32(a, (sc & !0x2A) | 2) } // limpa CSC
         let con = r32(a) & 1 != 0;
         if !con && h.ports[p] != 0 {
+            if WIFI.get().as_ref().map_or(false, |w| w.0 == p) { *WIFI.get() = None; }
             if h.ports[p] >= 2 { let i = h.ports[p] as usize - 2; if let Some(d) = h.devs.get_mut(i) { d.gone = true; crate::kprintln!("usb: '{}' removido", d.name) } }
             h.ports[p] = 0; ch = true;
         } else if con && h.ports[p] == 0 {
@@ -224,6 +260,7 @@ pub fn poll() -> bool {
             ch = true;
         }
     }
+    BUSY.store(false, SeqCst);
     ch
 }
 

@@ -20,10 +20,11 @@ impl Opts {
 
 enum Act { Boot(&'static str), Sub(&'static [Entry]) }
 struct Entry { title: &'static str, act: Act }
-static ADV: [Entry; 3] = [
+static ADV: [Entry; 4] = [
     Entry { title: "Ferrix Live (verbose boot)", act: Act::Boot("verbose") },
     Entry { title: "Ferrix Live (recovery mode)", act: Act::Boot("single verbose nofb") },
     Entry { title: "Ferrix Live (US keyboard layout)", act: Act::Boot("quiet kbd=us") },
+    Entry { title: "Ferrix Live (USB nativo, adaptador Wi-Fi - experimental)", act: Act::Boot("verbose usbnativo") },
 ];
 static MAIN: [Entry; 3] = [
     Entry { title: "Ferrix Live", act: Act::Boot("quiet") },

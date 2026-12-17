@@ -83,3 +83,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P27 (VIS): GBA janela sem teto de 30 fps, contador de quadro, gba.fps (desenho segue no Openbox). Compila; NAO testado em QEMU/2133.
 - P28 (VIS): init ADI no hda2133, /dev/dsp, som no gba. Compila; NAO testado em QEMU/2133.
 - P29 (VIS): bus master nas pontes + TCSEL no hda2133; linha "som: lpib" no log. NAO testado no 2133.
+- P24a: RTL8188EUS (USB) so e detectado (usb.rs + usbproto; mensagem no comando wifi). kcore testado; kernel NAO compilado. Falta: USB com boot por pendrive, firmware, radio TX/RX, ligar no kwifi.
+- P24b: boot por pendrive com `usbnativo` (menu avancado) passa o disco de boot para o EHCI. NAO compilado no kernel nem testado. Falta: firmware, radio TX/RX, ligar no kwifi.

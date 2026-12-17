@@ -35,9 +35,21 @@ fn label(sec: &[u8], fat32: bool) -> String {
 }
 
 /// O driver EHCI reseta o controlador e a BIOS perde os discos USB: se o boot pode ser USB, nao liga (senao toda gravacao falha).
-pub fn init() {
-    if crate::bios::boot_fora_do_usb() { crate::usb::init() } else { crate::kprintln!("usb: EHCI desligado (boot pode ser USB); pendrives so pela BIOS") }
+pub fn init(usbnativo: bool) {
+    if crate::bios::boot_fora_do_usb() { crate::usb::init() }
+    else if usbnativo { adotar_boot() }
+    else { crate::kprintln!("usb: EHCI desligado (boot pode ser USB); pendrives so pela BIOS") }
     rescan();
+}
+
+/// Boot por pendrive com `usbnativo`: guarda o setor 0 (BIOS), liga o EHCI e reencontra o mesmo disco.
+fn adotar_boot() {
+    let Ok(mut s) = buf(512) else { return };
+    if bios::read(bios::boot_drive(), 0, &mut s).is_err() { crate::kprintln!("usb: nao li o disco de boot; EHCI segue desligado"); return }
+    crate::usb::init();
+    if !crate::usb::ativo() { return }
+    if crate::usb::adotar_boot(&s) { crate::kprintln!("usb: disco de boot agora pelo EHCI") }
+    else { crate::kprintln!("usb: ERRO: pendrive de boot nao reencontrado; NADA sera salvo. Reinicie sem 'usbnativo'") }
 }
 
 /// Refaz a busca no maximo a cada 2 s (chamado ao listar /mnt).

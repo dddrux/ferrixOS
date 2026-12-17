@@ -175,6 +175,8 @@ fn call(ah: u8, drive: u8, lba: u64, n: usize) -> Result<(), u8> {
 }
 
 fn xfer(write: bool, drive: u8, mut lba: u64, buf: &mut [u8]) -> Result<(), u8> {
+    // `usbnativo`: a BIOS perdeu o pendrive de boot; o drive passa a ser atendido pelo EHCI
+    if drive == boot_drive() { if let Some(r) = crate::usb::boot_io(write, lba, buf) { return r } }
     for chunk in buf.chunks_mut(BOUNCE_SECTORS * 512) {
         let n = chunk.len() / 512;
         for tentativa in 0..3 {

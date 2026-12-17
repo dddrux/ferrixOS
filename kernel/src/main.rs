@@ -115,7 +115,7 @@ pub extern "C" fn kmain() -> ! {
     match klog::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("log: desativado - {}", e) }
     match home::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("home: so na memoria - {}", e) }
     match home::attach_roms() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("roms: indisponivel - {}", e) }
-    discos::init();                                         // pendrives vistos pela BIOS -> /mnt
+    discos::init(opts.cmdline.split_whitespace().any(|t| t == "usbnativo"));                                         // pendrives vistos pela BIOS -> /mnt
     match uland::load() { Ok(n) => kprintln!("userland: rx {} KiB (pacote FXDT)", n / 1024), Err(e) => kprintln!("userland: {}", e) }
     let st = selftest::run();
     kmod::load_builtin();                                   // drivers internos (drv.rs)

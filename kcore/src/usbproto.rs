@@ -53,6 +53,15 @@ fn mk(config: u8, iface: u8, bi: Option<(u8, u16)>, bo: Option<(u8, u16)>) -> Op
     let (bi, bo) = (bi?, bo?); Some(Msc { config, iface, bulk_in: bi.0, bulk_out: bo.0, in_max: bi.1, out_max: bo.1 })
 }
 
+// ---- Wi-Fi USB Realtek RTL8188EUS (so identificacao; sem radio ainda) ----
+/// IDs comuns do RTL8188EUS (Realtek e revendas TP-Link, D-Link, Elecom, Rosewill).
+pub fn is_rtl8188eu(vid: u16, pid: u16) -> bool { matches!((vid, pid), (0x0BDA, 0x8179) | (0x0BDA, 0x0179) | (0x2357, 0x010C) | (0x2001, 0x3311) | (0x2001, 0x330F) | (0x056E, 0x4008) | (0x07B8, 0x8179)) }
+/// Leitura de registrador (vendor request 0x05) dos chips Realtek USB.
+pub fn rtl_read(addr: u16, len: u16) -> [u8; 8] { setup(0xC0, 0x05, addr, 0, len) }
+pub const RTL_SYS_CFG: u16 = 0x00F0;
+/// Revisao do silicio (bits 12..15 de SYS_CFG): 0 = A, 1 = B...
+pub fn rtl_cut(sys_cfg: u32) -> char { (b'A' + (sys_cfg >> 12 & 15) as u8) as char }
+
 // ---- Bulk-Only Transport ----
 pub const CBW_LEN: usize = 31; pub const CSW_LEN: usize = 13;
 pub fn cbw(tag: u32, data_len: u32, dev_to_host: bool, lun: u8, cdb: &[u8]) -> [u8; CBW_LEN] {
@@ -131,5 +140,16 @@ mod tests {
         let mut s = [0u8; 18]; s[0] = 0x70; s[2] = 6; s[12] = 0x28; s[13] = 0; assert_eq!(parse_sense(&s), Some((6, 0x28, 0)));
         assert_eq!(chunks(10, 70000, 128).len(), 547); assert_eq!(chunks(10, 3, 128), vec![(10, 3)]);
         assert_eq!(chunks(0, 300, 128), vec![(0, 128), (128, 128), (256, 44)]);
+    }
+}
+
+#[cfg(test)]
+mod testes_rtl {
+    use super::*;
+    #[test]
+    fn rtl8188eus() {
+        assert!(is_rtl8188eu(0x0BDA, 0x8179) && !is_rtl8188eu(0x0BDA, 0x8176));
+        assert_eq!(rtl_read(RTL_SYS_CFG, 4), [0xC0, 5, 0xF0, 0, 0, 0, 4, 0]);
+        assert_eq!(rtl_cut(0x0000_1000), 'B');
     }
 }
