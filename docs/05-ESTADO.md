@@ -82,9 +82,13 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P26: USB nativo ligado por padrao no Live; entrada "USB pela BIOS" (usbbios) como reserva; se o pendrive nao for reencontrado, reinicia. Compila; nao testado em hardware.
 - P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
 - P28: bug no 2133: "pendrive de boot nao encontrado" com USB nativo. Padrao voltou para BIOS; `usbnativo` insiste 5 s e mostra PORTSC. Causa ainda desconhecida.
+- P29: instalador copia o /home aos pedacos (nao congela no fim) e 4 blocos de 64 KiB por quadro. Compila; nao testado.
+- P30: sistema instalado reiniciava em loop no 2133. Suspeita: EHCI ligava no boot pelo HD. Agora so com `usbnativo`. Disco com marca FXIN inicia no QEMU; causa nao confirmada no hardware.
 - P26: FAT32 só no PC (opt-in). Falta kernel (2/3) e Instalador (3/3).
 - P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
 - P28: bug no 2133: "pendrive de boot nao encontrado" com USB nativo. Padrao voltou para BIOS; `usbnativo` insiste 5 s e mostra PORTSC. Causa ainda desconhecida.
+- P29: instalador copia o /home aos pedacos (nao congela no fim) e 4 blocos de 64 KiB por quadro. Compila; nao testado.
+- P30: sistema instalado reiniciava em loop no 2133. Suspeita: EHCI ligava no boot pelo HD. Agora so com `usbnativo`. Disco com marca FXIN inicia no QEMU; causa nao confirmada no hardware.
 - P27 (VIS): GBA janela sem teto de 30 fps, contador de quadro, gba.fps (desenho segue no Openbox). Compila; NAO testado em QEMU/2133.
 - P28 (VIS): init ADI no hda2133, /dev/dsp, som no gba. Compila; NAO testado em QEMU/2133.
 - P29 (VIS): bus master nas pontes + TCSEL no hda2133; linha "som: lpib" no log. NAO testado no 2133.
@@ -95,3 +99,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P26: USB nativo ligado por padrao no Live; entrada "USB pela BIOS" (usbbios) como reserva; se o pendrive nao for reencontrado, reinicia. Compila; nao testado em hardware.
 - P27: instalador copia 64 KiB por chamada (antes 16 KiB). Compila; tempo nao medido.
 - P28: bug no 2133: "pendrive de boot nao encontrado" com USB nativo. Padrao voltou para BIOS; `usbnativo` insiste 5 s e mostra PORTSC. Causa ainda desconhecida.
+- P29: instalador copia o /home aos pedacos (nao congela no fim) e 4 blocos de 64 KiB por quadro. Compila; nao testado.
+- P30: sistema instalado reiniciava em loop no 2133. Suspeita: EHCI ligava no boot pelo HD. Agora so com `usbnativo`. Disco com marca FXIN inicia no QEMU; causa nao confirmada no hardware.

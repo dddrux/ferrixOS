@@ -125,21 +125,47 @@ fn read_index(drive: u8, lba: u64, lay: Layout, h: Head) -> Result<Option<(Vec<u
 }
 
 /// Instalador: grava a arvore atual do sistema na particao HOME (nova, `sectors` setores) do disco alvo.
-pub fn clone_to(drive: u8, lba: u64, sectors: u32) -> Result<(), &'static str> {
+/// Feito aos pedacos (uma chamada por quadro) para a tela nao congelar no fim da instalacao.
+struct Job { al: Alloc, body: Vec<u8>, list: Vec<(String, bool)>, i: usize, data: Vec<u8>, parts: Vec<(u64, usize, usize)> }
+static JOB: IrqLock<Option<Job>> = IrqLock::new(None);
+pub fn clone_abort() { JOB.lock(|j| *j = None) }
+/// `Ok(None)` = terminou; `Ok(Some(p))` = andamento 0..99.
+pub fn clone_step(drive: u8, lba: u64, sectors: u32) -> Result<Option<u32>, &'static str> {
     let lay = homefs::layout(sectors).ok_or("particao HOME pequena demais")?;
-    let mut al = Alloc::new(lay.data_sectors);
-    let mut body = Vec::new();
-    for (p, dir) in vfs::tree() {
-        if dir { homefs::put(&mut body, &p, b'5', 0, &[])?; continue }
-        let data = vfs::read_bytes(&p)?;
-        let ext = al.alloc(((data.len() + 511) / 512) as u32).ok_or("disco cheio")?;
-        write_ext(drive, lba + lay.data as u64, &ext, &data)?;
-        homefs::put(&mut body, &p, b'0', data.len() as u32, &ext)?;
+    let mut j = match JOB.lock(|j| j.take()) { Some(j) => j, None => Job { al: Alloc::new(lay.data_sectors), body: Vec::new(), list: vfs::tree(), i: 0, data: Vec::new(), parts: Vec::new() } };
+    let (mut budget, mut items) = (4usize, 64usize);
+    while budget > 0 && items > 0 {
+        if let Some((at, off, want)) = j.parts.pop() {
+            let have = j.data.len().saturating_sub(off).min(want);
+            let r = if have == want { bios::write(drive, at, &j.data[off..off + want]) } else { let mut t = buffer(want)?; t[..have].copy_from_slice(&j.data[off..off + have]); bios::write(drive, at, &t) };
+            r.map_err(|_| "erro de gravacao")?;
+            budget -= 1; continue;
+        }
+        if j.i >= j.list.len() { break }
+        let (p, dir) = j.list[j.i].clone(); j.i += 1; items -= 1;
+        if dir { homefs::put(&mut j.body, &p, b'5', 0, &[])?; continue }
+        j.data = vfs::read_bytes(&p)?;
+        if j.data.len() > CHUNK { crate::kprintln!("instalador: copiando {} ({} KiB)", p, j.data.len() / 1024) }
+        let ext = j.al.alloc(((j.data.len() + 511) / 512) as u32).ok_or("disco cheio")?;
+        let mut off = 0;
+        for e in &ext {
+            let (mut o, fim) = (off, off + e.n as usize * 512);
+            while o < fim { let want = (fim - o).min(CHUNK); j.parts.push((lba + lay.data as u64 + e.start as u64 + ((o - off) / 512) as u64, o, want)); o += want }
+            off = fim;
+        }
+        homefs::put(&mut j.body, &p, b'0', j.data.len() as u32, &ext)?;
     }
+    if j.i < j.list.len() || !j.parts.is_empty() {
+        let pct = (j.i * 99 / j.list.len().max(1)) as u32;
+        JOB.lock(|x| *x = Some(j));
+        return Ok(Some(pct.min(99)));
+    }
+    let body = &mut j.body;
     body.push(0); body.resize((body.len() + 511) & !511, 0);
     if body.len() > homefs::max_index(lay.idx) { return Err("indice maior que o slot") }
-    bios::write(drive, lba + 1, &body).map_err(|_| "erro de gravacao")?;
-    bios::write(drive, lba, &homefs::head_format(Head { seq: 1, len: body.len() as u32, sum: home::sum(&body) })).map_err(|_| "erro de gravacao")
+    bios::write(drive, lba + 1, body).map_err(|_| "erro de gravacao")?;
+    bios::write(drive, lba, &homefs::head_format(Head { seq: 1, len: body.len() as u32, sum: home::sum(body) })).map_err(|_| "erro de gravacao")?;
+    Ok(None)
 }
 
 pub fn attach() -> Result<String, &'static str> {

@@ -36,9 +36,10 @@ fn label(sec: &[u8], fat32: bool) -> String {
 
 /// O driver EHCI reseta o controlador e a BIOS perde os discos USB: se o boot pode ser USB, nao liga (senao toda gravacao falha).
 pub fn init(usbnativo: bool) {
-    if crate::bios::boot_fora_do_usb() { crate::usb::init() }
-    else if usbnativo { adotar_boot() }
-    else { crate::kprintln!("usb: EHCI desligado (boot pode ser USB); pendrives so pela BIOS") }
+    // EHCI ainda nao validado em hardware: so liga a pedido, inclusive no boot pelo HD
+    if !usbnativo { crate::kprintln!("usb: EHCI desligado (opcao 'USB nativo' no menu); pendrives pela BIOS") }
+    else if crate::bios::boot_fora_do_usb() { crate::usb::init() }
+    else { adotar_boot() }
     rescan();
 }
 
