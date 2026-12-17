@@ -3,6 +3,15 @@
 use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 static RX_P: AtomicUsize = AtomicUsize::new(0);
 static RX_L: AtomicUsize = AtomicUsize::new(0);
+static PK_P: AtomicUsize = AtomicUsize::new(0);
+static PK_L: AtomicUsize = AtomicUsize::new(0);
+/// Outro arquivo do pacote FXDT (ex.: firmware), depois de `load()`.
+pub fn arquivo(nome: &str) -> Option<&'static [u8]> {
+    let (p, l) = (PK_P.load(Relaxed), PK_L.load(Relaxed));
+    if l == 0 { return None }
+    let b: &'static [u8] = unsafe { core::slice::from_raw_parts(p as *const u8, l) };
+    kcore::datapack::parse(b)?.into_iter().find(|(n, _)| *n == nome).map(|(_, d)| d)
+}
 /// Le o pacote de dados do disco de boot; deve ser chamado depois de `bios::init` e do heap. Erro = texto para o log.
 pub fn load() -> Result<usize, &'static str> {
     use kcore::datapack as dp;
@@ -12,6 +21,7 @@ pub fn load() -> Result<usize, &'static str> {
     let mut buf = alloc::vec![0u8; (total + 511) & !511];
     crate::bios::read(crate::bios::boot_drive(), dp::LBA, &mut buf).map_err(|_| "erro de leitura (BIOS)")?;
     let buf: &'static [u8] = alloc::boxed::Box::leak(buf.into_boxed_slice());
+    PK_P.store(buf.as_ptr() as usize, Relaxed); PK_L.store(buf.len(), Relaxed);
     let itens = dp::parse(buf).ok_or("pacote FXDT corrompido")?;
     let rx = itens.iter().find(|(n, _)| *n == "rx").ok_or("rx ausente no pacote")?.1;
     RX_P.store(rx.as_ptr() as usize, Relaxed); RX_L.store(rx.len(), Relaxed);

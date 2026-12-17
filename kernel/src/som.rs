@@ -3,7 +3,7 @@ use crate::{hal::KHal, sync::Kcell};
 use hda2133::{audio::Audio, pcm::Format};
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 /// Volume mestre (0..=100) e mudo, por software: escala as amostras em `write` (curva quadratica). Controle: /proc/volume.
-static VOL: AtomicU8 = AtomicU8::new(100); static MUDO: AtomicBool = AtomicBool::new(false);
+static VOL: AtomicU8 = AtomicU8::new(30); static MUDO: AtomicBool = AtomicBool::new(false);
 fn ganho() -> i32 { if MUDO.load(Relaxed) { 0 } else { let v = VOL.load(Relaxed) as i32; v * v * 256 / 10000 } }
 pub fn text() -> alloc::string::String { alloc::format!("vol {}\nmute {}\n", VOL.load(Relaxed), MUDO.load(Relaxed) as u8) }
 /// Pedidos escritos em /proc/volume: set N, up, down, mute, unmute, toggle (uma linha cada).
@@ -22,6 +22,7 @@ struct Som { a: Option<Audio>, aberto: bool, n: u32, ok: u32, pico: u16 }
 unsafe impl Send for Som {} // CPU unica
 static SOM: Kcell<Som> = Kcell::new(Som { a: None, aberto: false, n: 0, ok: 0, pico: 0 });
 pub const RATE: u32 = 48_000;
+const FADE: u32 = RATE * 4; // bytes de 1 s: o som entra em rampa a cada abertura
 /// 0 ou errno negativo. O controlador e iniciado so na primeira abertura.
 pub fn open() -> i32 {
     let s = SOM.get();
@@ -42,10 +43,10 @@ pub fn write(d: &[u8]) -> i32 {
     let (g, mut buf, mut r) = (ganho(), [0u8; 2048], 0i32);
     for c in d.chunks(2048) {
         let n = c.len() & !1;
-        for (i, q) in c[..n].chunks_exact(2).enumerate() { let v = i16::from_le_bytes([q[0], q[1]]); s.pico = s.pico.max(v.unsigned_abs()); buf[i * 2..i * 2 + 2].copy_from_slice(&(((v as i32 * g) >> 8) as i16).to_le_bytes()) }
+        for (i, q) in c[..n].chunks_exact(2).enumerate() { let v = i16::from_le_bytes([q[0], q[1]]); s.pico = s.pico.max(v.unsigned_abs()); let f = s.ok.saturating_add(r as u32 + i as u32 * 2).min(FADE); buf[i * 2..i * 2 + 2].copy_from_slice(&((((v as i32 * g) >> 8) as i64 * f as i64 / FADE as i64) as i16).to_le_bytes()) }
         match a.write_pcm(&KHal, &buf[..n]) { Ok(k) => { r += k as i32; if k < n { break } } Err(_) => return -5 }
     }
-    s.ok = s.ok.wrapping_add(r.max(0) as u32);
+    s.ok = s.ok.saturating_add(r.max(0) as u32);
     // diagnostico no log (~2 s e ~10 s): lpib parado = DMA nao anda; pico 0 = o jogo so mandou silencio
     if s.n == 120 || s.n == 600 { crate::kprintln!("som: lpib {} aceitos {} pico {}", a.stream.position(&a.ctl).unwrap_or(0), s.ok, s.pico); }
     r

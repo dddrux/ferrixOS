@@ -10,3 +10,4 @@ pub mod dot11;
 pub mod phy;
 pub mod scan;
 pub mod ssb;
+pub mod b43;

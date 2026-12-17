@@ -80,6 +80,33 @@ impl tplink_wifi::ssb::Bus for SsbBus {
     // SAFETY: `mmio` mapeia 16 KiB do BAR0 e `off` < 4 KiB.
     fn read(&mut self, off: usize) -> u32 { unsafe { (self.mmio.add(off) as *const u32).read_volatile() } }
 }
+struct B43Hw { d: PciDev, mmio: *mut u8 }
+impl tplink_wifi::b43::Hw for B43Hw {
+    // SAFETY: `mmio` mapeia 16 KiB do BAR0 e os registradores ficam abaixo de 4 KiB.
+    fn r16(&mut self, o: usize) -> u16 { unsafe { (self.mmio.add(o) as *const u16).read_volatile() } }
+    fn r32(&mut self, o: usize) -> u32 { unsafe { (self.mmio.add(o) as *const u32).read_volatile() } }
+    fn w16(&mut self, o: usize, v: u16) { unsafe { (self.mmio.add(o) as *mut u16).write_volatile(v) } }
+    fn w32(&mut self, o: usize, v: u32) { unsafe { (self.mmio.add(o) as *mut u32).write_volatile(v) } }
+    fn cfg_r32(&mut self, o: u8) -> u32 { crate::pci::read32(self.d.bus, self.d.dev, self.d.func, o) }
+    fn cfg_w32(&mut self, o: u8, v: u32) { crate::pci::write32(self.d.bus, self.d.dev, self.d.func, o, v) }
+    fn delay_us(&mut self, us: u32) { crate::hal::delay_us(us) }
+}
+/// Etapa 1 do radio: so o microcodigo. Sem o arquivo no pacote, nao toca no chip.
+fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
+    use tplink_wifi::ssb::Bus;
+    let Some(fw) = crate::uland::arquivo("ucode13.fw") else { return "ucode13.fw ausente na imagem".into() };
+    crate::kprintln!("wifi: carregando microcodigo (se travar aqui, gere a imagem sem firmware/)");
+    crate::klog::flush_quiet();
+    let mut janela = SsbBus { d, mmio };
+    let antes = janela.window();
+    janela.set_window(0x1800_0000 + nucleo as u32 * 0x1000);
+    let r = tplink_wifi::b43::testar_microcodigo(&mut B43Hw { d, mmio }, fw);
+    janela.set_window(antes);
+    match r {
+        Ok(v) => format!("microcodigo RESPONDEU: rev {} patch {} data {:04x} hora {:04x}", v.rev, v.patch, v.data, v.hora),
+        Err(e) => format!("microcodigo falhou: {:?}", e),
+    }
+}
 fn wifi_init(d: Option<PciDev>) -> Result<String, String> {
     use tplink_wifi::ids::{pci_family, chipset_name, Family};
     use viachrome9::Hal;
@@ -101,6 +128,7 @@ fn wifi_init(d: Option<PciDev>) -> Result<String, String> {
                 s += &format!("\nwifi: chip {:04x} rev {}; nucleos", c.id, c.rev);
                 for k in &c.cores[..c.n] { s += &format!(" {:03x}r{}", k.id, k.rev); }
                 if let Some(fw) = c.wlan().and_then(|w| tplink_wifi::ssb::fw_g(w.rev)) { s += &format!("\nwifi: firmware necessario: {}", fw); }
+                if d.device == 0x4312 { if let Some(n) = c.cores[..c.n].iter().position(|k| k.id == tplink_wifi::ssb::CORE_80211 && k.rev == 13) { s += &format!("\nwifi: {}", b43_ucode(d, mmio, n)); } }
             }
             None => s += "\nwifi: SSB nao respondeu",
         }
