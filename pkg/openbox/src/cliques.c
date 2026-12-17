@@ -1,7 +1,7 @@
 static void app_click(int wi){ Win*w=&ws[wi]; int cx=w->x+2,cy=w->y+TH,cw=w->w-4,ch=w->h-TH-2,ty=w->type;
   if(ty==T_INST){ iclick(cx,cy,cw,ch); return; }
   if(ty==T_APPEAR){ appear_click(wi,cx,cy,cw,ch); return; } if(ty==T_TASKS){ tasks_click(wi,cx,cy,cw,ch); return; }
-  if(ty==T_NOTES){ Note*N=&nt[w->ti]; if(my<cy+24){ int b=mx<cx+4?-1:(mx-cx-4)/28; if(b==0){N->n=N->cur=N->top=N->dirty=0;} else if(b==1)add_win(T_FILES); else if(b==2){note_save(N); S0(36);} note_title(w); damage(0,H-PH,W,PH); }
+  if(ty==T_NOTES){ Note*N=&nt[w->ti]; if(my<cy+24){ int b=mx<cx+4?-1:(mx-cx-4)/28; if(b==0){ char o[96]; if((!N->dirty||!note_save(N))&&!free_name(o,home_(),"notas.txt")){ scpy(N->path,o,96); N->n=N->cur=N->top=N->dirty=N->cut=0; S0(36); } } /* Novo: salva o atual e usa nome livre */ else if(b==1)add_win(T_FILES); else if(b==2){note_save(N); S0(36);} note_title(w); damage(0,H-PH,W,PH); }
     else if(my<cy+ch-18){ int R=N->top+(my-cy-26)/16,C=(mx-cx)/8-0; int j=nmove(N,ncols(w),R<0?0:R,C<0?0:C); N->cur=j>=0?j:N->n; } }
   else if(ty==T_CALC){ for(unsigned i=0;i<sizeof cb/sizeof*cb;i++){ int bx=cx+6+cb[i].c*58,by=cy+50+cb[i].r*38,bw=54+(cb[i].s-1)*58; if(mx>=bx&&mx<bx+bw&&my>=by&&my<by+34){cpress(&cl[w->ti],cb[i].k);break;} } }
   else if(ty==T_FILES){ Fm*f=&fm[w->ti]; if(f->ren){f->ren=0;f->st[0]=0;}

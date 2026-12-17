@@ -8,6 +8,6 @@ static int kchar(int code){ if(code>=128)return 0; int ch=kmap[abnt2][shift][cod
 static const char*pend;
 // Notas
 #define NB 6000
-typedef struct{char b[NB];int n,cur,top,dirty;char path[96];}Note; static Note nt[2];
+typedef struct{char b[NB];int n,cur,top,dirty,cut;char path[96];}Note; static Note nt[2];
 static int ncols(Win*w){int c=(w->w-12)/8;return c<8?8:c;}
 static int nrows(Win*w){int r=(w->h-TH-48)/16;return r<1?1:r;}

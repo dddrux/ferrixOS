@@ -40,3 +40,5 @@ q05 · GBA núcleo e ritmo · gba compilado com -mtune=c3-2, pulo de quadro em d
 q06 · QEMU em 1280x720 · kernel prefere 1280x720 quando o BIOS de vídeo é o do QEMU (SeaBIOS), tools/qemu-720.sh · não compilado (sem Rust aqui)
 volume · menu de volume na barra (ícone, /proc/volume, mudo, roda do mouse) · rx compilado, kernel não compilado aqui · não testado no QEMU
 b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, testado so com chip simulado · docs/patches/b43-ucode.md
+- 32 — resolução: redesenho pós-xrandr, janelas dentro da tela, Voltar restaura geometria
+- 33 — estabilidade: Notas sem perda de dados, teclas soltas ao acordar

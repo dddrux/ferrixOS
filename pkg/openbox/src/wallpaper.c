@@ -71,11 +71,17 @@ static int mode_set(int nw,int nh){ u8 v[160],f[68]; int ow=W,oh=H,op=PITCH;
     modo_encaixa(&w->x,&w->y,&w->w,&w->h,W,ah); modo_encaixa(&w->sx,&w->sy,&w->sw,&w->sh,W,ah); }
   for(int k=0;k<3;k++)snap(k); if(mx>=W)mx=W-1; if(my>=H)my=H-1; ox=mx;oy=my;
   cfg_load(); modes_load(); setwp(wp); damage(0,0,W,H); return ok; }
-static void apply_res(int nw,int nh){ int ow=W,oh=H; if(nw==W&&nh==H)return; if(mode_set(nw,nh))modo_pede(&mconf,ow,oh,ms()); }
+// geometria antes da troca: "Voltar" devolve janelas e icones ao lugar (so guarda a do ultimo modo confirmado)
+static struct{int x,y,w,h,sx,sy,sw,sh;}geo[MAXW]; static int gix[3],giy[3];
+static void geo_guarda(void){ if(mconf.on)return; for(int i=0;i<MAXW;i++){ Win*w=&ws[i]; geo[i].x=w->x; geo[i].y=w->y; geo[i].w=w->w; geo[i].h=w->h; geo[i].sx=w->sx; geo[i].sy=w->sy; geo[i].sw=w->sw; geo[i].sh=w->sh; }
+  for(int k=0;k<3;k++){ gix[k]=dpx[k]; giy[k]=dpy[k]; } }
+static void geo_volta(void){ for(int i=0;i<MAXW;i++)if(ws[i].used){ Win*w=&ws[i]; w->x=geo[i].x; w->y=geo[i].y; w->w=geo[i].w; w->h=geo[i].h; w->sx=geo[i].sx; w->sy=geo[i].sy; w->sw=geo[i].sw; w->sh=geo[i].sh; }
+  for(int k=0;k<3;k++){ dpx[k]=gix[k]; dpy[k]=giy[k]; } }
+static void apply_res(int nw,int nh){ int ow=W,oh=H; if(nw==W&&nh==H)return; geo_guarda(); if(mode_set(nw,nh))modo_pede(&mconf,ow,oh,ms()); }
 // outro programa (xrandr) trocou o modo: remapeia e pede confirmacao
 static void modo_externo(void){ u32 v[40]; if(S3(54,vfd,0x4600,v)<0)return; int ow=W,oh=H; if((int)v[0]==W&&(int)v[1]==H)return;
-  if(mode_set(v[0],v[1]))modo_pede(&mconf,ow,oh,ms()); }
-static void modo_fim(int manter){ mconf.on=0; if(!manter)mode_set(mconf.w,mconf.h); damage(0,0,W,H); }
+  geo_guarda(); if(mode_set(v[0],v[1]))modo_pede(&mconf,ow,oh,ms()); }
+static void modo_fim(int manter){ mconf.on=0; if(!manter&&mode_set(mconf.w,mconf.h))geo_volta(); damage(0,0,W,H); }
 #define MDX (W/2-150)
 #define MDY (H/2-50)
 static void modo_desenha(void){ char n[4]; int s=modo_resta(&mconf,ms()),k=0; if(s>9)n[k++]='0'+s/10; n[k++]='0'+s%10; n[k]=0;

@@ -15,7 +15,7 @@ static void cmd_ext(Term*t,char**av,int ac){ char*a[9]; for(int i=0;i<ac;i++)a[i
   long pid=S0(2); if(pid==0){ long f=S3(5,"/tmp/cmd.out",0x241,0644); if(f>=0)S2(63,f,1); S3(11,"/home/live/xrandr",a,ev); S3(11,"/bin/xrandr",a,ev); S1(1,127); }
   int st=0; if(pid<0||S3(114,pid,&st,0)!=pid){ ts(t,"erro ao executar\n"); return; }
   if((st>>8)==127)ts(t,"xrandr: nao instalado\n"); else cmd_cat(t,"/tmp/cmd.out");
-  modo_externo(); }
+  modo_externo(); damage(0,0,W,H); } // ao sair, quem abriu /dev/fb0 faz o kernel pintar o console por cima: redesenha tudo
 static void run_cmd(Term*t,char*line){
   { char*p=line; while(*p==' ')p++; if(p[0]=='s'&&p[1]=='u'&&p[2]=='d'&&p[3]=='o'&&(p[4]==' '||!p[4])){ p+=4; while(*p==' ')p++; if(!*p){ ts(t,"uso: sudo comando [args]\n"); return; }
       if(uid_==0){ run_cmd(t,p); return; } if(S1(496,1)<0){ ts(t,"sudo: sem permissao\n"); return; } run_cmd(t,p); S1(496,0); return; } }

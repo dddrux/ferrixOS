@@ -40,7 +40,7 @@ static void menu_key(int code){ Mn*m=&mn[menu_open-1]; int n=0; for(const MI*i=m
 static int drag,dwin,dox,doy,rzm,rzx,rzy,rzw,rzh,rmx,rmy;
 // tamanho minimo por app (calculadora tem layout fixo e nao redimensiona)
 static void minsz(Win*w,int*mw,int*mh){ int t=w->type; *mw=160; *mh=TH+60;
-  if(t==T_APPEAR){*mw=520;*mh=TH+456;} else if(t==T_NOTES){*mw=320;*mh=TH+160;} else if(t==T_FILES){*mw=400;*mh=TH+200;} else if(t==T_TERM){*mw=240;*mh=TH+100;} else if(t==T_TASKS){*mw=480;*mh=TH+300;} }
+  if(t==T_APPEAR){*mw=520;*mh=TH+456;} else if(t==T_NOTES){*mw=320;*mh=TH+160;} else if(t==T_FILES){*mw=400;*mh=TH+200;} else if(t==T_TERM){*mw=240;*mh=TH+100;} else if(t==T_TASKS){*mw=480;*mh=TH+300;} if(*mw>W)*mw=W; if(*mh>H-PH)*mh=H-PH; }
 // ao soltar a janela na borda: topo=maximiza, esquerda/direita=metade da tela (restaura com duplo clique no titulo ou botao maximizar)
 static void wsnap(int i){ Win*w=&ws[i]; if(!w->used||w->max||w->type==T_CALC)return; int z=my<=2?0:mx<=2?1:mx>=W-3?2:-1; if(z<0)return;
   int mw,mh; minsz(w,&mw,&mh); if(z&&W/2<mw)return; wdamage(i); w->sx=w->x;w->sy=w->y;w->sw=w->w;w->sh=w->h; w->y=0;w->h=H-PH;
@@ -92,7 +92,7 @@ static void key_act(int code){
   if(alt&&code==15){ for(int k=0;k<nz;k++){int i=zo[k];if(!ws[i].min&&i!=focus){set_focus(i);damage(0,H-PH,W,PH);break;}} return; }
   if(focus>=0&&!alt){ int ty=ws[focus].type; if(ty==T_TERM)term_key(focus,code); else if(ty>=T_NOTES)app_key(focus,code); } }
 static void key_ev(int code,int val){
-  if(mconf.on){ if(val==1&&(code==28||code==96))modo_fim(1); else if(val==1&&code==1)modo_fim(0); return; }
+  if(mconf.on&&val){ if(val==1&&(code==28||code==96))modo_fim(1); else if(val==1&&code==1)modo_fim(0); return; }
   if(!sn.on&&focus>=0&&ws[focus].used&&ws[focus].type==T_GBA){ int b=code==44?1:code==45?2:code==14?4:code==28?8:code==106?16:code==105?32:code==103?64:code==108?128:code==31?256:code==30?512:0;
     if(b){ if(val)gkeys|=b; else gkeys&=~b; gba_send(); return; }
     if(code==1&&val==1){ close_win(focus); damage(0,H-PH,W,PH); return; } }
@@ -118,7 +118,7 @@ int cmain(void){
       if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }
     S3(168,p,3,to); if(gpid>0&&gsk<0&&istep!=4&&!((p[0].rev|p[1].rev)&1)){ long ts[2]={0,4000000}; S2(162,ts,0); } int moved=0,dxs=0,dys=0;
     if((p[0].rev|p[1].rev)&1)lastact=(int)ms(); else if(idle_min&&!pwr&&(int)ms()-lastact>idle_min*60000){ pwr=3; damage(0,0,W,H); render(); lastact=(int)ms(); }
-    if(pwr==3){ int any=0; for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[512]; S3(3,p[d].fd,b,sizeof b); any=1; } if(any){ pwr=0; damage(0,0,W,H); } if(dx1>dx0){render();ox=mx;oy=my;} continue; } // suspenso: so acorda
+    if(pwr==3){ int any=0; for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[512]; S3(3,p[d].fd,b,sizeof b); any=1; } if(any){ pwr=0; damage(0,0,W,H); hkey=shift=ctrl=alt=altgr=drag=0; if(gpid>0){gkeys=0;gba_send();} } /* as solturas foram descartadas */ if(dx1>dx0){render();ox=mx;oy=my;} continue; } // suspenso: so acorda
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
       else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8){ if(!vol_wheel(val))wheel(val); } moved=1; }
@@ -135,7 +135,7 @@ int cmain(void){
         S3(19,gfd,0,0);
         if((!tem||sq!=gseq)&&(gseq=sq,1)&&S3(3,gfd,gnovo,sizeof gnovo)==sizeof gnovo&&quadro_muda(gbuf,gnovo,240,160,&l0,&l1))
           for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min){ int d0,d1; quadro_faixa(l0,l1,160,ws[i].h-TH-2,&d0,&d1); damage(ws[i].x+2,ws[i].y+TH+d0,ws[i].w-4,d1-d0); } } }
-    if(hkey&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+rep_rate; }
+    if(hkey&&!mconf.on&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+rep_rate; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
     u32 t=now(); if((int)t!=last){ last=(int)t; modo_externo(); if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
     if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}

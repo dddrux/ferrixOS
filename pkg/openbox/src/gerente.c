@@ -34,6 +34,7 @@ static int add_win(int type){
   else if(type==T_CLOCK){w->w=300;w->h=TH+110;scpy(w->title,"rxclock",24);}
   else if(type>=T_NOTES){ if(app_init(w,type)<0){w->used=0;return -1;} }
   else {w->w=360;w->h=TH+150;scpy(w->title,"Sobre o rx",24);}
+  modo_encaixa(&w->x,&w->y,&w->w,&w->h,W,H-PH); // tela pequena (640x480): janela nasce inteira dentro dela
   zo[nz++]=i; set_focus(i); wdamage(i); return i; }
 static void close_win(int i){ if(ws[i].type==T_GBA)gba_stop(); wdamage(i);ws[i].used=0; int p=0;for(int k=0;k<nz;k++)if(zo[k]!=i)zo[p++]=zo[k]; nz=p; if(focus==i){focus=-1;focus_top();} }
 
