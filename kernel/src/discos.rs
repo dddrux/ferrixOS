@@ -34,7 +34,11 @@ fn label(sec: &[u8], fat32: bool) -> String {
     s.trim().to_string()
 }
 
-pub fn init() { crate::usb::init(); rescan(); }
+/// O driver EHCI reseta o controlador e a BIOS perde os discos USB: se o boot pode ser USB, nao liga (senao toda gravacao falha).
+pub fn init() {
+    if crate::bios::boot_fora_do_usb() { crate::usb::init() } else { crate::kprintln!("usb: EHCI desligado (boot pode ser USB); pendrives so pela BIOS") }
+    rescan();
+}
 
 /// Refaz a busca no maximo a cada 2 s (chamado ao listar /mnt).
 pub fn maybe_rescan() { if crate::pit::ticks().wrapping_sub(LAST.load(Relaxed)) > 200 { crate::usb::poll(); rescan() } }

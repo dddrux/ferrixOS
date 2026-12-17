@@ -155,6 +155,15 @@ pub fn int_call(n: u8, r: &mut Regs) {
 }
 pub const LOW_BUF: usize = BOUNCE;   // memoria baixa livre para blocos da BIOS (VBE) quando nao ha E/S de disco
 
+/// `true` se a BIOS garante que o disco de boot nao e USB (ver `kcore::edd`). Usa a memoria baixa: so no boot.
+pub fn boot_fora_do_usb() -> bool {
+    let p = LOW_BUF as *mut u8;
+    unsafe { core::ptr::write_bytes(p, 0, 0x42); (p as *mut u16).write_volatile(0x42) }
+    let mut r = Regs { eax: 0x4800, edx: boot_drive() as u32, esi: LOW_BUF as u32, ..Default::default() };
+    int_call(0x13, &mut r);
+    !r.cf && kcore::edd::fora_do_usb(unsafe { core::slice::from_raw_parts(p, 0x42) })
+}
+
 /// Uma chamada INT 13h estendida (AH = 0x42 leitura, 0x43 escrita) de ate `BOUNCE_SECTORS` setores. Erro = codigo AH da BIOS.
 fn call(ah: u8, drive: u8, lba: u64, n: usize) -> Result<(), u8> {
     w8(DAP, 0x10); w8(DAP + 1, 0); w16(DAP + 2, n as u16); w16(DAP + 4, BOUNCE as u16); w16(DAP + 6, 0);

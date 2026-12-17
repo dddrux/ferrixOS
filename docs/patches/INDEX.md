@@ -25,3 +25,6 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 20 · Fechamento (sem hardware) · testes do PC e `make userland` conferidos; README/ESTADO/MAPA/BUILD-TESTE/PLANO atualizados; medições, `make test` e release pendentes (P20b) · docs/patches/20-fechamento.md
 21 · Testes do QEMU · 3 warnings removidos e RAM esperada corrigida; `make test` OK · docs/patches/21-testes-qemu.md
 22 · Log e persistência · LOG.TXT completo, autosave, sistema instalado persiste a árvore toda · docs/patches/22-log-persistencia.md
+23 · Gravação pela BIOS · EHCI não é ligado se o boot pode ser USB (`kcore::edd`) · docs/patches/23-gravacao-bios-usb.md
+24 · Instalador e ROMS · copia a ROMS para o disco alvo · docs/patches/24-instalador-roms.md
+25 · Partição única · MBR só com / e /home; sem ROMS; log fora da MBR · docs/patches/25-particao-unica.md

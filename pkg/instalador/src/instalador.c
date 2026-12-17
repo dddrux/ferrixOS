@@ -12,10 +12,9 @@ static void dinst(int cx,int cy,int cw,int ch){ char b[12]; int x=cx+166;
   else if(istep==1){ text(x,cy+30,"Escolha o disco",0xffffff,-1,2); int n=0;
     for(int k=0;k<4;k++)if(imib[k]){ fill(x,cy+80+k*36,330,28,k==idisk?acc:0x26313f); icon(x+8,cy+86+k*36,IC_DISK); text(x+30,cy+86+k*36,"Disco",0xffffff,-1,1); text(x+78,cy+86+k*36,utoa(k,b),0xffffff,-1,1); text(x+110,cy+86+k*36,utoa(imib[k],b),0xffffff,-1,1); text(x+190,cy+86+k*36,"MiB",0xffffff,-1,1); n++; }
     if(!n)text(x,cy+90,"Nenhum disco disponivel.",0xff8080,-1,1); }
-  else if(istep==2){ text(x,cy+30,"Particionar",0xffffff,-1,2); static const char*o[]={"Disco inteiro","Metade do disco","Um quarto do disco"}; static const int v[]={100,50,25};
-    for(int k=0;k<3;k++){ fill(x,cy+80+k*36,330,28,v[k]==ipct?acc:0x26313f); text(x+10,cy+86+k*36,o[k],0xffffff,-1,1); } }
+  else if(istep==2){ text(x,cy+30,"Particao",0xffffff,-1,2); text(x,cy+96,"Uma unica particao no disco",0xb0c0d0,-1,1); text(x,cy+116,"inteiro, com / e /home.",0xb0c0d0,-1,1); }
   else if(istep==3){ text(x,cy+30,"Resumo",0xffffff,-1,2); text(x,cy+90,"Disco:",0xb0c0d0,-1,1); text(x+64,cy+90,utoa(idisk,b),0xffffff,-1,1); text(x+90,cy+90,utoa(imib[idisk],b),0xffffff,-1,1); text(x+170,cy+90,"MiB",0xffffff,-1,1);
-    text(x,cy+116,"/home usa (%):",0xb0c0d0,-1,1); text(x+128,cy+116,utoa(ipct,b),0xffffff,-1,1);
+    text(x,cy+116,"Particao unica: / e /home",0xb0c0d0,-1,1);
     text(x,cy+170,"TUDO neste disco sera apagado.",0xff8080,-1,1); }
   else if(istep==4){ text(x,cy+30,"Instalando...",0xffffff,-1,2); fill(x,cy+120,330,14,0x26313f); fill(x,cy+120,330*iprog/100,14,acc); text(x,cy+150,"Nao desligue.",0xb0c0d0,-1,1); }
   else if(iprog<0){ text(x,cy+60,"Falhou.",0xff8080,-1,2); text(x,cy+116,"Erro ao ler ou gravar o disco.",0xb0c0d0,-1,1); }
@@ -24,5 +23,5 @@ static void dinst(int cx,int cy,int cw,int ch){ char b[12]; int x=cx+166;
   if(istep>0&&istep<4){ fill(cx+cw-246,cy+ch-42,110,28,0x26313f); icon(cx+cw-238,cy+ch-36,IC_BACK); text(cx+cw-214,cy+ch-36,"Voltar",0xffffff,-1,1); } }
 static void iclick(int cx,int cy,int cw,int ch){
   if(istep!=4&&my>=cy+ch-42&&my<cy+ch-14){ if(mx>=cx+cw-126&&mx<cx+cw-16)inext(); else if(istep>0&&istep<4&&mx>=cx+cw-246&&mx<cx+cw-136)istep--; }
-  else if(mx>=cx+166&&mx<cx+496&&my>=cy+80){ int k=(my-cy-80)/36; if(istep==1&&k<4&&imib[k])idisk=k; if(istep==2&&k<3)ipct=k==0?100:k==1?50:25; }
+  else if(mx>=cx+166&&mx<cx+496&&my>=cy+80){ int k=(my-cy-80)/36; if(istep==1&&k<4&&imib[k])idisk=k; }
   damage(0,0,W,H); }

@@ -29,7 +29,7 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     if livre < 4 * 131072 { return 0 }
     if op == 0 { return (total >> 11) as i32 }
     if op != 1 || &bios::boot_sector()[440..444] == MARCA { return -1 }
-    let (bloco, pct) = (arg & 0xFF_FFFF, (arg >> 24).clamp(25, 100) as u64);
+    let (bloco, pct) = (arg & 0xFF_FFFF, 100u64);
     let blocos = home.div_ceil(BLOCO);
     if bloco == 0 && bios::write(dst, 0, &[0u8; 512]).is_err() { return -5 }
     if bloco < blocos {
@@ -46,7 +46,8 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     let n = ((livre * pct / 100) as u32) & !7;
     let idx = (n / 128).clamp(4096, 65536) & !7;
     for s in [0, idx, (n / 2) & !7] { if bios::write(dst, home as u64 + s as u64, &[0u8; 512]).is_err() { return -5 } }
-    for i in 0..4 { let o = 446 + 16 * i; if o != h && le(&mbr, o + 8) >= home { mbr[o..o + 16].fill(0) } }
+    for i in 0..4 { let o = 446 + 16 * i; if o != h { mbr[o..o + 16].fill(0) } }
+    mbr[h] = 0x80;
     mbr[h + 12..h + 16].copy_from_slice(&n.to_le_bytes());
     mbr[440..444].copy_from_slice(MARCA);
     if let Err(e) = crate::home::clone_to(dst, home as u64, n) { crate::kprintln!("instalador: {}", e); return -5 }

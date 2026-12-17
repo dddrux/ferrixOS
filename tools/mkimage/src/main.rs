@@ -71,10 +71,9 @@ fn main() {
     boot[508..510].copy_from_slice(&(sectors as u16).to_le_bytes());
     boot[510..512].copy_from_slice(&[0x55, 0xAA]);
     boot[440..444].copy_from_slice(&0x4658_4C47u32.to_le_bytes());               // assinatura do disco
-    boot[446] = 0x80; boot[447..450].copy_from_slice(&[0xFE, 0xFF, 0xFF]); boot[450] = 0x0E; boot[451..454].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
-    boot[454..458].copy_from_slice(&PART_LBA.to_le_bytes()); boot[458..462].copy_from_slice(&PART_SECTORS.to_le_bytes());
-    // particao 2 (HOME): so a entrada na MBR; a imagem termina antes dela, entao regravar o pendrive preserva os dados
-    boot[462] = 0; boot[463..466].copy_from_slice(&[0xFE, 0xFF, 0xFF]); boot[466] = kcore::home::KIND; boot[467..470].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
+    // o log (FAT16 em PART_LBA) fica fora da MBR: o disco tem uma unica particao
+    // particao unica (/ e /home): so a entrada na MBR; a imagem termina antes dela, entao regravar o pendrive preserva os dados
+    boot[462] = 0x80; boot[463..466].copy_from_slice(&[0xFE, 0xFF, 0xFF]); boot[466] = kcore::home::KIND; boot[467..470].copy_from_slice(&[0xFE, 0xFF, 0xFF]);
     boot[470..474].copy_from_slice(&(PART_LBA + PART_SECTORS).to_le_bytes()); boot[474..478].copy_from_slice(&(2 * kcore::home::SLOT_SECTORS).to_le_bytes());
     let mut img = boot; img.extend_from_slice(&kernel);
     let blobs: Vec<(String, Vec<u8>)> = dados.iter().map(|x| { let (n, f) = x[1..].split_once('=').expect("use @nome=arquivo"); (n.to_string(), fs::read(f).unwrap_or_else(|e| { eprintln!("mkimage: {f}: {e} (rode `make userland`)"); exit(1) })) }).collect();

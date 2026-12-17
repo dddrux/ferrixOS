@@ -47,16 +47,8 @@ $SUDO dd if="$IMG" of="$DEV" bs=1M conv=fsync status=progress
 $SUDO sync
 echo "==> verificando"
 $SUDO cmp -n "$SIZE" "$IMG" "$DEV" || die "a verificacao falhou: grave de novo (ou troque o pendrive)"
-echo "==> criando HOME esticado e particao ROMS (FAT16, 128 MiB)"
+echo "==> criando particao unica (/ e /home)"
 $SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/esticar-home.py "$DEV" || die "nao consegui esticar o HOME"
-R=$($SUDO python3 tools/criar-roms.py "$DEV") || die "nao consegui criar a particao ROMS"
-if [ -n "$R" ]; then
-  command -v mkfs.vfat >/dev/null || die "instale dosfstools (mkfs.vfat)"
-  $SUDO partprobe "$DEV" 2>/dev/null || true; command -v udevadm >/dev/null && $SUDO udevadm settle || sleep 2
-  RP=$(lsblk -lnpo NAME,START "$DEV" | awk -v s="${R% *}" '$2==s{print $1}' | head -1)
-  [ -b "$RP" ] || die "nao achei a particao ROMS (setor ${R% *}) em $DEV"
-  $SUDO mkfs.vfat -F 16 -n ROMS "$RP" >/dev/null || die "mkfs.vfat falhou em $RP"
-fi
 $SUDO python3 tools/home.py "$DEV" semear tools/semente
 $SUDO python3 tools/home.py "$DEV" semear rons
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba); o menu GBA nao abrira jogos"; fi
@@ -64,6 +56,5 @@ if [ -f out/f3ddemo ]; then $SUDO python3 tools/home.py "$DEV" colocar out/f3dde
 if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
 $SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true
-echo "ROMS: monte a particao ROMS no PC e copie os .gba nela"
 echo "pronto. Dê boot pelo pendrive em modo BIOS/Legacy (CSM). No HP 2133: F9 e escolha o USB."
-echo "Log persistente: o pendrive tem a particao FERRIXLOG (FAT16) com LOG.TXT; depois de testar, leia com: tools/ler-log.sh $DEV"
+echo "Log persistente: leia com tools/ler-log.sh $DEV"

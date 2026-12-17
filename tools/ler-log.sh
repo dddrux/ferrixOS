@@ -13,8 +13,7 @@ if [ -f "$SRC" ]; then
   mcopy -n -i "$SRC@@1M" ::LOG.TXT "$TMP"
 else
   [ -b "$SRC" ] || { echo "$SRC nao e arquivo nem dispositivo de bloco"; exit 1; }
-  case "$SRC" in *[0-9]) P="${SRC}p1";; *) P="${SRC}1";; esac
-  MNT=$(mktemp -d); sudo mount -o ro "$P" "$MNT"; cp "$MNT/LOG.TXT" "$TMP"
+  MNT=$(mktemp -d); sudo mount -t vfat -o ro,offset=1048576,sizelimit=16777216 "$SRC" "$MNT"; cp "$MNT/LOG.TXT" "$TMP"
 fi
 N=$(head -c 512 "$TMP" | sed -n 's/.*NEXT=\([0-9a-f]\{8\}\).*/\1/p' | head -1)
 W=$(head -c 512 "$TMP" | sed -n 's/.*WRAPS=\([0-9a-f]\{8\}\).*/\1/p' | head -1)

@@ -76,3 +76,6 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P20: fechamento sem hardware — testes do PC (kcore 105, knet 3, kwifi 9, tplink_wifi 8, hda2133 31, tg3_eth 6, viachrome9 38, gba 14, libferrix 2) e `make userland` ok; README/ESTADO/MAPA/BUILD-TESTE/PLANO atualizados. Medições no 2133, `make test` e imagem de release ficaram para o usuário (ver `PLANO.md`, P20b).
 - P21: `make test` passa no QEMU 8.2 / rustc 1.91 (warnings removidos; teste de RAM aceita 3070 MiB).
 - P22: LOG.TXT substitui FERRIX.LOG (regravar pendrive); autosave do HOME; instalado (FXIN) persiste a árvore toda.
+- P23: EHCI só liga com boot ATA/SATA (corrige "erro de gravacao do disco (BIOS)", causa provável); hotplug USB off no boot por pendrive. Kernel NÃO compilado.
+- P24: Instalador copia a ROMS (antes era removida da MBR). Kernel NÃO compilado; reinstalar para testar.
+- P25: partição única (substitui P24); log no setor 2048 fora da MBR. Kernel e mkimage NÃO compilados.
