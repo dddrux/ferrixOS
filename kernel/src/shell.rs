@@ -291,9 +291,16 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
                 Err(e) => { wl!(o, "som: falhou: {}", e) }
                 Ok(mut a) => {
                     if let Err(e) = a.dump(&h) { wl!(o, "dump: {}", e) }
-                    if let Err(e) = a.tone(&h, 440, 12000) { wl!(o, "tone: {}", e) }
-                    let t0 = pit::ticks();
-                    while pit::ticks().wrapping_sub(t0) < 200 { arch::hlt() }
+                    for (n, (eapd, g1)) in [(2u8, 0u8), (2, 1), (3, 0), (3, 1)].into_iter().enumerate() {
+                        crate::kprintln!("fase {}: eapd 0x16={} gpio1={}", n + 1, eapd, g1);
+                        if let Err(e) = a.set_eapd(&h, 0x16, eapd) { crate::kprintln!("eapd: {}", e) }
+                        if let Err(e) = a.set_gpio(&h, 0x02, g1 << 1) { crate::kprintln!("gpio: {}", e) }
+                        if let Err(e) = a.tone(&h, 440, 12000) { crate::kprintln!("tone: {}", e) }
+                        let t0 = pit::ticks();
+                        while pit::ticks().wrapping_sub(t0) < 150 { arch::hlt() }
+                        if n == 0 { if let Err(e) = a.diag(&h) { crate::kprintln!("diag: {}", e) } }
+                        klog::flush_quiet();
+                    }
                     if let Err(e) = a.diag(&h) { wl!(o, "diag: {}", e) }
                     let _ = a.stop(&h);
                     wl!(o, "somteste: fim (ouviu o tom de 440 Hz?)");
