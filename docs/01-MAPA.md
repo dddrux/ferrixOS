@@ -19,9 +19,10 @@
 | TTY/shell/login | `tty.rs` (10), `shell.rs` (12; shell interno) | tty1..6 Alt+F1..F6 |
 | Boot menu / diag | `grub.rs` (11; seletor estilo GRUB), `diag.rs` (testes de vídeo/som) | |
 | BIOS no modo prot. | `bios.rs` (thunk volta ao modo real p/ INT 13h/VBE) | |
-| Log persistente | `klog.rs` → `FERRIX.LOG` (FAT16 part. 1) | lógica FAT em `kcore/src/fat.rs` |
+| Log persistente | `klog.rs` → `LOG.TXT` (FAT16 part. 1) | lógica FAT em `kcore/src/fat.rs` |
 | Módulos | `kmod.rs` (registro), `drv.rs` (drivers internos `kmodule!`), `kelf.rs` (.ko ELF REL), `hal.rs` | |
 | PCI | `pci.rs` | portas 0xCF8/0xCFC |
+| USB / pendrive | `usb.rs` (EHCI + Bulk-Only/SCSI, polling), `discos.rs` (volumes em /mnt, leitura e escrita, ejetar) | protocolo em `kcore/src/usbproto.rs`, FAT com escrita em `kcore/src/fatw.rs`, leitor em `kcore/src/fatfs.rs` |
 | Rede (estado wlan0) | `net.rs` (9) | falta NIC real |
 | Relógio | `rtc.rs` | CMOS, UTC |
 | Autoteste/saída QEMU | `selftest.rs`, `testexit.rs` | feature `qemu-exit` → código 33=ok |

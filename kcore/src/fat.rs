@@ -1,7 +1,7 @@
-//! Particao de log do pendrive: MBR, BPB FAT16, busca de FERRIX.LOG na raiz, cadeia contigua e cabecalho de texto do log.
+//! Particao de log do pendrive: MBR, BPB FAT16, busca de LOG.TXT na raiz, cadeia contigua e cabecalho de texto do log.
 //! Logica pura (sem I/O): o kernel le os setores e entrega os bytes; o `mkimage` usa `format_header` para criar o arquivo.
 
-pub const NAME83: &[u8; 11] = b"FERRIX  LOG";
+pub const NAME83: &[u8; 11] = b"LOG     TXT";
 pub const LABEL: &[u8; 11] = b"FERRIXLOG  ";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

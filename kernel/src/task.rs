@@ -180,7 +180,6 @@ pub fn sleep_us(us: u64) {
         cur().state = State::Waiting; schedule();
     }
 }
-pub fn sleep_ms(ms: u32) { sleep_us(ms as u64 * 1000) }
 /// `sched_yield` barato: so troca de contexto se existir outro processo pronto.
 pub fn yield_cheap() { let me = cur() as *const Task; if s().tasks.iter().any(|t| &**t as *const Task != me && t.state == State::Ready && !t.frozen) { yield_now() } }
 
@@ -259,6 +258,7 @@ pub fn exit_task(status: i32, group: bool) -> ! {
     let c = cur();
     if c.clear_tid != 0 { if let Some(a) = &c.aspace { a.get().write(c.clear_tid, &0u32.to_le_bytes()); } wake_all() }
     let leader = c.tid == c.tgid;
+    if leader { crate::klog::event("exit", format_args!("pid={} {} status={:#x}", c.tgid, c.name, status)) }
     if group || leader { for t in s().tasks.iter_mut() { if t.tgid == c.tgid && t.tid != c.tid && t.state != State::Zombie { t.state = State::Zombie; t.ppid = NOBODY } } }
     if leader { for t in s().tasks.iter_mut() { if t.ppid == c.tgid && t.tid != c.tid { t.ppid = NOBODY } } }
     c.status = status; c.fds.clear();

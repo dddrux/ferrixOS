@@ -6,6 +6,7 @@ extern crate alloc;
 
 mod home;
 mod discos;
+mod usb;
 mod arch;
 mod bios;
 mod console;
@@ -120,7 +121,7 @@ pub extern "C" fn kmain() -> ! {
     kelf::load_pack();                                      // modulos externos (.ko) anexados na imagem
     klog::flush_quiet();
     if st.0 != 0 { console::set_quiet(false); testexit::fail() }
-    if cfg!(feature = "qemu-exit") { if !matches!(task::run_wait("/init-demo", &[]), Ok(0)) { console::set_quiet(false); kprintln!("usertest falhou"); testexit::fail() } testexit::pass() }
+    if cfg!(feature = "qemu-exit") { if !matches!(task::run_wait("/init-demo", &[]), Ok(0)) { console::set_quiet(false); kprintln!("usertest falhou"); testexit::fail() } kprintln!("selftest {}/{}", st.1 - st.0, st.1); kprintln!("ram {} MiB", m.ram_kib / 1024); testexit::pass() }
     shell::set_boot(shell::BootInfo { cmdline: opts.cmdline.clone(), st, ram_kib: m.ram_kib, heap_kib: m.heap_kib });
     if opts.diag { console::set_quiet(false); diag::screen(st); diag::menu(st) }
     if !opts.quiet { boot_report(st) }

@@ -1,11 +1,11 @@
-//! Log persistente: tudo que vai ao console tambem entra num buffer; `flush` grava no arquivo FERRIX.LOG da particao 1 do pendrive
+//! Log persistente: tudo que vai ao console tambem entra num buffer; `flush` grava no arquivo LOG.TXT da particao 1 do pendrive
 //! (FAT16 criada pelo mkimage, arquivo pre-alocado e contiguo), por INT 13h (bios.rs). No PC o arquivo abre como texto normal.
 use crate::{bios, sync::IrqLock};
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use kcore::fat::{self, Bpb, Header, Scan};
 
-pub const CAP: usize = 8 * 1024;      // maximo por sessao de boot (16 setores); mantem o .bss do kernel longe da EBDA (~0x9FC00)
-const SECS: u32 = (CAP / 512) as u32;
+pub const CAP: usize = 32 * 1024;     // janela em RAM; a sessao no arquivo nao tem limite
+const KEEP: usize = 8 * 1024;         // texto ja gravado que fica na RAM para o dmesg
 
 #[derive(Clone, Copy)]
 struct Disk { drive: u8, file_lba: u64, file_sectors: u32, s0: u32, hdr: Header }
@@ -16,9 +16,39 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// Chamado pelo console para cada trecho de texto impresso.
 pub fn push(b: &[u8]) {
     LOG.lock(|l| for &c in b {
-        if l.len < CAP - 64 { l.buf[l.len] = c; l.len += 1 } else { l.dropped += 1 }   // sobra espaco para o aviso final
+        if l.len >= CAP - 512 { compact(l) }
+        if l.len < CAP - 512 { l.buf[l.len] = c; l.len += 1 } else { l.dropped += 1 }   // sobra espaco para o aviso e o preenchimento
     })
 }
+
+/// Solta setores inteiros do comeco: os ja gravados (mantendo KEEP); sem disco, os mais antigos.
+fn compact(l: &mut Log) {
+    let done = if l.disk.is_some() { l.flushed } else { l.len };
+    let cut = done.saturating_sub(KEEP) / 512 * 512;
+    if cut == 0 { return }
+    l.buf.copy_within(cut..l.len, 0); l.len -= cut; l.flushed = l.flushed.saturating_sub(cut);
+    if let Some(d) = &mut l.disk { d.s0 += (cut / 512) as u32 }
+}
+/// Um evento do sistema, com o tempo desde o boot. So vai para o log (nao aparece na tela).
+pub fn event(cat: &str, a: core::fmt::Arguments) {
+    let us = crate::pit::micros();
+    let mut s = alloc::format!("[{:6}.{:03}] {}: {}", us / 1_000_000, us / 1000 % 1000, cat, a);
+    if s.len() > 240 { let mut n = 240; while !s.is_char_boundary(n) { n -= 1 } s.truncate(n) }
+    s = s.replace('\n', " "); s.push('\n');
+    push(s.as_bytes());
+}
+static LAST_LOG: AtomicU32 = AtomicU32::new(0);
+static LAST_HOME: AtomicU32 = AtomicU32::new(0);
+/// Chamado em pontos seguros (sem travas): grava o log a cada ~2 s e o /home alterado a cada ~10 s.
+pub fn poll() {
+    let now = crate::pit::ticks() as u32;
+    if now.wrapping_sub(LAST_LOG.load(Ordering::Relaxed)) >= 2 * crate::pit::HZ as u32 || LOG.lock(|l| l.len - l.flushed > CAP / 4) {
+        LAST_LOG.store(now, Ordering::Relaxed); flush_quiet();
+    }
+    if now.wrapping_sub(LAST_HOME.load(Ordering::Relaxed)) >= 10 * crate::pit::HZ as u32 { LAST_HOME.store(now, Ordering::Relaxed); crate::home::save_quiet() }
+}
+/// Antes de desligar/reiniciar.
+pub fn shutdown(what: &str) { event("energia", format_args!("{}", what)); crate::home::save_quiet(); flush_quiet() }
 
 fn rd(drive: u8, lba: u64, out: &mut [u8]) -> Result<(), &'static str> { bios::read(drive, lba, out).map_err(|_| "erro de leitura do disco (BIOS)") }
 
@@ -39,7 +69,7 @@ pub fn attach() -> Result<alloc::string::String, &'static str> {
         rd(drive, part_lba + (bpb.root_start() + i) as u64, &mut sec)?;
         match fat::scan_root(&sec) { Scan::Found { first: f, size: s } => { first = f as u32; size = s; break 'raiz } Scan::End => break, Scan::More => {} }
     }
-    if first < 2 || size < 1024 * 1024 || size % 512 != 0 { return Err("FERRIX.LOG nao encontrado (ou pequeno demais) na particao") }
+    if first < 2 || size < 1024 * 1024 || size % 512 != 0 { return Err("LOG.TXT nao encontrado (ou pequeno demais) na particao") }
     let clusters = (size + bpb.cluster_bytes() - 1) / bpb.cluster_bytes();
     let (mut cache_lba, mut cache) = (u64::MAX, [0u8; 512]);
     let ok = fat::contiguous(first, clusters, |c| {
@@ -47,30 +77,35 @@ pub fn attach() -> Result<alloc::string::String, &'static str> {
         if lba != cache_lba { if rd(drive, lba, &mut cache).is_err() { return None } cache_lba = lba }
         Some(fat::fat16_entry(&cache, c))
     });
-    if !ok { return Err("FERRIX.LOG fragmentado/movido (recrie com ./install.sh); o log ficou so na memoria") }
+    if !ok { return Err("LOG.TXT fragmentado/movido (recrie com ./install.sh); o log ficou so na memoria") }
     let file_lba = part_lba + bpb.cluster_sector(first) as u64;
     let file_sectors = size / 512;
     rd(drive, file_lba, &mut sec)?;
     let mut h = fat::parse_header(&sec).unwrap_or(Header { next: 1, wraps: 0, boots: 0 });
-    if h.next < 1 || h.next + SECS > file_sectors { h.next = 1; h.wraps += 1 }
+    if h.next < 1 || h.next + (CAP / 512) as u32 > file_sectors { h.next = 1; h.wraps += 1 }
     h.boots += 1;
     let s0 = h.next;
     LOG.lock(|l| l.disk = Some(Disk { drive, file_lba, file_sectors, s0, hdr: h }));
-    Ok(format!("log: drive {:#04x}, FERRIX.LOG em LBA {} ({} KiB), boot #{} no setor {}{}", drive, file_lba, size / 1024, h.boots, s0, if h.wraps > 0 { ", arquivo ja deu a volta" } else { "" }))
+    let t = crate::rtc::now();
+    event("boot", format_args!("sessao #{} em {} (epoch UTC)", h.boots, crate::rtc::epoch(&t)));
+    Ok(format!("log: drive {:#04x}, LOG.TXT em LBA {} ({} KiB), boot #{} no setor {}{}", drive, file_lba, size / 1024, h.boots, s0, if h.wraps > 0 { ", arquivo ja deu a volta" } else { "" }))
 }
 
 fn flush_inner(l: &mut Log) -> Result<usize, &'static str> {
-    let d = l.disk.ok_or("log so na memoria (sem particao FERRIXLOG)")?;
+    let mut d = l.disk.ok_or("log so na memoria (sem particao FERRIXLOG)")?;
     if l.flushed == l.len { return Ok(0) }
-    if l.dropped > 0 && l.len < CAP { let m = b"\n[log cheio: texto descartado]\n"; l.buf[l.len..l.len + m.len()].copy_from_slice(m); l.len += m.len(); l.dropped = 0 }
+    if l.dropped > 0 && l.len < CAP - 512 { let m = b"\n[log cheio: texto descartado]\n"; l.buf[l.len..l.len + m.len()].copy_from_slice(m); l.len += m.len(); l.dropped = 0 }
     let first = l.flushed / 512;
     let start = first * 512;
     let nsec = (l.len - start + 511) / 512;
     let end = start + nsec * 512;
     for b in &mut l.buf[l.len..end] { *b = b' ' }              // completa o ultimo setor; a proxima gravacao reescreve esse setor
-    let lba = d.file_lba + (d.s0 as usize + first) as u64;
-    if (d.s0 as usize + first + nsec) as u32 > d.file_sectors { return Err("fim do arquivo de log") }
-    bios::write(d.drive, lba, &l.buf[start..end]).map_err(|_| "erro de gravacao do disco (BIOS)")?;
+    if d.s0 + (first + nsec) as u32 > d.file_sectors {          // fim do arquivo: volta ao setor 1
+        l.buf.copy_within(start..end, 0); l.len -= start; l.flushed = 0;
+        d.s0 = 1; d.hdr.wraps += 1; l.disk = Some(d);
+        return flush_inner(l);
+    }
+    bios::write(d.drive, d.file_lba + (d.s0 as usize + first) as u64, &l.buf[start..end]).map_err(|_| "erro de gravacao do disco (BIOS)")?;
     let h = Header { next: d.s0 + ((l.len + 511) / 512) as u32, ..d.hdr };
     bios::write(d.drive, d.file_lba, &fat::format_header(h)).map_err(|_| "erro ao gravar o cabecalho do log")?;
     let n = l.len - l.flushed;

@@ -1,10 +1,10 @@
-//! Pendrives e discos extras que a BIOS expoe (INT 13h, drives 0x80..0x87), montados somente-leitura em /mnt/<rotulo> (FAT16 e FAT32).
-//! Nao ha pilha USB: so aparece o que a BIOS ja lista como disco (normalmente os pendrives ligados antes de ligar o micro);
-//! abrir /mnt de novo refaz a busca (no maximo a cada 2 s). A arvore de cada volume so e lida na 1a vez que alguem abre a pasta.
+//! Pendrives e discos extras montados em /mnt/<rotulo> (FAT16 e FAT32), com leitura e ESCRITA (P19): discos da BIOS (INT 13h, drives 0x80..0x87)
+//! e pendrives da pilha USB propria (`usb.rs`, drives 0xA0..; hotplug). Abrir /mnt de novo refaz a busca (no maximo a cada 2 s) e examina as portas USB.
+//! Escrita = write-through: cada operacao abre `kcore::fatw::Fs` sobre o volume, grava, `sync` (FAT + SYNCHRONIZE CACHE) e invalida a arvore do volume no VFS. A arvore de cada volume so e lida na 1a vez que alguem abre a pasta.
 use crate::{bios, sync::IrqLock, vfs};
 use alloc::{format, string::{String, ToString}, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use kcore::{fat::mbr_parts, fatfs, homefs::Ext};
+use kcore::{fat::mbr_parts, fatfs, fatw, homefs::Ext};
 
 /// Bit 30 de `Ext::start` = extent de um volume de /mnt: bits 26..29 = indice do volume, bits 0..25 = numero do 1o cluster (ate 64 Mi clusters = 256 GiB com 4 KiB, 2 TiB com 32 KiB; `map` converte em setor). O bit 31 (ROMS) fica 0.
 pub const UFLAG: u32 = 0x4000_0000;
@@ -21,6 +21,10 @@ pub fn map(start: u32) -> Option<(u8, u64)> {
     V.lock(|v| v.get(slot).filter(|_| c >= 2).map(|m| (m.drive, m.lba + m.v.data_start as u64 + (c - 2) * m.v.spc as u64)))
 }
 
+/// Leitura/escrita de setores de qualquer drive: BIOS (< 0xA0) ou USB (>= 0xA0).
+pub fn rd(drive: u8, lba: u64, b: &mut [u8]) -> Result<(), u8> { if drive >= crate::usb::DRIVE0 { crate::usb::read((drive - crate::usb::DRIVE0) as usize, lba, b) } else { bios::read(drive, lba, b) } }
+pub fn wr(drive: u8, lba: u64, b: &[u8]) -> Result<(), u8> { if drive >= crate::usb::DRIVE0 { crate::usb::write((drive - crate::usb::DRIVE0) as usize, lba, b) } else { bios::write(drive, lba, b) } }
+
 fn buf(n: usize) -> Result<Vec<u8>, &'static str> { let mut b = Vec::new(); b.try_reserve_exact(n).map_err(|_| "sem memoria")?; b.resize(n, 0); Ok(b) }
 
 /// Rotulo do volume (bytes 43..54 no FAT16, 71..82 no FAT32), so ASCII visivel e sem '/'.
@@ -30,24 +34,29 @@ fn label(sec: &[u8], fat32: bool) -> String {
     s.trim().to_string()
 }
 
-pub fn init() { rescan(); }
+pub fn init() { crate::usb::init(); rescan(); }
 
 /// Refaz a busca no maximo a cada 2 s (chamado ao listar /mnt).
-pub fn maybe_rescan() { if crate::pit::ticks().wrapping_sub(LAST.load(Relaxed)) > 200 { rescan() } }
+pub fn maybe_rescan() { if crate::pit::ticks().wrapping_sub(LAST.load(Relaxed)) > 200 { crate::usb::poll(); rescan() } }
 
 pub fn rescan() {
     LAST.store(crate::pit::ticks(), Relaxed);
     let Ok(mut sec) = buf(512) else { return };
     let mut found: Vec<Mnt> = Vec::new();
-    for drive in 0x80u8..0x88 {
-        if bios::read(drive, 0, &mut sec).is_err() { break }
+    let mut sigs: Vec<u32> = Vec::new();
+    let mut drives: Vec<u8> = Vec::new();
+    for drive in 0x80u8..0x88 { if bios::read(drive, 0, &mut sec).is_err() { break } sigs.push(u32::from_le_bytes([sec[440], sec[441], sec[442], sec[443]])); drives.push(drive) }
+    // pendrive que a BIOS ja expoe (mesma assinatura de disco) fica so com a BIOS: evita dois caminhos para o mesmo disco
+    for i in 0..crate::usb::slots() { if let Some((_, sig)) = crate::usb::info(i) { if sig == 0 || !sigs.contains(&sig) { drives.push(crate::usb::DRIVE0 + i as u8) } } }
+    for drive in drives {
+        if rd(drive, 0, &mut sec).is_err() { continue }
         let mut cands: Vec<u64> = Vec::new();
         if fatfs::Vol::parse(&sec).is_some() { cands.push(0) } // "superfloppy": o setor 0 ja e o boot sector FAT
         else if let Some(parts) = mbr_parts(&sec) { for p in parts.iter().filter(|p| matches!(p.kind, 0x04 | 0x06 | 0x0B | 0x0C | 0x0E) && p.sectors >= 4096) { cands.push(p.lba as u64) } }
         for lba in cands {
             if found.len() >= MAX_VOLS { break }
             let Ok(mut b) = buf(512) else { break };
-            if bios::read(drive, lba, &mut b).is_err() { continue }
+            if rd(drive, lba, &mut b).is_err() { continue }
             let Some(v) = fatfs::Vol::parse(&b) else { continue };
             let l = label(&b, v.fat32);
             if l == "ROMS" { continue } // ja aparece em /roms
@@ -83,13 +92,13 @@ fn scan_vol(slot: usize, name: &str) -> Result<(), &'static str> {
         if w0 >= v.fat_sectors { return 0 }
         if base != w0 {
             let n = (v.fat_sectors - w0).min(16) as usize;
-            if bios::read(drive, lba + v.fat_start as u64 + w0 as u64, &mut win[..n * 512]).is_err() { base = u32::MAX; return 0 }
+            if rd(drive, lba + v.fat_start as u64 + w0 as u64, &mut win[..n * 512]).is_err() { base = u32::MAX; return 0 }
             base = w0;
         }
         let off = (o - w0 as u64 * 512) as usize;
         v.entry_of(&win[off..off + w])
     };
-    let mut rd = |s: u32, b: &mut [u8]| bios::read(drive, lba + s as u64, b).is_ok();
+    let mut rd = |s: u32, b: &mut [u8]| rd(drive, lba + s as u64, b).is_ok();
     for x in fatfs::scan_with(&v, &mut next, &mut rd)? {
         let cl = |e: &Ext| (e.start - v.data_start) / v.spc + 2;
         if !x.ext.iter().all(|e| cl(e) <= CL_MASK) { continue } // cluster alem do enderecavel: pula so este arquivo
@@ -97,4 +106,54 @@ fn scan_vol(slot: usize, name: &str) -> Result<(), &'static str> {
         vfs::mount_ro(&format!("/mnt/{}{}", name, x.path), x.dir, x.size, ext);
     }
     Ok(())
+}
+
+// ---- escrita (P19) ----
+struct DevBlk { drive: u8, lba: u64 }
+impl fatw::Blk for DevBlk {
+    fn rd(&mut self, s: u32, b: &mut [u8]) -> bool { rd(self.drive, self.lba + s as u64, b).is_ok() }
+    fn wr(&mut self, s: u32, b: &[u8]) -> bool { wr(self.drive, self.lba + s as u64, b).is_ok() }
+}
+/// "/mnt/<vol>/a/b" -> (indice do volume, "/a/b"). `None` se nao for dentro de um volume.
+fn split(path: &str) -> Option<(usize, String, String)> {
+    let rest = path.strip_prefix("/mnt/")?; let (name, sub) = match rest.find('/') { Some(i) => (&rest[..i], &rest[i..]), None => (rest, "") };
+    let slot = V.lock(|v| v.iter().position(|m| m.name == name))?; Some((slot, name.to_string(), sub.to_string()))
+}
+fn with_fs<T>(path: &str, f: impl FnOnce(&mut fatw::Fs<DevBlk>, &str) -> Result<T, &'static str>) -> Result<T, &'static str> {
+    let (slot, name, sub) = split(path).ok_or("No such file or directory")?;
+    let (drive, lba) = V.lock(|v| v.get(slot).map(|m| (m.drive, m.lba))).ok_or("No such file or directory")?;
+    let mut fs = fatw::Fs::open(DevBlk { drive, lba }).ok_or("Input/output error")?;
+    let t = crate::rtc::now(); fs.set_time(t.y as u32, t.mo as u32, t.d as u32, t.h as u32, t.mi as u32, t.s as u32);
+    let r = f(&mut fs, &sub);
+    let r = r.and_then(|x| fs.sync().map(|_| x));
+    if drive >= crate::usb::DRIVE0 { let _ = crate::usb::sync((drive - crate::usb::DRIVE0) as usize); }
+    // a arvore do volume muda: tira do VFS e deixa `ensure` ler de novo no proximo acesso
+    vfs::unmount(&format!("/mnt/{}", name)); vfs::mount_ro(&format!("/mnt/{}", name), true, 0, Vec::new());
+    V.lock(|v| if let Some(m) = v.get_mut(slot) { m.scanned = false });
+    r
+}
+pub fn write(path: &str, data: &[u8], append: bool) -> Result<(), &'static str> {
+    with_fs(path, |fs, p| { if append { let mut all = match fs.read_file(p) { Ok(v) => v, Err("No such file or directory") => Vec::new(), Err(e) => return Err(e) }; all.extend_from_slice(data); fs.write_file(p, &all) } else { fs.write_file(p, data) } })
+}
+pub fn mkdir(path: &str) -> Result<(), &'static str> { with_fs(path, |fs, p| fs.mkdir(p)) }
+pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
+    let (a, b) = (split(from).ok_or("No such file or directory")?, split(to).ok_or("Invalid argument")?);
+    if a.0 != b.0 { return Err("Invalid cross-device link") }
+    let t = b.2.clone(); with_fs(from, move |fs, p| fs.rename(p, &t))
+}
+fn rm_rec(fs: &mut fatw::Fs<DevBlk>, p: &str) -> Result<(), &'static str> {
+    if fs.stat(p)?.0 { for it in fs.list(p)? { rm_rec(fs, &format!("{}/{}", p.trim_end_matches('/'), it.name))? } }
+    fs.remove(p)
+}
+pub fn remove(path: &str, recursive: bool) -> Result<(), &'static str> {
+    with_fs(path, |fs, p| { if recursive { rm_rec(fs, p) } else { fs.remove(p) } })
+}
+/// Ejecao segura de /mnt/<vol> (`rmdir /mnt/<vol>`): sync, desmonta todos os volumes do mesmo disco e, se for USB, manda parar o motor.
+pub fn eject(name: &str) -> Result<(), &'static str> {
+    let drive = V.lock(|v| v.iter().find(|m| m.name == name).map(|m| m.drive)).ok_or("No such file or directory")?;
+    let names: Vec<String> = V.lock(|v| v.iter().filter(|m| m.drive == drive).map(|m| m.name.clone()).collect());
+    if drive >= crate::usb::DRIVE0 { crate::usb::eject((drive - crate::usb::DRIVE0) as usize).map_err(|_| "Input/output error")? }
+    for n in &names { vfs::unmount(&format!("/mnt/{}", n)) }
+    V.lock(|v| v.retain(|m| m.drive != drive));
+    crate::kprintln!("discos: drive {:#x} ejetado, pode remover", drive); Ok(())
 }

@@ -15,7 +15,7 @@ pub struct Tcp {
 }
 pub struct Stack {
     pub mac: [u8; 6], pub ip: [u8; 4], pub mask: [u8; 4], pub gw: [u8; 4], pub dns: [u8; 4],
-    now: u32, arp: [([u8; 4], [u8; 6]); 8], arp_i: usize, ipid: u16, dhcp: Dhcp, dnsq: DnsQ, pub ping_ok: bool, pub tcp: Tcp,
+    now: u32, arp: [([u8; 4], [u8; 6]); 8], arp_i: usize, ipid: u16, dhcp: Dhcp, dnsq: DnsQ, pub ping_ok: bool, pub tcp: Tcp, ntp_id: u64, ntp_srv: [u8; 4], ntp_res: Option<u32>,
     cache: [Cached; 8], cache_i: usize,
 }
 #[derive(Clone, Copy)] struct Cached { name: [u8; 64], n: usize, ip: [u8; 4], t0: u32, ttl_ms: u32 }
@@ -25,7 +25,7 @@ impl Stack {
         Stack { mac, ip: Z4, mask: Z4, gw: Z4, dns: Z4, now: 0, arp: [(Z4, [0; 6]); 8], arp_i: 0, ipid: 1,
             dhcp: Dhcp { st: DhcpSt::Idle, xid: 0, t0: 0, server: Z4, offer: Z4, first: true, lease_ms: 0, t_bound: 0 },
             cache: [Cached { name: [0; 64], n: 0, ip: Z4, t0: 0, ttl_ms: 0 }; 8], cache_i: 0,
-            dnsq: DnsQ { active: false, id: 0, name: [0; 64], n: 0, t0: 0, res: None, tries: 0 }, ping_ok: false,
+            dnsq: DnsQ { active: false, id: 0, name: [0; 64], n: 0, t0: 0, res: None, tries: 0 }, ping_ok: false, ntp_id: 0, ntp_srv: Z4, ntp_res: None,
             tcp: Tcp { state: TcpState::Closed, lport: 0, rip: Z4, rport: 0, una: 0, nxt: 0, rcv: 0, txb: [0; 2048], txn: 0, txs: 0, sent: false, t_last: 0, tries: 0,
                 rxb: [0; 8192], rxh: 0, rxn: 0, fin_rx: false, fin_want: false, fin_sent: false, fin_acked: false, err: false } }
     }
@@ -92,7 +92,7 @@ impl Stack {
                         let rr = r; self.ip_send(1, src, &rr[..p.len()], tx); } }
                 else if p[0] == 0 && be16(p, 4) == 0x4658 { self.ping_ok = true } }
             17 if p.len() >= 8 => { let (sp, dp) = (be16(p, 0), be16(p, 2)); let d = &p[8..p.len().min(be16(p, 4) as usize).max(8)];
-                if dp == 68 { self.dhcp_rx(d, tx) } else if sp == 53 && dp == 40053 { self.dns_rx(d) } }
+                if dp == 68 { self.dhcp_rx(d, tx) } else if sp == 53 && dp == 40053 { self.dns_rx(d) } else if sp == 123 && dp == 40123 { self.ntp_rx(src, d) } }
             6 if p.len() >= 20 => self.tcp_rx(src, p, tx),
             _ => {}
         }
@@ -172,6 +172,21 @@ impl Stack {
                 let ttl_ms = be32(d, i - 6).min(3600) * 1000;
                 self.cache[self.cache_i % 8] = Cached { name: self.dnsq.name, n: self.dnsq.n, ip, t0: self.now, ttl_ms }; self.cache_i += 1;
                 return } i += l }
+    }
+
+    // ---------- NTP (SNTP, um pedido por vez) ----------
+    /// `false` = sem rota/ARP ainda (tente de novo). `id` volta no campo "originate" e filtra respostas alheias.
+    pub fn ntp_query(&mut self, server: [u8; 4], id: u64, tx: Tx) -> bool {
+        let mut q = [0u8; 48]; q[0] = 0x23; q[40..48].copy_from_slice(&id.to_be_bytes());     // versao 4, modo cliente
+        self.ntp_id = id; self.ntp_srv = server; self.ntp_res = None;
+        self.udp_send(server, 40123, 123, &q, tx)
+    }
+    /// Segundos desde 1970 (UTC) da ultima resposta valida.
+    pub fn ntp_result(&self) -> Option<u32> { self.ntp_res }
+    fn ntp_rx(&mut self, src: [u8; 4], d: &[u8]) {
+        if src != self.ntp_srv || d.len() < 48 || d[0] & 7 != 4 || d[0] >> 6 == 3 || d[1] == 0 || d[1] > 15 || d[24..32] != self.ntp_id.to_be_bytes() { return }
+        let secs = be32(d, 40);
+        if secs != 0 { self.ntp_res = Some(secs.wrapping_sub(2_208_988_800)) }          // a subtracao com volta cobre a era de 2036
     }
 
     // ---------- ICMP ----------

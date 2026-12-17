@@ -30,7 +30,7 @@ Limite: só a imagem do kernel (+32 KiB de módulos) fica abaixo de **0x99800 (K
 `knet` (pura) ↔ `net.rs` (estado, /proc/wifi) ↔ NIC (falta: tg3 DMA/anéis; Wi-Fi `Phy` do chip; `kwifi` já tem WPA2). `wlan0` = "nodev" até haver Phy.
 
 ## Log
-Tudo do console vai a `klog` (buffer) → grava `FERRIX.LOG` (FAT16, 8 MiB contíguo, partição 1 rótulo `FERRIXLOG`) via INT 13h (thunk `bios.rs`) no fim do boot, após cada tecla do menu, no pânico e em `[l]`. Ler no PC: `tools/ler-log.sh /dev/sdX`.
+Tudo do console vai a `klog` (buffer) → grava `LOG.TXT` (FAT16, 8 MiB contíguo, partição 1 rótulo `FERRIXLOG`) via INT 13h (thunk `bios.rs`) no fim do boot, após cada tecla do menu, no pânico e em `[l]`. Ler no PC: `tools/ler-log.sh /dev/sdX`.
 
 ## Userland
 `userland/rx.c` (GCC -m32 freestanding) → `rx.elf` → copiado p/ `kernel/src/rx.elf` → embutido (`uland.rs`). Roda GUI sobre `/dev/fb0` + evdev + AF_UNIX.

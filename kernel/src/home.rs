@@ -15,7 +15,7 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// Chamado pelo vfs a cada alteracao.
-pub fn touch(p: &str) { if p.starts_with("/home/") || p.starts_with("/root/") { DIRTY.store(true, Ordering::SeqCst) } }
+pub fn touch(p: &str) { if vfs::persisted(p) { DIRTY.store(true, Ordering::SeqCst) } }
 /// Setores de um arquivo apagado/substituido: so voltam a ser usados depois do proximo commit do indice (o anterior ainda os referencia).
 /// Extents da particao ROMS (somente leitura) levam este bit em `start`: nunca entram no alocador do HOME.
 const RFLAG: u32 = 0x8000_0000;
@@ -38,7 +38,7 @@ pub fn read_ext(ext: &[Ext], off: usize, len: usize) -> Result<Vec<u8>, &'static
         let (a, b) = (ls.max(s0), (ls + e.n as usize).min(s1 + 1));
         if a < b {
             let (drive, base, st) = if e.start & RFLAG != 0 { let (d, x) = rm.ok_or("sem particao ROMS")?; (d, x, e.start & !RFLAG) } else if e.start & crate::discos::UFLAG != 0 { let (d, x) = crate::discos::map(e.start).ok_or("pendrive removido")?; (d, x, 0) } else { let (d, x) = h?; (d, x, e.start) };
-            bios::read(drive, base + st as u64 + (a - ls) as u64, &mut buf[(a - s0) * 512..(b - s0) * 512]).map_err(|_| "erro de leitura do HOME")?; }
+            crate::discos::rd(drive, base + st as u64 + (a - ls) as u64, &mut buf[(a - s0) * 512..(b - s0) * 512]).map_err(|_| "erro de leitura do HOME")?; }
         ls += e.n as usize;
     }
     if ls <= s1 { return Err("HOME inconsistente") }
@@ -124,6 +124,24 @@ fn read_index(drive: u8, lba: u64, lay: Layout, h: Head) -> Result<Option<(Vec<u
     Ok(Some((body, al)))
 }
 
+/// Instalador: grava a arvore atual do sistema na particao HOME (nova, `sectors` setores) do disco alvo.
+pub fn clone_to(drive: u8, lba: u64, sectors: u32) -> Result<(), &'static str> {
+    let lay = homefs::layout(sectors).ok_or("particao HOME pequena demais")?;
+    let mut al = Alloc::new(lay.data_sectors);
+    let mut body = Vec::new();
+    for (p, dir) in vfs::tree() {
+        if dir { homefs::put(&mut body, &p, b'5', 0, &[])?; continue }
+        let data = vfs::read_bytes(&p)?;
+        let ext = al.alloc(((data.len() + 511) / 512) as u32).ok_or("disco cheio")?;
+        write_ext(drive, lba + lay.data as u64, &ext, &data)?;
+        homefs::put(&mut body, &p, b'0', data.len() as u32, &ext)?;
+    }
+    body.push(0); body.resize((body.len() + 511) & !511, 0);
+    if body.len() > homefs::max_index(lay.idx) { return Err("indice maior que o slot") }
+    bios::write(drive, lba + 1, &body).map_err(|_| "erro de gravacao")?;
+    bios::write(drive, lba, &homefs::head_format(Head { seq: 1, len: body.len() as u32, sum: home::sum(&body) })).map_err(|_| "erro de gravacao")
+}
+
 pub fn attach() -> Result<String, &'static str> {
     let drive = bios::boot_drive();
     let p = kcore::fat::mbr_parts(bios::boot_sector()).and_then(|p| p.into_iter().find(|p| p.kind == home::KIND && p.sectors >= 2 * 64)).ok_or("sem particao HOME")?;
@@ -143,6 +161,7 @@ pub fn attach() -> Result<String, &'static str> {
             let mut n = 0;
             for e in homefs::entries(&body) { let e = e?; if vfs::mount_entry(e.path, e.kind, e.len, e.ext) { n += 1 } }
             vfs::restore_begin();
+            if vfs::installed() { DIRTY.store(true, Ordering::SeqCst) }
             let used = cap - ((al.free_sectors() as u64 * 512) >> 20);
             ST.lock(|s| *s = Some(St { drive, lba, lay, seq: seq(&heads[newest]).max(h.seq), next: 1 - i as u32, alloc: al, pending: Vec::new() }));
             return Ok(format!("home: {} itens no pendrive ({} MiB usados de {} MiB; so o indice fica na RAM)", n, used, cap));

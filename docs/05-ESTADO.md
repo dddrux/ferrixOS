@@ -14,14 +14,14 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - 0.3.12: limite do kernel unificado (`KLIMIT` no Makefile → `FERRIX_KLIMIT` no mkimage; antes o Makefile aceitava 0x9E000 e o mkimage só 0x99800); `make` mostra o espaço livre; CI gera `docs/img/*.png` (`tools/screenshots.py`) para o README. (VIS)
 - 0.3.13: app Configuracoes (rx.c, layout GNOME: barra lateral + grupos) unifica Aparencia/Teclado/Sobre numa janela so (`T_APPEAR`, paginas em `w->ti`); item Aparencia saiu do menu Iniciar; `about` abre a pagina Sobre (lê /proc/cpuinfo, /proc/meminfo, uname). (VIS)
 
-## Falta / não implementado
-- Instalação em disco (`installer.rs`) · driver de disco ATA/USB-storage (só INT 13h via BIOS) · pilha USB.
-- tg3 BCM5788 (`14e4:169c`): BAR/MAC/PHY/link diagnosticados; ainda faltam reset, DMA, anéis TX/RX, IRQ e implementação `net::Nic`. MAC inválido/BAR zerado agora são rejeitados.
-- Wi-Fi Broadcom (`14e4:4312` = BCM4311 G-PHY rev. 8; `14e4:4315` = BCM4312 LP-PHY rev. 1): IDs reconhecidos; faltam SSB/BCMA, firmware b43, microcódigo, PHY/MAC e associação. Rádio permanece desativado.
-- `browse http://...`: cliente textual HTTP/1.x, Content-Length e chunked, limite 8 KiB; sem TLS/HTTPS e sem seguir redirects. TCP ainda é experimental e suporta uma conexão cliente.
-- GBA (`pkg/gba`): CPU ARM/Thumb pronta (0.3.4, testada no PC); falta resto da BIOS HLE, PPU modos 0-5/sprites, DMA, timers, IRQ, som, save; falta o binário `/usr/bin/gba` (frontend userland: fb0 + evdev) e o launcher no `rx.c` que lista `usr/share/applications/*.desktop`; instalador de `.fpk` ainda não existe.
-- ROMS (`/roms`): `kcore/src/fatfs.rs` (leitor FAT16 RO com nomes longos, testado no PC) + `home::attach_roms` monta a partição de rótulo ROMS (tipo 0x06, criada por `tools/criar-roms.py`) no tmpfs como `Node::Disk` com extents marcados por `RFLAG` (bit 31); `vfs::mount_ro`. Falta testar no QEMU/pendrive. Uso: `gba /roms/jogo.gba`.
-- Webcam UVC, bateria/EC, ventoinha, emuladores (roadmap 6–7).
+## Falta / não implementado (atualizado no P20; detalhes e critérios em `PLANO.md`)
+- Hardware real ainda sem confirmação no HP 2133: Chrome9 `accel on`, cabo (tg3), USB/EHCI, GBA em tela cheia, F3D 30 fps.
+- Wi-Fi: estação WPA2 pronta (`kwifi::sta`), falta o rádio Broadcom (PHY/MAC/firmware). Cabo tg3: TX/RX escritos, não testados.
+- Internet: sem TLS/HTTPS; `browse`/`get` só HTTP (limite 8 KiB); NTP pronto.
+- USB: EHCI + pendrive (leitura/escrita) prontos; faltam UHCI/OHCI, HID (teclado/mouse USB), hub.
+- Interface: tema coeso, Iniciar com busca, janelas redimensionáveis/snap, visualizador de imagens.
+- F3D: backend TinyGL e `/dev/f3d`. Instalação em disco (`installer.rs`) é básica.
+- Webcam UVC, bateria/EC (parcial via ACPI), emuladores extras.
 - KAPI v1: `dma_alloc` assume físico==virtual.
 
 ## Armadilhas
@@ -69,3 +69,10 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P16 (parcial): "Abrir com" (`pkg/arquivos/src/{assoc.h,abrircom.c}`), testado no PC (`tests/assoc_test.c`); rx compila; clique/menu NAO testado em QEMU/2133. Tema/Iniciar com busca/snap = P16b. Rode `make userland`.
 - P17: rede por cabo (`tg3_eth::nic`, NAO testado no 2133) e e1000 (testado no QEMU: DHCP/ping/HTTP); `make` agora sempre recompila o rx (menu Iniciar antigo). Wi-Fi = P17b.
 - P17b (parcial): `kwifi::sta` + caixa de senha; testados só no PC. Falta rádio (ID da placa) e adaptador no kernel.
+- P17c: `tplink_wifi::ssb` (placa do 2133 = BCM4311 14e4:4312). Aguarda log do 2133 e firmware b43. O .exe da HP (sp42486) nao serve ao b43-fwcutter. Log do 2133 sem linha `eth:`.
+- P17d: correções no tg3 e log de rede; aguarda FERRIX.LOG do 2133 com cabo.
+- P18 (parcial): NTP; testado só no PC. Falta TLS e pkg online.
+- P19: `kernel/src/usb.rs` (EHCI, polling) + `kcore::usbproto` + `kcore::fatw` (escrita FAT16/32, testada no PC); /mnt/<vol> gravável via `discos`; `rmdir /mnt/<vol>` ejeta. NAO compilado no kernel real nem testado no 2133: `make -s 2>&1 | tail -20`. Falta UHCI/OHCI/HID (P19b).
+- P20: fechamento sem hardware — testes do PC (kcore 105, knet 3, kwifi 9, tplink_wifi 8, hda2133 31, tg3_eth 6, viachrome9 38, gba 14, libferrix 2) e `make userland` ok; README/ESTADO/MAPA/BUILD-TESTE/PLANO atualizados. Medições no 2133, `make test` e imagem de release ficaram para o usuário (ver `PLANO.md`, P20b).
+- P21: `make test` passa no QEMU 8.2 / rustc 1.91 (warnings removidos; teste de RAM aceita 3070 MiB).
+- P22: LOG.TXT substitui FERRIX.LOG (regravar pendrive); autosave do HOME; instalado (FXIN) persiste a árvore toda.

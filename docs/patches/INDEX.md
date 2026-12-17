@@ -18,3 +18,10 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 16 · Abrir com · submenu Abrir com ▸, associações por extensão (/etc/abrir-com, ~/.config/abrir-com), "Sempre", .gba→GBA, .ppm→papel de parede; tema/Iniciar ficaram no P16b · docs/patches/16-abrir-com.md
 17 · Rede pelo cabo + menu Iniciar · TX/RX do tg3 (não testado no 2133), e1000 p/ QEMU, DHCP renova, cache DNS, get/curl/route; rx.elf sempre recompilado · docs/patches/17-rede-cabo.md
 17b · Wi-Fi (parcial) · estação WPA2/CCMP `kwifi::sta` (AP simulado), senha no painel; rádio pendente · docs/patches/17b-wifi-estacao.md
+17c · Wi-Fi (parcial) · enumeração SSB da BCM4311 e nomes do firmware no log; rádio pendente · docs/patches/17c-wifi-ssb.md
+17d · Cabo (não testado no 2133) · D3→D0, PHY religado, MAC da SRAM, diagnóstico no log · docs/patches/17d-cabo-tg3.md
+18 · Internet 2 (parcial) · NTP (`sudo ntp`) e gravação do relógio; TLS/pkg online pendentes · docs/patches/18-ntp.md
+19 · USB + pendrive com escrita (parcial) · EHCI + BOT/SCSI (`usb.rs`, `kcore::usbproto`), hotplug por poll, FAT16/32 com escrita (`kcore::fatw`), /mnt gravável, ejetar; UHCI/HID no P19b · docs/patches/19-usb-pendrive-escrita.md
+20 · Fechamento (sem hardware) · testes do PC e `make userland` conferidos; README/ESTADO/MAPA/BUILD-TESTE/PLANO atualizados; medições, `make test` e release pendentes (P20b) · docs/patches/20-fechamento.md
+21 · Testes do QEMU · 3 warnings removidos e RAM esperada corrigida; `make test` OK · docs/patches/21-testes-qemu.md
+22 · Log e persistência · LOG.TXT completo, autosave, sistema instalado persiste a árvore toda · docs/patches/22-log-persistencia.md

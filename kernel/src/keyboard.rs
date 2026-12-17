@@ -20,7 +20,7 @@ pub fn feed(sc: u8) {
 pub fn read_key() -> Option<Key> { KBD.lock(|s| s.q.pop()) }
 pub fn set_layout(us: bool) { KBD.lock(|s| s.dec.set_layout(if us { Layout::Us } else { Layout::Abnt2 })) }
 /// Bloqueia (com hlt) ate vir uma tecla.
-pub fn wait_key() -> Key { loop { if let Some(k) = read_key() { return k } crate::fb::blink(); crate::task::idle() } }
+pub fn wait_key() -> Key { loop { if let Some(k) = read_key() { return k } crate::fb::blink(); crate::klog::poll(); crate::task::idle() } }
 /// Espera `ms` milissegundos sem perder teclas (descarta o que chegar).
 pub fn sleep_ms(ms: u32) { let end = crate::pit::ticks().wrapping_add(ms / (1000 / crate::pit::HZ)); while (crate::pit::ticks().wrapping_sub(end) as i32) < 0 { read_key(); crate::task::idle() } }
 /// Descarta as teclas pendentes (ao sair de um programa que usou o teclado cru).

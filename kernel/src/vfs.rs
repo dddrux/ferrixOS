@@ -22,14 +22,14 @@ pub fn init() {
         for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
         for b in ["grub.cfg", "ferrix.bin", "modules.pack"] { f.insert(format!("/boot/{}", b), Node::File(Vec::new())); }
         for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("power", crate::power::proc_power), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
-        f.insert("/etc/hostname".into(), Node::File(b"ferrix\n".to_vec()));
-        f.insert("/etc/os-release".into(), Node::File(format!("NAME=\"Ferrix\"\nVERSION=\"{}\"\nID=ferrix\nPRETTY_NAME=\"Ferrix {} Live\"\nHOME_URL=\"\"\n", crate::VERSION, crate::VERSION).into_bytes()));
-        f.insert("/etc/passwd".into(), Node::File(b"root:x:0:0:root:/root:/bin/sh\nlive:x:1000:1000:Live session:/home/live:/bin/sh\n".to_vec()));
-        f.insert("/etc/issue".into(), Node::File(format!("Ferrix {} \\l\n", crate::VERSION).into_bytes()));
-        f.insert("/etc/motd".into(), Node::File(b"Live session: only /home and /root are saved to the USB stick.\n".to_vec()));
-        f.insert("/etc/sudoers".into(), Node::File(b"# usuarios que podem usar sudo (um por linha)\nroot\nlive\n".to_vec()));
-        f.insert("/etc/shells".into(), Node::File(b"/bin/sh\n".to_vec()));
-        f.insert("/home/live/README".into(), Node::File(b"Welcome to Ferrix.\nType 'help' to list the built-in commands.\n".to_vec()));
+        f.entry("/etc/hostname".into()).or_insert(Node::File(b"ferrix\n".to_vec()));   // nao sobrescreve o que veio do pendrive
+        f.entry("/etc/os-release".into()).or_insert(Node::File(format!("NAME=\"Ferrix\"\nVERSION=\"{}\"\nID=ferrix\nPRETTY_NAME=\"Ferrix {} Live\"\nHOME_URL=\"\"\n", crate::VERSION, crate::VERSION).into_bytes()));   // nao sobrescreve o que veio do pendrive
+        f.entry("/etc/passwd".into()).or_insert(Node::File(b"root:x:0:0:root:/root:/bin/sh\nlive:x:1000:1000:Live session:/home/live:/bin/sh\n".to_vec()));   // nao sobrescreve o que veio do pendrive
+        f.entry("/etc/issue".into()).or_insert(Node::File(format!("Ferrix {} \\l\n", crate::VERSION).into_bytes()));   // nao sobrescreve o que veio do pendrive
+        f.entry("/etc/motd".into()).or_insert(Node::File(if installed() { b"Installed system: all changes are saved to the USB stick.\n".to_vec() } else { b"Live session: only /home and /root are saved to the USB stick.\n".to_vec() }));   // nao sobrescreve o que veio do pendrive
+        f.entry("/etc/sudoers".into()).or_insert(Node::File(b"# usuarios que podem usar sudo (um por linha)\nroot\nlive\n".to_vec()));   // nao sobrescreve o que veio do pendrive
+        f.entry("/etc/shells".into()).or_insert(Node::File(b"/bin/sh\n".to_vec()));   // nao sobrescreve o que veio do pendrive
+        f.entry("/home/live/README".into()).or_insert(Node::File(b"Welcome to Ferrix.\nType 'help' to list the built-in commands.\n".to_vec()));   // nao sobrescreve o que veio do pendrive
         for c in crate::shell::COMMANDS { f.insert(format!("/bin/{}", c), Node::Dev); }
         for (n, d) in crate::uland::bins() { f.insert(format!("/bin/{}", n), Node::Bin(d)); }
     })
@@ -79,11 +79,14 @@ fn check_parent(p: &str) -> Result<(), &'static str> {
     match kind(parent(p)) { Some(Kind::Dir) => Ok(()), Some(_) => Err("Not a directory"), None => Err("No such file or directory") }
 }
 /// /mnt (pendrives) e /roms sao somente leitura.
-fn ro(p: &str) -> bool { p == "/mnt" || p.starts_with("/mnt/") || p == "/roms" || p.starts_with("/roms/") }
+/// Dentro de um volume de /mnt (`/mnt/<vol>/...`): escrita vai para `discos` (FAT com escrita, P19).
+fn mnt_sub(p: &str) -> bool { p.strip_prefix("/mnt/").map_or(false, |r| r.contains('/') && !r.ends_with('/')) }
+fn ro(p: &str) -> bool { p == "/mnt" || (p.starts_with("/mnt/") && !mnt_sub(p)) || p == "/roms" || p.starts_with("/roms/") }
 pub fn mkdir(p: &str) -> Result<(), &'static str> {
+    if mnt_sub(p) { return crate::discos::mkdir(p) }
     if ro(p) { return Err("Read-only file system") }
     check_parent(p)?; if kind(p).is_some() { return Err("File exists") }
-    FS.lock(|f| { f.insert(p.to_string(), Node::Dir); }); crate::home::touch(p); Ok(())
+    FS.lock(|f| { f.insert(p.to_string(), Node::Dir); }); crate::home::touch(p); ev("mkdir", p); Ok(())
 }
 pub fn write(p: &str, data: &str, append: bool) -> Result<(), &'static str> {
     if p == "/proc/wifi" { crate::net::command(data); return Ok(()) }
@@ -92,11 +95,13 @@ pub fn write(p: &str, data: &str, append: bool) -> Result<(), &'static str> {
 /// Escreve bytes sem conversao UTF-8; necessario para imagens e outros arquivos binarios.
 pub fn write_bytes(p: &str, data: &[u8], append: bool) -> Result<(), &'static str> {
     if p == "/proc/wifi" { let text=core::str::from_utf8(data).map_err(|_| "Invalid UTF-8")?; crate::net::command(text); return Ok(()) }
+    if mnt_sub(p) { if data.len() > 32 * 1024 * 1024 { return Err("File too large") } return crate::discos::write(p, data, append) }
     if ro(p) { return Err("Read-only file system") }
     if data.len() > 32 * 1024 * 1024 { return Err("File too large") }
     check_parent(p)?;
     if append { if let Some(mut all) = fetch_disk(p, 32 << 20)? { if all.len() + data.len() > 32 << 20 { return Err("File too large") } all.try_reserve(data.len()).map_err(|_| "Out of memory")?; all.extend_from_slice(data); return write_bytes(p, &all, false) } }
     crate::home::touch(p);
+    if kind(p).is_none() { ev("criar", p) }
     FS.lock(|f| match f.get_mut(p) {
         Some(Node::Dir) => Err("Is a directory"), Some(Node::Proc(_)) | Some(Node::Bin(_)) => Err("Permission denied"), Some(Node::Dev) => Ok(()),
         Some(n @ Node::Disk(_)) => { let mut v = Vec::new(); v.try_reserve_exact(data.len()).map_err(|_| "Out of memory")?; v.extend_from_slice(data); let old = core::mem::replace(n, Node::File(v)); rel(&old); Ok(()) }
@@ -105,8 +110,11 @@ pub fn write_bytes(p: &str, data: &[u8], append: bool) -> Result<(), &'static st
     })
 }
 pub fn rm(p: &str, recursive: bool) -> Result<(), &'static str> {
+    if let Some(n) = p.strip_prefix("/mnt/") { if !n.is_empty() && !n.contains('/') { return crate::discos::eject(n) } }
+    if mnt_sub(p) { return crate::discos::remove(p, recursive) }
     if ro(p) { return Err("Read-only file system") }
     crate::home::touch(p);
+    ev("apagar", p);
     match kind(p) {
         None => Err("No such file or directory"), Some(Kind::Dir) if !recursive => Err("Is a directory"),
         Some(Kind::Dir) => { let pre = format!("{}/", p); FS.lock(|f| { let ks: Vec<String> = f.keys().filter(|k| *k == p || k.starts_with(&pre)).cloned().collect(); for k in ks { if let Some(n) = f.remove(&k) { rel(&n) } } }); Ok(()) }
@@ -119,7 +127,19 @@ pub fn rm(p: &str, recursive: bool) -> Result<(), &'static str> {
 static CACHED: AtomicUsize = AtomicUsize::new(0);
 const CACHE_FILE_MAX: usize = 8 << 20;
 fn cache_budget() -> usize { (shell::boot().heap_kib as usize * 1024 / 4).max(8 << 20) }
-fn persisted(k: &str) -> bool { k.starts_with("/home/") || k.starts_with("/root/") }
+fn ev(op: &str, p: &str) { if !p.starts_with("/tmp/") { crate::klog::event("arquivo", format_args!("{} {}", op, p)) } }
+/// Sistema instalado pelo Instalador (marca "FXIN" no setor de boot).
+pub fn installed() -> bool { &crate::bios::boot_sector()[440..444] == b"FXIN" }
+/// Faz parte da arvore do sistema (tudo menos o que e gerado ou montado a cada boot).
+fn system_tree(k: &str) -> bool {
+    k != "/" && !["/proc", "/dev", "/tmp", "/mnt", "/roms", "/boot", "/etc/os-release", "/etc/issue"].iter().any(|d| k.strip_prefix(d).map_or(false, |r| r.is_empty() || r.starts_with('/')))
+}
+/// Live: so /home e /root. Instalado: a arvore inteira.
+pub fn persisted(k: &str) -> bool { k.starts_with("/home/") || k.starts_with("/root/") || (installed() && system_tree(k)) }
+/// Pastas e arquivos da arvore do sistema (usado pelo Instalador); `true` = pasta.
+pub fn tree() -> Vec<(String, bool)> {
+    FS.lock(|f| f.iter().filter(|(k, n)| system_tree(k) && matches!(n, Node::Dir | Node::File(_) | Node::Disk(_))).map(|(k, n)| (k.clone(), matches!(n, Node::Dir))).collect())
+}
 /// Devolve ao HOME os setores de um no que sumiu (so reutilizados depois do proximo commit do indice).
 fn rel(n: &Node) { if let Node::Disk(d) = n { crate::home::release(&d.ext) } }
 
@@ -243,6 +263,7 @@ pub fn restore_entry(name: &str, kind: u8, data: Vec<u8>) -> bool {
 }
 // ---- fim do bloco ----
 pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
+    if mnt_sub(from) && mnt_sub(to) { return crate::discos::rename(from, to) }
     if ro(from) || ro(to) { return Err("Read-only file system") }
     check_parent(to)?;
     if from == to { return Ok(()) }
@@ -255,7 +276,7 @@ pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
         for k in keys { if let Some(n) = f.remove(&k) { if let Some(old) = f.insert(format!("{}{}", to, &k[from.len()..]), n) { rel(&old) } } }
         Ok(())
     })?;
-    crate::home::touch(from); crate::home::touch(to); Ok(())
+    crate::home::touch(from); crate::home::touch(to); ev("renomear", &format!("{} -> {}", from, to)); Ok(())
 }
 
 // ---- arquivos de /proc ----

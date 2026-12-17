@@ -43,6 +43,7 @@ fn sys_execve(f: &mut UFrame, path: u32, argv: u32, envp: u32) -> i32 {
     let r = (|| -> Result<(), i32> {
         let (p, av, ev) = (user_str(path)?, user_strv(argv)?, user_strv(envp)?);
         let img = crate::exec::load(&p, &av, &ev)?;
+        crate::klog::event("exec", format_args!("pid={} {} {:?}", task::cur().tgid, p, av.get(1..).unwrap_or(&[])));
         let c = task::cur();
         let new = alloc::sync::Arc::new(crate::sync::Kcell::new(img.aspace));
         crate::paging::switch(Some(new.get().pd));
@@ -76,6 +77,7 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
     if tf.cs & 3 != 3 { tf.eax = ENOSYS as u32; return }
     let f = unsafe { &mut *(tf as *mut crate::idt::TrapFrame as *mut UFrame) };
     let (a, b, c, d, e) = (f.tf.ebx, f.tf.ecx, f.tf.edx, f.tf.esi, f.tf.edi);
+    crate::klog::poll();
     let me = task::cur();
     let r: i32 = match f.tf.eax {
         1 => task::exit_task(((a & 0xFF) << 8) as i32, false),
@@ -109,8 +111,8 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         158 => { task::yield_cheap(); 0 }
         // reboot(magic1, magic2, cmd): 0x01234567 reinicia, 0x4321FEDC/0xCDEF0123 desligam (sincroniza log e HOME antes)
         88 => if a as u32 != 0xfee1_dead { EINVAL } else { match c as u32 {
-            0x0123_4567 => { crate::klog::flush_quiet(); crate::home::save_quiet(); crate::arch::reboot() }
-            0x4321_FEDC | 0xCDEF_0123 => { crate::klog::flush_quiet(); crate::home::save_quiet(); crate::arch::poweroff() }
+            0x0123_4567 => { crate::klog::shutdown("reiniciar"); crate::arch::reboot() }
+            0x4321_FEDC | 0xCDEF_0123 => { crate::klog::shutdown("desligar"); crate::arch::poweroff() }
             _ => EINVAL } }
         162 => { let mut t = [0u8; 8]; match me.aspace.clone() { Some(x) if x.get().read(a, &mut t) => { let us = u32::from_le_bytes(t[..4].try_into().unwrap()) as u64 * 1_000_000 + (u32::from_le_bytes(t[4..].try_into().unwrap()) as u64 + 999) / 1000; if us == 0 { task::yield_cheap() } else { task::sleep_us(us) } 0 } _ => EFAULT } }
         265 | 78 => { let us = crate::pit::micros(); let (s, ns) = ((us / 1_000_000) as u32, ((us % 1_000_000) * 1000) as u32); let mut o = [0u8; 8]; o[..4].copy_from_slice(&s.to_le_bytes());

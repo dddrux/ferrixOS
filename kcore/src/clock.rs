@@ -66,3 +66,22 @@ mod tests {
     }
     #[test] fn tsc_menor_que_o_ultimo_tick() { let mut c = Tsc::new(); c.on_tick(100, P); assert_eq!(c.micros(1, 50, P), 10_000) }
 }
+
+/// Segundos desde 1970 (UTC) -> (ano, mes, dia, hora, minuto, segundo).
+pub fn civil(t: u32) -> (u32, u8, u8, u8, u8, u8) {
+    let (days, s) = (t / 86400 + 719_468, t % 86400);
+    let (era, doe) = (days / 146_097, days % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + (m <= 2) as u32, m as u8, d as u8, (s / 3600) as u8, (s / 60 % 60) as u8, (s % 60) as u8)
+}
+#[cfg(test)] mod civil_tests {
+    #[test] fn datas_conhecidas() {
+        assert_eq!(super::civil(0), (1970, 1, 1, 0, 0, 0));
+        assert_eq!(super::civil(951_827_696), (2000, 2, 29, 12, 34, 56));
+        assert_eq!(super::civil(1_798_761_599), (2026, 12, 31, 23, 59, 59));
+    }
+}

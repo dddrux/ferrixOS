@@ -1,8 +1,8 @@
-# PLANO — Ferrix em 20 patches
+# PLANO — Ferrix: o que falta depois do P20
 
 Esta lista só tem o que **falta**. Ao terminar um patch: apague a seção dele daqui, escreva `docs/patches/NN-nome.md`
 (modelo em `docs/patches/_MODELO.md`) e acrescente uma linha em `docs/patches/INDEX.md`. Regras completas em `prompt.md`.
-Um patch por rodada. Zip = `patch-NN.zip` (NN = número abaixo), só com os arquivos alterados.
+Um patch por rodada. Zip = `patch-NN.zip` (NN = número abaixo; `b` = continuação), só com os arquivos alterados. Os patches 1–20 foram entregues; esta lista não está vazia porque vários itens dependem de teste no HP 2133.
 
 Hardware alvo: HP 2133 (VIA C7-M ~1,2 GHz, VIA Chrome9 sem 3D útil, 1-2 GB RAM, Wi-Fi TP-Link). Sem internet no PC de desenvolvimento do Claude:
 tudo é testado no PC por `cargo test` (kcore/knet/kwifi/drivers) e `gcc` (userland); kernel e hardware só pelo usuário.
@@ -26,17 +26,17 @@ tudo é testado no PC por `cargo test` (kcore/knet/kwifi/drivers) e `gcc` (userl
 - Aceite: capturas do QEMU antes/depois; sem queda de fps no GBA; `make -s` e `make userland` ok.
 
 ## P17b — Wi-Fi: o que sobrou
-- (Feito: `kwifi::sta` e senha no painel — ver `docs/patches/17b-wifi-estacao.md`.) Falta: `Phy` real (precisa do ID PCI/USB exato e, provavelmente, firmware) e o adaptador no kernel (`Radio`+`Nic` sobre `Sta`, PBKDF2 fora do IRQ0, snonce aleatório). Se o tg3 falhar no 2133, corrigir primeiro.
+- (Feito: `kwifi::sta`, senha no painel (17b) e enumeração SSB (17c).) Falta: `Phy` real (precisa do ID PCI/USB exato e, provavelmente, firmware) e o adaptador no kernel (`Radio`+`Nic` sobre `Sta`, PBKDF2 fora do IRQ0, snonce aleatório). Se o tg3 falhar no 2133, corrigir primeiro.
 - Aceite: no 2133, conectar a uma rede WPA2 e abrir uma URL HTTP.
 
-## P18 — Internet 2: TLS, hora e `pkg` online
-- TLS 1.2/1.3 (cliente) com certificados raiz embutidos, HTTPS no `get`, NTP para a hora, `pkg update` por `http(s)` (P08), verificação de assinatura dos índices.
+## P18 — Internet 2: o que sobrou
+- (Feito: NTP — ver `docs/patches/18-ntp.md`.) Falta: TLS 1.2/1.3 com raízes embutidas, HTTPS no `get`, `pkg update` por http(s) (o `update` do P08 não está no `fpk.rs`; limite HTTP atual de 8 KiB) e assinatura dos índices.
 - Aceite: baixar um índice por HTTPS; testes de TLS com vetores conhecidos no PC.
 
-## P19 — USB de verdade + pendrive com escrita
-- Pilha USB própria (EHCI/UHCI/OHCI conforme o chipset do 2133) + armazenamento em massa (BOT/SCSI), hotplug ao plugar; mouse/teclado USB.
-- FAT16/32 com escrita (criar, apagar, renomear, copiar), cache e `sync`; /mnt deixa de ser somente leitura; ejetar seguro.
-- Aceite: plugar pendrive com o sistema ligado aparece em Arquivos; copiar arquivo para ele e ler no PC. Testes de FAT de escrita com imagens no PC.
+## P19b — USB: o que sobrou
+- (P19 feito: EHCI + pendrive + FAT com escrita — ver `docs/patches/19-usb-pendrive-escrita.md`.) Falta: UHCI/OHCI (companheiros do EHCI no 2133) para teclado/mouse USB e pendrives USB 1.1, HID boot protocol, hub USB, FSInfo do FAT32, ejetar pela GUI (hoje: `rmdir /mnt/<vol>`), IRQ/hotplug sem depender de abrir /mnt.
+- Aceite: no 2133, plugar pendrive com o sistema ligado, copiar arquivo para ele e ler no PC; teclado/mouse USB funcionando.
 
-## P20 — Fechamento
-- Revisão geral: tamanho do kernel, desempenho (GBA, 2D, 3D), uso de RAM, testes completos (`make test`), documentação de todos os patches, limpeza do `docs/`, `prompt.md` e `PLANO.md` finais (lista vazia), imagem de release.
+## P20b — Fechamento que só o hardware/CI faz
+- (P20 feito sem hardware: ver `docs/patches/20-fechamento.md`.) Falta: `make -s` e conferir o espaço livre do kernel (limite `KLIMIT`), `make test` completo (QEMU 16/128/1024/3800 MiB), medir fps no 2133 (GBA em tela cheia, 2D, F3D ≥ 30 fps a 800×480) e uso de RAM, gerar a imagem de release (`out/ferrix.img` + `tools/gravar-usb.sh`).
+- Aceite: `make test` sem warnings e sem falhas; números medidos anotados em `docs/05-ESTADO.md`; lista deste arquivo reduzida ao que o hardware reprovar.

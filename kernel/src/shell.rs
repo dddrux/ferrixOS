@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -61,6 +61,9 @@ fn tokenize(line: &str) -> Vec<String> {
 
 pub fn exec(s: &mut Session, line: &str) -> Flow {
     let l = line.trim_start();
+    // comandos que levam senha: registra so o nome
+    let secreto = l.contains("wifi") || l.contains("passwd");
+    klog::event("shell", format_args!("{}: {}", s.user, if secreto { l.split(' ').next().unwrap_or("") } else { l }));
     if l == "sudo" || l.starts_with("sudo ") {   // roda o comando como root (so root e o usuario live 1000 estao no sudoers)
         let rest = l[4..].trim_start();
         if rest.is_empty() { tprintln!("uso: sudo comando [args]"); return Flow::Continue }
@@ -77,7 +80,7 @@ pub fn exec(s: &mut Session, line: &str) -> Flow {
     if t.is_empty() { return Flow::Continue }
     let a: Vec<&str> = t[1..].iter().map(|x| x.as_str()).collect();
     let mut o = String::new();
-    let flow = run(s, &t[0], &a, &mut o); crate::home::save_quiet();
+    let flow = run(s, &t[0], &a, &mut o);
     match redir {
         Some((f, app)) => {
             let p = vfs::norm(&s.cwd, &f);
@@ -85,6 +88,7 @@ pub fn exec(s: &mut Session, line: &str) -> Flow {
         }
         None => tprint!("{}", o),
     }
+    crate::home::save_quiet();
     flow
 }
 
@@ -114,8 +118,8 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         "runlevel" => tprintln!("{}", crate::tty::runlevel()),
         "init" | "telinit" => match args.first().copied() {
             _ if s.uid != 0 => tprintln!("{}: precisa de root (use sudo)", cmd),
-            Some("0") => { klog::flush_quiet(); crate::home::save_quiet(); arch::poweroff() }
-            Some("6") => { klog::flush_quiet(); crate::home::save_quiet(); arch::reboot() }
+            Some("0") => { klog::shutdown("desligar"); arch::poweroff() }
+            Some("6") => { klog::shutdown("reiniciar"); arch::reboot() }
             Some(n @ ("3" | "5")) => if !crate::tty::set_runlevel(n == "5") { tprintln!("{}: feche o desktop antes (ou sem framebuffer)", cmd) },
             _ => tprintln!("uso: {} 0|3|5|6", cmd),
         },
@@ -243,6 +247,10 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         "tty" => { wl!(o, "/dev/tty{}", s.tty + 1) }
         "version" => { wl!(o, "Ferrix {} (i686, live)", crate::VERSION) }
         "date" => { wl!(o, "{}", rtc::now().fmt()) }
+        "ntp" => {
+            if s.uid != 0 { wl!(o, "ntp: ajustar o relogio exige root (use sudo ntp)") }
+            else { match crate::net::ntp(args.first().copied().unwrap_or("")) { Ok(t) => { rtc::set(t); wl!(o, "relogio ajustado: {}", rtc::now().fmt()) } Err(e) => wl!(o, "{}", e) } }
+        }
         "uptime" => { let t = pit::ticks() / pit::HZ; wl!(o, "up {} min {} s", t / 60, t % 60) }
         "ps" | "top" => {
             let rows = crate::task::snapshot();
@@ -282,8 +290,8 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         },
         "log" => match klog::flush() { Ok(n) => { wl!(o, "log: {} bytes written to the USB stick", n) } Err(e) => { wl!(o, "log: {}", e) } },
         "diag" => { let st = boot().st; diag::screen(st); diag::menu(st); console::clear() }
-        "reboot" => { tprintln!("Rebooting..."); klog::flush_quiet(); crate::home::save_quiet(); arch::reboot() }
-        "poweroff" | "halt" | "shutdown" => { tprintln!("Powering off..."); klog::flush_quiet(); crate::home::save_quiet(); arch::poweroff() }
+        "reboot" => { tprintln!("Rebooting..."); klog::shutdown("reiniciar"); arch::reboot() }
+        "poweroff" | "halt" | "shutdown" => { tprintln!("Powering off..."); klog::shutdown("desligar"); arch::poweroff() }
         "exit" | "logout" => return Flow::Logout,
         _ => {
             // Executa ELF pelo VFS, permitindo portar utilitarios sem criar

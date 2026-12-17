@@ -21,7 +21,8 @@ pub fn auth(name: &str, pass: &str) -> Option<usize> {
     let found = USERS.iter().position(|u| u.name == name);
     let u = &USERS[found.unwrap_or(0)];
     let h = kcore::sha256::salted(u.salt, pass.as_bytes());
-    if found.is_some() && kcore::sha256::ct_eq(&h, &u.hash) { FAILS.store(0, Relaxed); return found }
+    if found.is_some() && kcore::sha256::ct_eq(&h, &u.hash) { FAILS.store(0, Relaxed); crate::klog::event("login", format_args!("ok uid={}", u.uid)); return found }
+    crate::klog::event("login", format_args!("senha ou usuario incorreto"));
     let n = FAILS.fetch_add(1, Relaxed).min(4) + 1; keyboard::sleep_ms(2000 * n);
     None
 }
@@ -196,6 +197,7 @@ pub fn run(opts: &Opts) -> ! {
     let mut msg = String::new();
     let mut gui: Option<dm::Session> = None;
     loop {
+        crate::klog::poll();
         if greeter {
             let mut next = None;
             match gui.as_mut() {

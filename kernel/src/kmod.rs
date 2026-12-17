@@ -39,7 +39,12 @@ pub fn load_builtin() {
             }
         };
         let (st, info) = match (m.init)(dev) { Ok(s) => (St::Ok, s), Err(e) => (St::Fail, e) };
+        if st == St::Fail { crate::kprintln!("modulo {} falhou: {}", m.name, info) }
         push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st, info });
+    }
+    // Placas de rede no log (classe 02), mesmo as sem driver: e o que permite diagnosticar pelo FERRIX.LOG.
+    for d in pci::all().iter().filter(|d| d.class >> 16 == 2) {
+        crate::kprintln!("pci rede: {:04x}:{:04x} em {:02x}:{:02x}.{}", d.vendor, d.device, d.bus, d.dev, d.func);
     }
 }
 pub fn rows<R>(f: impl FnOnce(&[Row]) -> R) -> R { ROWS.lock(|v| f(v)) }

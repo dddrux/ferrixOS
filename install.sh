@@ -66,4 +66,4 @@ $SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true
 echo "ROMS: monte a particao ROMS no PC e copie os .gba nela"
 echo "pronto. Dê boot pelo pendrive em modo BIOS/Legacy (CSM). No HP 2133: F9 e escolha o USB."
-echo "Log persistente: o pendrive tem a particao FERRIXLOG (FAT16) com FERRIX.LOG; depois de testar, leia com: tools/ler-log.sh $DEV"
+echo "Log persistente: o pendrive tem a particao FERRIXLOG (FAT16) com LOG.TXT; depois de testar, leia com: tools/ler-log.sh $DEV"

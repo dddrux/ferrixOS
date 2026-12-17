@@ -63,3 +63,11 @@ fn csum_ok(f: &[u8]) -> bool { csum(&[&f[14..34]]) == 0 }
     let mut v = vec![]; s.dns_query("a.br", 130_000, &mut |f| v.push(f.to_vec())); assert_eq!(v.len(), 1);            // TTL venceu
     cap(&mut s, 200_000); assert_eq!(s.dhcp_state(), DhcpSt::Discover);                                             // lease venceu
 }
+#[test] fn ntp_aceita_so_a_resposta_certa() {
+    let mut s = Stack::new(SM); s.ip = [10, 0, 0, 2];
+    s.ntp_query(PIP, 0x1122334455, &mut |_| {});
+    let mut r = vec![0u8; 48]; r[0] = 0x24; r[1] = 2; r[24..32].copy_from_slice(&0x1122334455u64.to_be_bytes()); r[40..44].copy_from_slice(&(2_208_988_800u32 + 1_800_000_000).to_be_bytes());
+    let mut bad = r.clone(); bad[31] ^= 1;
+    let f = udp(s.ip, SM, 123, 40123, &bad); feed(&mut s, &f, 1); assert_eq!(s.ntp_result(), None);
+    let f = udp(s.ip, SM, 123, 40123, &r); feed(&mut s, &f, 2); assert_eq!(s.ntp_result(), Some(1_800_000_000));
+}

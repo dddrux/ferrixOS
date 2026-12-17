@@ -2,7 +2,6 @@
 //! Syscall 500(op, disco 0..3, arg), usada pela janela "Instalador" do rx. O disco de boot nunca e alvo.
 //! op 0: tamanho do alvo em MiB (0 = indisponivel) | op 1: copia um bloco, arg = bloco | %<<24; devolve 0..100 | op 2: 1 = sessao live.
 use crate::bios;
-pub const IMPLEMENTADO: bool = true;
 pub fn run() -> Result<(), &'static str> { Err("use o icone Instalador no desktop (startx)") }
 const MARCA: &[u8; 4] = b"FXIN";
 /// Setores por chamada (16 KiB). A syscall roda com interrupcoes desligadas: bloco pequeno = mouse solto.
@@ -50,6 +49,7 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     for i in 0..4 { let o = 446 + 16 * i; if o != h && le(&mbr, o + 8) >= home { mbr[o..o + 16].fill(0) } }
     mbr[h + 12..h + 16].copy_from_slice(&n.to_le_bytes());
     mbr[440..444].copy_from_slice(MARCA);
+    if let Err(e) = crate::home::clone_to(dst, home as u64, n) { crate::kprintln!("instalador: {}", e); return -5 }
     if bios::write(dst, 0, &mbr).is_err() { return -5 }
     100
 }

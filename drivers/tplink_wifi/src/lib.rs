@@ -9,3 +9,4 @@ pub mod ids;
 pub mod dot11;
 pub mod phy;
 pub mod scan;
+pub mod ssb;

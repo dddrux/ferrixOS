@@ -73,6 +73,13 @@ kmodule!(HDA2133, Module { name: "hda2133", kind: Kind::Audio, prio: 20, pci: &[
     init: audio_init, test: Some(audio_test) });
 
 // ---- Wi-Fi: identificacao PCI de Atheros/Ralink/Realtek e Broadcom b43 ----
+struct SsbBus { d: PciDev, mmio: *mut u8 }
+impl tplink_wifi::ssb::Bus for SsbBus {
+    fn window(&mut self) -> u32 { crate::pci::read32(self.d.bus, self.d.dev, self.d.func, tplink_wifi::ssb::WIN_REG) }
+    fn set_window(&mut self, v: u32) { crate::pci::write32(self.d.bus, self.d.dev, self.d.func, tplink_wifi::ssb::WIN_REG, v) }
+    // SAFETY: `mmio` mapeia 16 KiB do BAR0 e `off` < 4 KiB.
+    fn read(&mut self, off: usize) -> u32 { unsafe { (self.mmio.add(off) as *const u32).read_volatile() } }
+}
 fn wifi_init(d: Option<PciDev>) -> Result<String, String> {
     use tplink_wifi::ids::{pci_family, chipset_name, Family};
     use viachrome9::Hal;
@@ -81,8 +88,23 @@ fn wifi_init(d: Option<PciDev>) -> Result<String, String> {
     let sub = crate::pci::read32(d.bus, d.dev, d.func, 0x2C);
     let mut s = format!("{} {:04x}:{:04x} sub {:04x}:{:04x}", fam.name(), d.vendor, d.device, sub & 0xFFFF, sub >> 16);
     if let Some(name) = chipset_name(d.vendor, d.device) {
-        // b43 precisa de SSB/BCMA, firmware e sequencia PHY/MAC; nao tocar BAR como se fosse ath9k.
-        s += &format!(" {}. PCI detectado; b43 exige enumeracao SSB/BCMA, microcodigo e tabelas PHY; radio permanece desativado ate esses componentes existirem", name);
+        // SSB: so le os IDs dos nucleos (a unica escrita e a janela do BAR0, restaurada depois).
+        s += &format!(" {}", name);
+        let bar0 = crate::pci::read32(d.bus, d.dev, d.func, 0x10);
+        if bar0 & 1 != 0 { return Err(format!("{}: BAR0 e porta de E/S, esperado MMIO", s)) }
+        let cmd = crate::pci::read32(d.bus, d.dev, d.func, 0x04);
+        crate::pci::write32(d.bus, d.dev, d.func, 0x04, (cmd & 0xFFFF) | 0x02);
+        let mmio = KHal.map_phys((bar0 & !0xF) as u64, 0x4000);
+        if mmio.is_null() { return Err(format!("{}: nao consegui mapear BAR0 {:#x}", s, bar0)) }
+        match tplink_wifi::ssb::scan(&mut SsbBus { d, mmio }) {
+            Some(c) => {
+                s += &format!("\nwifi: chip {:04x} rev {}; nucleos", c.id, c.rev);
+                for k in &c.cores[..c.n] { s += &format!(" {:03x}r{}", k.id, k.rev); }
+                if let Some(fw) = c.wlan().and_then(|w| tplink_wifi::ssb::fw_g(w.rev)) { s += &format!("\nwifi: firmware necessario: {}", fw); }
+            }
+            None => s += "\nwifi: SSB nao respondeu",
+        }
+        s += " (radio desativado)";
     } else {
         let bar0 = crate::pci::read32(d.bus, d.dev, d.func, 0x10);
         if bar0 & 1 != 0 { return Err(format!("{}: BAR0 e porta de E/S, esperado MMIO", s)) }
@@ -116,9 +138,18 @@ fn eth_init(d: Option<PciDev>) -> Result<String, String> {
     let cmd = crate::pci::read32(d.bus, d.dev, d.func, 0x04);
     crate::pci::write32(d.bus, d.dev, d.func, 0x04, (cmd & 0xFFFF) | 0x06);                   // memoria + bus master
     let p = KHal.map_phys((bar0 & !0xF) as u64, 0x10000);
+    let mut bus = TgBus { mmio: p, b: d.bus, d: d.dev, f: d.func };
+    let dstate = tg3_eth::nic::power_up(&mut bus);
+    crate::kprintln!("eth: {:04x}:{:04x} BAR0 {:#x} estava em D{}", d.vendor, d.device, bar0, dstate);
     let t = unsafe { tg3_eth::Tg3::new(p) }.map_err(|_| format!("nao consegui mapear BAR0 {:#x}", bar0))?;
-    let m = t.mac();
     let dl = |us: u32| crate::hal::delay_us(us);
+    let r = crate::hal::dma_alloc(core::mem::size_of::<tg3_eth::nic::Rings>(), 4096) as *mut tg3_eth::nic::Rings;
+    if r.is_null() { return Err("tg3: sem memoria para os aneis".to_string()) }
+    let mut n = unsafe { tg3_eth::nic::Nic::new(bus, r) };
+    let mut m = t.mac();
+    if !tg3_eth::Tg3::mac_valid(m) { if let Some(x) = n.sram_mac() { m = x } }
+    let bmcr = t.phy_wake(&dl);
+    crate::kprintln!("eth: BMCR {:x?}", bmcr);
     let rd = |r: u8| t.phy_read(1, r, &dl);
     let (id1, id2, bmsr) = (rd(tg3_eth::MII_PHYSID1), rd(tg3_eth::MII_PHYSID2), rd(tg3_eth::MII_BMSR));
     let link = match bmsr { Ok(b) => if b & 4 != 0 { "link UP" } else { "link down" }, Err(_) => "PHY sem resposta" };
@@ -127,9 +158,6 @@ fn eth_init(d: Option<PciDev>) -> Result<String, String> {
         id1, id2, bmsr, link, t.rd(tg3_eth::MAC_MODE), t.rd(tg3_eth::MAC_STATUS));
     crate::kprintln!("eth: {}", s);
     if !tg3_eth::Tg3::mac_valid(m) { return Err(s) }
-    let r = crate::hal::dma_alloc(core::mem::size_of::<tg3_eth::nic::Rings>(), 4096) as *mut tg3_eth::nic::Rings;
-    if r.is_null() { return Err("tg3: sem memoria para os aneis".to_string()) }
-    let mut n = unsafe { tg3_eth::nic::Nic::new(TgBus { mmio: p, b: d.bus, d: d.dev, f: d.func }, r) };
     n.init(m).map_err(|e| e.to_string())?;
     crate::net::attach(alloc::boxed::Box::new(TgNic { n, phy: t, mac: m }));
     Ok(format!("{} | TX/RX ligado", s))

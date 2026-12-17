@@ -7,7 +7,7 @@ Você continua o desenvolvimento do **Ferrix** (SO em Rust, i686, alvo HP 2133, 
 Depois vá direto nos arquivos do patch; consulte `docs/01-MAPA.md` para saber onde as coisas estão. Não explore o repositório.
 
 ## Como trabalhar (uma rodada = um patch)
-1. Pegue o **primeiro** patch de `PLANO.md` (ou o que o usuário pedir). Nunca faça dois patches na mesma rodada, salvo pedido explícito.
+1. Pegue o **primeiro** patch de `PLANO.md` (os patches 1–20 já foram entregues; o plano agora só tem as continuações `b`) (ou o que o usuário pedir). Nunca faça dois patches na mesma rodada, salvo pedido explícito.
 2. Primeiro **diga em 1 frase** o que vai fazer. Depois ferramentas. Economize tokens: `grep -n` + `sed -n` por trecho, editar com `str_replace`/python, nunca ler `target/`, `out/`, binários, `Cargo.lock`, `pkg/tinygl/`, `userland/img*.h`, fontes embutidas.
 3. Implemente. Lógica pura vai para crates testáveis no PC (`kcore`, `knet`, `kwifi`, `drivers/*`) com testes; C do userland compile com o comando do Makefile (`make userland` equivalente com `gcc -m32 ...`). Se faltar Rust: `apt-get update && apt-get install -y rustc cargo` (funciona no ambiente do Claude; sem internet geral).
 4. Verifique o que for possível aqui: `cargo test -q --offline -p <crate>`; compilar `userland/rx.c`; para código de kernel que não compila aqui, **type-check o módulo no PC com stubs** (veja como foi feito para `kernel/src/discos.rs`: crate temporário com `#[path]` e stubs de `bios`, `vfs`, `sync`, `pit`).
@@ -19,7 +19,7 @@ Depois vá direto nos arquivos do patch; consulte `docs/01-MAPA.md` para saber o
 - `IrqLock` **não é reentrante**: nunca chame `vfs::*`/`home::*` dentro de `X.lock(|..|)` de outro módulo.
 - O kernel ganhou folga no P02 (rx.elf agora vem do pacote FXDT da imagem, não do kernel); mesmo assim confira `make -s`. Dados grandes novos: acrescente `@nome=arquivo` ao mkimage (Makefile), até 448 KiB no total.
 - Syscalls no userland: macros `S0..S3` em `rx.c` (Linux i386: 3 read, 4 write, 5 open, 6 close, 10 unlink, 38 rename, 39 mkdir, 36 sync, 158 sched_yield, 162 nanosleep). Mensagens de status do gerenciador de arquivos têm **máx. 39 caracteres** (`st[40]`).
-- `/mnt` e `/roms` são somente leitura no VFS (até P19). Extents de pendrive: `Ext.start` com bit 30 (`UFLAG`) = slot (bits 26..29) + número do cluster (bits 0..25); ROMS usa o bit 31.
+- `/roms` é somente leitura no VFS. `/mnt/<vol>/...` tem escrita desde o P19 (write-through via `discos::with_fs` + `kcore::fatw`; `rmdir /mnt/<vol>` ejeta); `/mnt` e `/mnt/<vol>` em si seguem RO. Drives: 0x80.. = BIOS, 0xA0.. = USB (`discos::rd/wr` despacha; nunca chame `bios::read` direto para volumes de /mnt). Extents de pendrive: `Ext.start` com bit 30 (`UFLAG`) = slot (bits 26..29) + número do cluster (bits 0..25); ROMS usa o bit 31.
 - Persistência: só `/home/*` e `/root/*` vão para o disco; sempre `sync` (syscall 36) após mexer em arquivos do usuário.
 - Relógio (P02): `pit::micros()` é monotônico (TSC interpolado entre ticks de 10 ms); `task::sleep_us`/nanosleep dormem em µs (erro ~1 ms, via RTC IRQ8 ligado só durante sleeps < 12 ms; `rtc::rd` desliga IRQs porque o IRQ8 usa as portas 0x70/0x71). `keyboard::sleep_ms` e `ticks()` ainda são de 10 ms. `rep movsb` é lento no C7 — use `rep movsl/stosl`.
 - Syscall 88 = `reboot(0xfee1dead, _, cmd)`: 0x01234567 reinicia, 0x4321FEDC/0xCDEF0123 desligam (poweroff por software só funciona em QEMU/Bochs até o P10).

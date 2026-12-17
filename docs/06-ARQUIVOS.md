@@ -8,7 +8,7 @@ No primeiro login criar, se nao existirem, em `/home/<usuario>/`:
 
 ## 2. Detectar pendrives
 - Kernel: enumerar discos e particoes (MBR; FAT16/FAT32 primeiro) e montar em `/media/<rotulo>`.
-- Hoje so existe INT 13h (`bios.rs`), que ve os discos presentes no boot. Plugar com o sistema ligado exige driver USB (UHCI/EHCI + mass storage).
+- (P19: ja feito para pendrives USB 2.0: `usb.rs` + `discos.rs`, /mnt/<rotulo> com escrita. Texto abaixo e o plano original.) Antes so existia INT 13h (`bios.rs`), que ve os discos presentes no boot. Plugar com o sistema ligado exige driver USB (UHCI/EHCI + mass storage).
 - O leitor `kcore/src/fatfs.rs` e so leitura e so FAT16: falta escrita e FAT32.
 - UI: secao "Dispositivos" na barra lateral, com nome, espaco livre e botao ejetar.
 

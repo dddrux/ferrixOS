@@ -4,8 +4,8 @@ Requisitos: rustc ≥1.75 com `RUSTC_BOOTSTRAP=1` (Makefile já exporta) + `rust
 
 | Comando | O que faz | Custo |
 |---|---|---|
-| `cargo test -q -p kcore` | lógica pura (18 testes) | baixo |
-| `cargo test -q -p knet` / `-p kwifi` / `-p tplink_wifi` / `-p hda2133` | testes no PC | baixo |
+| `cargo test -q -p kcore` | lógica pura (105 testes no P20: FAT leitura/escrita, USB, pkg, f3d, home...) | baixo |
+| `cargo test -q -p knet` / `-p kwifi` / `-p tplink_wifi` / `-p hda2133` / `-p tg3_eth` / `-p viachrome9` / `-p libferrix` (`--workspace` NÃO serve: boot/kernel/pkg-f3d são no_std) | testes no PC | baixo |
 | `make -s 2>&1 \| tail -20` | build boot+kernel+.ko → `out/ferrix.img` | médio |
 | `make userland` | `userland/rx.c` → `rx.elf` → `kernel/src/rx.elf` (rebuilde o kernel depois) | baixo |
 | `make run` | QEMU, serial no terminal, 128 MiB | interativo |
@@ -17,4 +17,4 @@ Requisitos: rustc ≥1.75 com `RUSTC_BOOTSTRAP=1` (Makefile já exporta) + `rust
 | `make pkg-tinygl` | testes do tinygl | só se mexeu nele |
 
 Regras: **zero warnings** (a bateria falha com warning). Imagem do kernel ≤ 0x99800 (KLIMIT no Makefile) (.bss fica em 1 MiB, sem limite). Layout US: `--features us-layout` (padrão ABNT2). `make clean` apaga `target/` e `out/` (reconstruir é lento; evite).
-Aviso: o README diz que `make test` foi adaptado mas **não reexecutado** após o live boot — se falhar, pode ser teste desatualizado (`tests/qemu_boot.py` espera "selftest N/N", "hello: VGA", "ext   hello       ok", exit 33).
+Teste de QEMU (P20b): `tests/qemu_boot.py` foi realinhado ao live boot atual (boot de teste confere `selftest N/N`, `ram N MiB` e `hello: VGA`, impressos pelo kernel `qemu-exit`; o teclado entra pelo menu GRUB: End+Enter = diagnóstico). Executado no P21 (QEMU 8.2, rustc 1.91): TUDO OK.

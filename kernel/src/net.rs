@@ -295,6 +295,16 @@ mod browser_tests {
         assert_eq!(html_to_text(b"<h1>Hello</h1><script>bad()</script><style>x</style><p>world</p>", 100), "Hello world");
     }
 }
+/// `ntp [servidor]`: busca a hora (UTC) e devolve segundos desde 1970.
+pub fn ntp(server: &str) -> Result<u32, &'static str> {
+    let ip = resolve(if server.is_empty() { "pool.ntp.org" } else { server })?;
+    let id = (crate::pit::micros() as u64) << 16 | 0x4658;
+    for _ in 0..3 {
+        if with(|s, n| s.ntp_query(ip, id, &mut |f: &[u8]| n.send(f))).is_none() { return Err("ntp: sem interface de rede") }
+        if wait(2_000, || with(|s, _| s.ntp_result().is_some()).unwrap_or(false)) { break }
+    }
+    with(|s, _| s.ntp_result()).flatten().ok_or("ntp: sem resposta")
+}
 pub fn cmd_ping(name: &str) -> String {
     if name.is_empty() { return "uso: ping <ip|nome>\n".to_string() }
     let ip = match resolve(name) { Ok(i) => i, Err(e) => return format!("{}\n", e) };

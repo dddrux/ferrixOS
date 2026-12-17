@@ -6,7 +6,7 @@ pub mod clock;
 pub mod datapack;
 pub mod e820;
 pub mod fat;
-pub mod fatfs;
+pub mod fatfs; pub mod fatw; pub mod usbproto;
 pub mod frame;
 pub mod heap;
 pub mod image;

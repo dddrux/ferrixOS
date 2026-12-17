@@ -25,6 +25,17 @@ impl Tg3 {
         [(h >> 8) as u8, h as u8, (l >> 24) as u8, (l >> 16) as u8, (l >> 8) as u8, l as u8]
     }
     pub fn mac_valid(m: [u8; 6]) -> bool { m != [0; 6] && m != [0xFF; 6] && m[0] & 1 == 0 }
+    /// Religa o PHY se a BIOS o deixou desligado/isolado e reinicia a autonegociacao. Devolve o BMCR anterior.
+    pub fn phy_wake(&self, delay_us: &dyn Fn(u32)) -> Result<u16, Err> {
+        let old = self.phy_read(1, 0, delay_us)?;
+        if old & 0x0C00 != 0 || old & 0x1000 == 0 {
+            // BMCR: autonegociacao (0x1000) + reinicio (0x200); MI_COM: comando de escrita (1 << 26) + START.
+            self.wr(MI_COM, (1 << 26) | MI_COM_START | 1 << 21 | 0x1200);
+            for _ in 0..5000 { delay_us(10); if self.rd(MI_COM) & MI_COM_BUSY == 0 { return Ok(old) } }
+            return Err(Err::MiTimeout);
+        }
+        Ok(old)
+    }
     /// Le registrador MII do PHY (`delay_us` ~ 1 us por chamada de 10). Desliga o auto-poll do MAC durante a leitura e restaura.
     pub fn phy_read(&self, phy: u8, reg: u8, delay_us: &dyn Fn(u32)) -> Result<u16, Err> {
         let mode = self.rd(MAC_MI_MODE);

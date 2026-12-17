@@ -28,6 +28,21 @@ const FW_MB: u32 = 0xB50; const FW_MAGIC: u32 = 0x4B65_7654;
 const MODE_CTL: u32 = 0x0001_0000 | 0x0002_0000 | 0x0010_0000 | 0x0080_0000 | 0x34;   // stack up, BDs no host, sem pseudo-csum, swap
 const MBX_IRQ: usize = 0x204; const MBX_STD: usize = 0x26C; const MBX_RET: usize = 0x284; const MBX_TX: usize = 0x304;
 
+/// Tira a placa de D3 (capability PCI Power Management). Devolve o estado anterior (0 = D0); em D3 o MMIO nao responde.
+pub fn power_up<B: Bus>(b: &mut B) -> u8 {
+    let mut p = (b.cr(0x34) & 0xFC) as u8;
+    for _ in 0..16 {
+        if p < 0x40 { break }
+        let v = b.cr(p);
+        if v & 0xFF == 1 {
+            let cs = b.cr(p + 4);
+            if cs & 3 != 0 { b.cw(p + 4, cs & !3); b.delay_us(10_000) }
+            return (cs & 3) as u8;
+        }
+        p = ((v >> 8) & 0xFC) as u8;
+    }
+    0
+}
 fn pa<T>(p: *const T) -> u32 { p as usize as u32 }
 
 impl<B: Bus> Nic<B> {
@@ -38,6 +53,15 @@ impl<B: Bus> Nic<B> {
     fn mem_r(&mut self, addr: u32) -> u32 { self.bus.cw(WIN_BASE, addr); let v = self.bus.cr(WIN_DATA); self.bus.cw(WIN_BASE, 0); v }
     fn wait(&self, off: usize, mask: u32, want: u32) -> bool {
         for _ in 0..10_000 { if self.bus.r(off) & mask == want { return true } self.bus.delay_us(10) } false
+    }
+
+    /// MAC que o bootcode deixa na SRAM (assinatura "HK"), para quando o registrador MAC esta vazio.
+    pub fn sram_mac(&mut self) -> Option<[u8; 6]> {
+        self.bus.cw(PCI_MISC, MISC_INIT);
+        let (h, l) = (self.mem_r(0x0C14), self.mem_r(0x0C18));
+        if h >> 16 != 0x484B { return None }
+        let (h, l) = ((h as u16).to_be_bytes(), l.to_be_bytes());
+        Some([h[0], h[1], l[0], l[1], l[2], l[3]])
     }
 
     /// Reinicia o chip e liga os aneis. `mac` deve ter sido lido ANTES (o reset recarrega da NVRAM).
@@ -170,6 +194,14 @@ mod tests {
     }
     fn zeroed() -> Box<Rings> { unsafe { let l = std::alloc::Layout::new::<Rings>(); Box::from_raw(std::alloc::alloc_zeroed(l) as *mut Rings) } }
     #[test] fn formatos() { assert_eq!((core::mem::size_of::<TxBd>(), core::mem::size_of::<RxBd>()), (16, 32)); }
+    #[test] fn acorda_de_d3_e_le_mac_da_sram() {
+        let mut s = Sim::default();
+        s.cfg.insert(0x34, 0x48); s.cfg.insert(0x48, 0x5001); s.cfg.insert(0x4C, 0x2003);
+        assert_eq!(power_up(&mut s), 3); assert_eq!(s.cr(0x4C), 0x2000); assert_eq!(power_up(&mut s), 0);
+        s.sram.insert(0x0C14, 0x484B_0011); s.sram.insert(0x0C18, 0x2233_4455);
+        let mut m = zeroed(); let r: *mut Rings = &mut *m;
+        assert_eq!(unsafe { Nic::new(s, r) }.sram_mac(), Some([0, 0x11, 0x22, 0x33, 0x44, 0x55]));
+    }
     #[test] fn init_tx_rx() {
         let mut m = zeroed(); let r: *mut Rings = &mut *m;
         let mut n = unsafe { Nic::new(Sim::default(), r) };
