@@ -130,7 +130,14 @@ fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
                 Some(Err(rr)) => s += &format!("\nwifi: PHY init: radio rev {} nao suportado", rr),
                 None => {}
             }
-            if let Some(e) = t.escuta { s += &format!("\nwifi: escuta: radio {}; tsf {} us; quadros canais 1/6/11: {}/{}/{}; 1o len {}", if e.radio_hw { "ligado" } else { "DESLIGADO na chave" }, e.tsf_us, e.quadros[0], e.quadros[1], e.quadros[2], e.primeiro_len) }
+            if let Some(e) = t.escuta { s += &format!("\nwifi: escuta: radio {}; tsf {} us; quadros {}; 1o len {}", if e.radio_hw { "ligado" } else { "DESLIGADO na chave" }, e.tsf_us, e.quadros, e.primeiro_len) }
+            if let Some(e) = t.escuta {
+                s += &format!("\nwifi: quadros com erro {}; redes vistas {}", e.ruins, e.redes.iter().flatten().count());
+                for (r, _) in e.redes.iter().flatten() {
+                    let nome: String = String::from_utf8_lossy(r.ssid()).chars().map(|c| if c.is_control() { '?' } else { c }).collect();
+                    s += &format!("\nwifi: rede \"{}\" canal {} {}", nome, r.channel, if r.wpa2 { "WPA2" } else if r.secure { "protegida" } else { "aberta" });
+                }
+            }
             if let Some(q) = t.sonda { s += &format!("\nwifi: PHY OFDM ver {:04x}; reg canal apos 1/6/11: {}/{}/{}", q.ofdm_ver, q.canais[0], q.canais[1], q.canais[2]) }
             s + &sp
         }

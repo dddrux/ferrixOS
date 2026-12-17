@@ -1,5 +1,8 @@
-//! Liga o MAC e escuta os canais 1, 6 e 11 (main.c e pio.c do Linux 6.6). So detecta e descarta quadros; nao transmite.
+//! Liga o MAC e varre os canais 1..=13 com o `scan::Scanner` (main.c e pio.c do Linux 6.6). Le cada quadro por PIO e guarda as redes vistas; nao transmite.
 use crate::b43::{shm_w16, Hw};
+use crate::dot11::Bss;
+use crate::phy::{Phy, PhyErr};
+use crate::scan::{Scanner, St, MAX_BSS};
 use crate::ginit::{troca, G};
 
 const MACCTL: usize = 0x120; const IRQ_REASON: usize = 0x128; const TSF_LOW: usize = 0x180; const HW_RADIO: usize = 0x158;
@@ -8,10 +11,12 @@ const TMSLOW: usize = 0xF98; const IDHIGH: usize = 0xFFC;
 const ENABLED: u32 = 1; const INFRA: u32 = 0x2_0000; const BEACPROMISC: u32 = 0x10_0000; const PROMISC: u32 = 0x100_0000;
 const HWPS: u32 = 0x200_0000; const AWAKE: u32 = 0x400_0000; const DISCPMQ: u32 = 0x4000_0000;
 const FRAMERDY: u32 = 1; const DATARDY: u32 = 2;
+const FCSERR: u32 = 1;
+const MAX: usize = 0x700; const PLCP: usize = 6; const FCS: usize = 4;
 
-/// Resultado da escuta: chave fisica do radio, avanco do TSF (us), quadros por canal e tamanho do primeiro.
+/// Resultado: chave fisica do radio, avanco do TSF (us), quadros lidos/ruins, tamanho do primeiro e redes (com RSSI, ainda 0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Escuta { pub radio_hw: bool, pub tsf_us: u32, pub quadros: [u16; 3], pub primeiro_len: u16 }
+pub struct Escuta { pub radio_hw: bool, pub tsf_us: u32, pub quadros: u16, pub ruins: u16, pub primeiro_len: u16, pub redes: [Option<(Bss, i8)>; MAX_BSS] }
 
 /// Configuracao do MAC feita pelo b43_chip_init / b43_adjust_opmode / core_init.
 fn configura<H: Hw>(h: &mut H) {
@@ -25,55 +30,91 @@ fn configura<H: Hw>(h: &mut H) {
     let c = h.r32(MACCTL); h.w32(MACCTL, c & !HWPS | INFRA | BEACPROMISC | PROMISC | AWAKE | DISCPMQ);
 }
 
-/// Se houver um quadro na fila PIO, devolve o tamanho (0 = sem dados) e o descarta.
-fn quadro<H: Hw>(h: &mut H) -> Option<u16> {
+fn palavras<H: Hw>(h: &mut H, out: &mut [u8]) {
+    for c in out.chunks_mut(4) { let w = h.r32(RXDATA).to_le_bytes(); c.copy_from_slice(&w[..c.len()]); }
+}
+
+/// pio_rx_frame (rxhdr do firmware 410..597, 20 bytes). `None`: fila vazia. `Some((len, mac_status))`: `buf[..len]` = PLCP + quadro + FCS; len 0 = descartado.
+fn quadro<H: Hw>(h: &mut H, buf: &mut [u8; MAX]) -> Option<(usize, u32)> {
     if h.r32(RXCTL) & FRAMERDY == 0 { return None }
     h.w32(RXCTL, FRAMERDY);
     for _ in 0..10 {
         if h.r32(RXCTL) & DATARDY != 0 {
-            let len = h.r32(RXDATA) as u16; // rxhdr.frame_len
-            h.w32(RXCTL, DATARDY); // descarta o resto
-            return Some(len);
+            let mut hdr = [0u8; 20]; palavras(h, &mut hdr);
+            let len = u16::from_le_bytes([hdr[0], hdr[1]]) as usize;
+            let st = u32::from_le_bytes([hdr[12], hdr[13], hdr[14], hdr[15]]);
+            if len == 0 || len > MAX { h.w32(RXCTL, DATARDY); return Some((0, st)) }
+                    palavras(h, &mut buf[..len]);
+            return Some((len, st));
         }
         h.delay_us(10);
     }
-    Some(0)
+    Some((0, 0))
+}
+
+/// O BCM4311 visto pela varredura generica (`Phy`). So recepcao: `tx` ainda nao existe.
+struct Radio<'a, H: Hw> { h: &'a mut H, g: &'a G, buf: [u8; MAX], quadros: u16, ruins: u16, primeiro_len: u16 }
+
+impl<H: Hw> Phy for Radio<'_, H> {
+    fn mac(&self) -> [u8; 6] { [0; 6] }
+    fn set_channel(&mut self, ch: u8) -> Result<(), PhyErr> {
+        let c = self.h.r32(MACCTL); self.h.w32(MACCTL, c & !ENABLED); self.h.delay_us(1000);
+        troca(self.h, self.g, ch, true); self.h.delay_us(1000);
+        self.h.w32(MACCTL, c | ENABLED); self.h.w32(IRQ_REASON, 1); self.h.r32(MACCTL);
+        Ok(())
+    }
+    fn tx(&mut self, _: &[u8]) -> Result<(), PhyErr> { Err(PhyErr::NotImplemented) }
+    fn rx(&mut self, out: &mut [u8]) -> Option<(usize, i8)> {
+        for _ in 0..16 { // pula quadros ruins sem prender o laco
+            let (len, st) = quadro(self.h, &mut self.buf)?;
+            self.quadros = self.quadros.saturating_add(1);
+            if self.primeiro_len == 0 { self.primeiro_len = len as u16 }
+            if len < PLCP + FCS || st & FCSERR != 0 { self.ruins = self.ruins.saturating_add(1); continue }
+            let n = (len - PLCP - FCS).min(out.len());
+            out[..n].copy_from_slice(&self.buf[PLCP..PLCP + n]);
+            return Some((n, 0));
+        }
+        None
+    }
 }
 
 pub fn escutar<H: Hw>(h: &mut H, g: &G) -> Escuta {
     let radio_hw = h.r32(HW_RADIO) & 0x1_0000 == 0;
     configura(h);
-    let (mut quadros, mut primeiro_len) = ([0u16; 3], 0);
     let t0 = h.r32(TSF_LOW);
-    for (i, ch) in [1u8, 6, 11].into_iter().enumerate() {
-        troca(h, g, ch, true); h.delay_us(1000);
-        let c = h.r32(MACCTL); h.w32(MACCTL, c | ENABLED);
-        h.w32(IRQ_REASON, 1); h.r32(MACCTL);
-        for _ in 0..400 { // ~400 ms: cerca de 4 beacons
-            if let Some(len) = quadro(h) { quadros[i] = quadros[i].saturating_add(1); if primeiro_len == 0 { primeiro_len = len } }
-            h.delay_us(1000);
-        }
-        let c = h.r32(MACCTL); h.w32(MACCTL, c & !ENABLED); h.delay_us(1000);
-    }
-    Escuta { radio_hw, tsf_us: h.r32(TSF_LOW).wrapping_sub(t0), quadros, primeiro_len }
+    let mut r = Radio { h, g, buf: [0; MAX], quadros: 0, ruins: 0, primeiro_len: 0 };
+    let mut s = Scanner::new(); s.start();
+    let mut ms = 0u32;
+    while s.st == St::Running && ms < 5000 { s.step(&mut r, ms); r.h.delay_us(1000); ms += 1; }
+    let (quadros, ruins, primeiro_len) = (r.quadros, r.ruins, r.primeiro_len);
+    let c = h.r32(MACCTL); h.w32(MACCTL, c & !ENABLED);
+    Escuta { radio_hw, tsf_us: h.r32(TSF_LOW).wrapping_sub(t0), quadros, ruins, primeiro_len, redes: s.bss }
 }
 
 #[cfg(test)] mod tests {
     use super::*;
-    #[derive(Default)] struct F { fila: u32, ctl: u32, macctl: u32 }
+    #[derive(Default)] struct F { fila: u32, ctl: u32, macctl: u32, dados: Vec<u8>, pos: usize }
     impl Hw for F {
         fn r16(&mut self, _: usize) -> u16 { 0 }
-        fn r32(&mut self, o: usize) -> u32 { match o { RXCTL => self.ctl | (self.fila > 0) as u32, RXDATA => 128, MACCTL => self.macctl, _ => 0 } }
+        fn r32(&mut self, o: usize) -> u32 { match o {
+            RXCTL => self.ctl | (self.fila > 0) as u32,
+            RXDATA => { let mut w = [0; 4]; for b in &mut w { *b = *self.dados.get(self.pos).unwrap_or(&0); self.pos += 1 } u32::from_le_bytes(w) }
+            MACCTL => self.macctl, _ => 0 } }
         fn w16(&mut self, _: usize, _: u16) {}
-        fn w32(&mut self, o: usize, v: u32) { match o { RXCTL if v == FRAMERDY => self.ctl = DATARDY, RXCTL => { self.ctl = 0; self.fila -= 1 } MACCTL => self.macctl = v, _ => {} } }
+        fn w32(&mut self, o: usize, v: u32) { match o { RXCTL if v == FRAMERDY => { self.ctl = DATARDY; self.pos = 0; self.fila -= 1 } RXCTL => self.ctl = 0, MACCTL => self.macctl = v, _ => {} } }
         fn cfg_r32(&mut self, _: u8) -> u32 { 0 }
         fn cfg_w32(&mut self, _: u8, _: u32) {}
         fn delay_us(&mut self, _: u32) {}
     }
-    #[test] fn conta_quadros_e_desliga_o_mac() {
-        let mut f = F { fila: 2, ..F::default() };
+    #[test] fn le_beacon_pela_fila() {
+        let q = crate::dot11::tests::beacon(b"casa", 6, true);
+        let mut dados = vec![0u8; 20]; dados[0] = (PLCP + q.len() + FCS) as u8;
+        dados.extend([0; PLCP]); dados.extend(&q); dados.extend([0; FCS]);
+        let mut f = F { fila: 2, dados, ..F::default() };
         let e = escutar(&mut f, &G::novo(9, 4, 2, 0));
-        assert_eq!((e.quadros, e.primeiro_len, e.radio_hw), ([2, 0, 0], 128, true));
+        assert_eq!((e.quadros, e.ruins, e.radio_hw), (2, 0, true));
+        assert_eq!(e.redes.iter().flatten().count(), 1);
+        let r = e.redes[0].unwrap().0; assert_eq!((r.ssid(), r.channel, r.wpa2), (&b"casa"[..], 6, true));
         assert!(f.macctl & ENABLED == 0 && f.macctl & BEACPROMISC != 0);
     }
 }
