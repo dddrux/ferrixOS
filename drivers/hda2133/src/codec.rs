@@ -271,6 +271,10 @@ impl Codec {
             let pw = b.cmd(nid, v12(GET_POWER, 0))?;
             let (oa, ia) = (b.param(nid, P_OUTAMP)?, b.param(nid, P_INAMP)?);
             b.h.trace(format_args!("  nid {:02x} tipo {} wcaps {:08x} pot {:x} outamp {:08x} inamp {:08x}", nid, (wc >> 20) & 0xF, wc, pw & 0xF, oa, ia));
+            if (wc >> 20) & 0xF == 0 {
+                let (pcm, st) = (b.param(nid, 0x0A)?, b.param(nid, 0x0B)?);
+                b.h.trace(format_args!("       dac: taxas/bits {:08x} formatos {:08x}", pcm, st));
+            }
             if Widget::from_caps(wc) == Widget::Pin {
                 let (pc, cfg, ctl, ea) = (b.param(nid, P_PINCAPS)?, b.cmd(nid, v12(GET_CONFIG_DEFAULT, 0))?, b.cmd(nid, v12(GET_PIN_CTL, 0))?, b.cmd(nid, v12(GET_EAPD, 0))?);
                 b.h.trace(format_args!("       pino: caps {:08x} cfg {:08x} ctl {:02x} eapd {:02x}", pc, cfg, ctl & 0xFF, ea & 0xFF));

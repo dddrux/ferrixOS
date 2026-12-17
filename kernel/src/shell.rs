@@ -301,6 +301,16 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
                         if n == 0 { if let Err(e) = a.diag(&h) { crate::kprintln!("diag: {}", e) } }
                         klog::flush_quiet();
                     }
+                    for (n, (nome, mask, dac4)) in [("0x16 pelo DAC 0x04 (0x0f->1)", 8u8, true), ("todos os pinos de saida", 0xFF, false), ("SO FONE 0x11 (plugue um fone)", 1, false)].into_iter().enumerate() {
+                        crate::kprintln!("fase {}: {}", 5 + n, nome);
+                        if let Err(e) = a.abre_tudo(&h, mask) { crate::kprintln!("abre_tudo: {}", e) }
+                        let _ = a.set_sel(&h, 0x0F, dac4 as u8);
+                        let _ = a.set_gpio(&h, 0x02, 0x02);
+                        if let Err(e) = a.tone(&h, 440, 12000) { crate::kprintln!("tone: {}", e) }
+                        let t0 = pit::ticks();
+                        while pit::ticks().wrapping_sub(t0) < 150 { arch::hlt() }
+                        klog::flush_quiet();
+                    }
                     if let Err(e) = a.diag(&h) { wl!(o, "diag: {}", e) }
                     let _ = a.stop(&h);
                     wl!(o, "somteste: fim (ouviu o tom de 440 Hz?)");
