@@ -31,3 +31,4 @@ Patches 1–5 (antes do plano; sem doc individual, ver `docs/05-ESTADO.md`): GBA
 26 · FAT32 (1/3) · script e opção FERRIX_FAT32=1 no install.sh · docs/patches/26-fat32-formato.md
 27 · GBA janela 60 fps · sem teto de 30, contador de quadro, desenho pelo Openbox, gba.fps · docs/patches/27-gba-60fps.md
 28 · Som no GBA · init ADI, /dev/dsp, áudio do mGBA · docs/patches/28-som-adi-gba.md
+29 · Som: DMA · pontes PCI, TCSEL, diagnóstico lpib/pico · docs/patches/29-som-dma.md

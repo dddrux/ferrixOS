@@ -21,6 +21,21 @@ const PCI_COMMAND: u8 = 0x04;
 const CMD_MEM_BUSMASTER: u32 = 0x6;
 const MMIO_LEN: usize = 0x4000; // espaço de registradores padrão do HDA
 
+/// Liga o bus master nas pontes PCI-PCI ate o barramento `alvo`: sem isso o DMA do controlador nao chega a RAM.
+fn libera_pontes<H: Hal>(h: &mut H, alvo: u8) {
+    if alvo == 0 { return; }
+    for bus in 0..alvo { for dev in 0..32u8 { for f in 0..8u8 {
+        if h.pci_read32(bus, dev, f, 0) == 0xFFFF_FFFF { continue; }
+        if (h.pci_read32(bus, dev, f, 0x0C) >> 16) & 0x7F != 1 { continue; }
+        let n = h.pci_read32(bus, dev, f, 0x18);
+        let (sec, sub) = ((n >> 8) as u8, (n >> 16) as u8);
+        if alvo < sec || alvo > sub { continue; }
+        let cmd = h.pci_read32(bus, dev, f, PCI_COMMAND) & 0xFFFF;
+        h.trace(format_args!("hda: ponte {:02x}:{:02x}.{} cmd {:04x}", bus, dev, f, cmd));
+        h.pci_write32(bus, dev, f, PCI_COMMAND, cmd | CMD_MEM_BUSMASTER);
+    }}}
+}
+
 pub struct Controller { pub pci: PciAddr, pub mmio: *mut u8, pub mmio_len: usize }
 
 impl Controller {
@@ -32,6 +47,10 @@ impl Controller {
         if mmio.is_null() { return Err(Error::MapeamentoFalhou); }
         let cmd = h.pci_read32(a.bus, a.dev, a.func, PCI_COMMAND) & 0xFFFF;
         h.pci_write32(a.bus, a.dev, a.func, PCI_COMMAND, cmd | CMD_MEM_BUSMASTER);
+        libera_pontes(h, a.bus);
+        // VIA: TCSEL (0x44 bits 2:0) em TC0, como o Linux faz
+        let tc = h.pci_read32(a.bus, a.dev, a.func, 0x44);
+        h.pci_write32(a.bus, a.dev, a.func, 0x44, tc & !7);
         Ok(Controller { pci: a, mmio, mmio_len: MMIO_LEN })
     }
     fn ok(&self, off: usize, n: usize) -> Result<(), Error> {
@@ -63,4 +82,21 @@ impl Controller {
         for _ in 0..1000 { if ok(self.read32(GCTL)?) { return Ok(()); } h.delay_us(10); }
         Err(Error::Timeout)
     }
+}
+
+#[cfg(test)]
+mod t {
+    use super::*;
+    struct P(u32);
+    impl Hal for P {
+        fn pci_read32(&self, b: u8, d: u8, f: u8, off: u8) -> u32 {
+            if (b, d, f) != (0, 0x13, 1) { return 0xFFFF_FFFF }
+            match off { 0 => 0x287A_1106, 0x0C => 0x0001_0000, 0x18 => 0x0080_8000, 4 => self.0, _ => 0 }
+        }
+        fn pci_write32(&mut self, _: u8, _: u8, _: u8, off: u8, v: u32) { if off == 4 { self.0 = v } }
+        fn map_phys(&mut self, _: u64, _: usize) -> *mut u8 { core::ptr::null_mut() }
+        fn dma_alloc(&mut self, _: usize, _: usize) -> Option<crate::Dma> { None }
+        fn delay_us(&self, _: u32) {}
+    }
+    #[test] fn liga_bus_master_na_ponte() { let mut p = P(1); libera_pontes(&mut p, 0x80); assert_eq!(p.0, 7); }
 }

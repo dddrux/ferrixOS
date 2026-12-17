@@ -82,3 +82,4 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P26: FAT32 só no PC (opt-in). Falta kernel (2/3) e Instalador (3/3).
 - P27 (VIS): GBA janela sem teto de 30 fps, contador de quadro, gba.fps (desenho segue no Openbox). Compila; NAO testado em QEMU/2133.
 - P28 (VIS): init ADI no hda2133, /dev/dsp, som no gba. Compila; NAO testado em QEMU/2133.
+- P29 (VIS): bus master nas pontes + TCSEL no hda2133; linha "som: lpib" no log. NAO testado no 2133.
