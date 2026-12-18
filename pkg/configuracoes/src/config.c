@@ -42,17 +42,17 @@ static void cfg_load(void){ static char cb[2048],un[400]; char t[24]; int k;
 #define Y_ACC (Y_THEME+40+28)
 #define Y_WP (Y_THEME+162+14+22)
 #define RH 34
-static void grp(int x,int y,int w,int n){ fill(x,y,w,n*RH,0x363b44); for(int i=1;i<n;i++)fill(x+8,y+i*RH,w-16,1,0x2b2f36); }
+static void grp(int x,int y,int w,int n){ rbox(x,y,w,n*RH,0x363b44); for(int i=1;i<n;i++)fill(x+8,y+i*RH,w-16,1,0x2b2f36); }
 static void crow(int x,int y,int w,int i,const char*k,const char*v){ y+=i*RH; text(x+12,y+9,k,0xe6e6e6,-1,1); text(x+w-12-txw(v),y+9,v,0x9aa3ad,-1,1); }
 static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||pg>=NPG)pg=0;
   fill(cx,cy,150,ch,0x23272e); fill(cx+150,cy,cw-150,ch,0x2b2f36); fill(cx+150,cy+32,cw-150,1,0x3a4049);
-  for(int i=0;i<NPG;i++){ int y=cy+8+i*RH; if(ord[i]==pg)fill(cx+6,y,138,30,acc); text(cx+18,y+7,cfg_pg[ord[i]],0xffffff,-1,1); }
-  text(cx+150+(cw-150-txw(cfg_pg[pg]))/2,cy+8,cfg_pg[pg],0xffffff,-1,1);
+  for(int i=0;i<NPG;i++){ int y=cy+8+i*RH; if(ord[i]==pg)rbox(cx+6,y,138,30,acc); else lf=0x23272e; text(cx+18,y+7,cfg_pg[ord[i]],0xffffff,-1,1); }
+  lf=0x2b2f36; text(cx+150+(cw-150-txw(cfg_pg[pg]))/2,cy+8,cfg_pg[pg],0xffffff,-1,1);
   int bx=PX+PW-12-150;
   if(pg==0){ grp(PX,Y_THEME,PW,1); fill(PX,Y_THEME,PW,40,0x363b44); fill(PX,Y_THEME+40,PW,122,0x363b44); fill(PX+8,Y_THEME+40,PW-16,1,0x2b2f36);
     text(PX+12,Y_THEME+12,"Tema",0xe6e6e6,-1,1); abtn(bx,Y_THEME+8,70,24,"Claro",light); abtn(bx+80,Y_THEME+8,70,24,"Escuro",!light);
     text(PX+12,Y_THEME+40+8,"Cor de destaque",0xe6e6e6,-1,1);
-    for(int i=0;i<NACC;i++){ int x=PX+12+(i%6)*65,y=Y_ACC+(i/6)*28; if(acc==accs[i])rfill(x-2,y-2,60,26,0xffffff); rfill(x,y,56,22,accs[i]); }
+    for(int i=0;i<NACC;i++){ int x=PX+12+(i%6)*65,y=Y_ACC+(i/6)*28; if(acc==accs[i]){ rfill(x-2,y-1,60,24,0xffffff); rfill(x-1,y-2,58,26,0xffffff); } rfill(x+1,y,54,22,accs[i]); rfill(x,y+1,56,20,accs[i]); }
     text(PX,Y_WP-20,"Fundo de tela",0xb0b8c2,-1,1); fill(PX,Y_WP,PW,52,0x363b44); text(PX+12,Y_WP+10,"Lago",0xe6e6e6,-1,1); text(PX+12,Y_WP+30,"Outra imagem: /home/live/wallpaper.ppm",0xb0b8c2,-1,1); }
   else if(pg==1){ grp(PX,Y_THEME,PW,1); text(PX+12,Y_THEME+12,"Layout do teclado",0xe6e6e6,-1,1); abtn(bx,Y_THEME+8,70,24,"ABNT2",abnt2); abtn(bx+80,Y_THEME+8,70,24,"US",!abnt2); opg_draw(1,cx,cy,cw); }
   else if(pg==2){ int y1=Y_THEME-8; grp(PX,y1,PW,1); crow(PX,y1,PW,0,"Resolucao atual",i_res);

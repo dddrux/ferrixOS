@@ -3,7 +3,7 @@ typedef struct{int used,x,y,w,h,type,min,max,sx,sy,sw,sh,ti;char title[24];}Win;
 typedef struct{char l[TL][TC];unsigned char pl[TL];int n,cx,pc;char cwd[96];unsigned short co[TL][TC],col;int es,ep,e38;}Term; static int uid_;
 static const char*home_(void){return uid_==0?"/root":"/home/live";}
 static Win ws[MAXW]; static int zo[MAXW],nz,focus=-1; static Term tm[MAXT]; static int quit_req;
-static int mx,my; static int menu_open;       // menu_open = niveis abertos (0 fechado, 1 raiz, 2 raiz+submenu)
+static int mx,my; static int menu_open,menu_start;       // menu_open = niveis abertos (0 fechado, 1 raiz, 2 raiz+submenu)
 enum{A_NONE,A_TERM,A_CLOCK,A_ABOUT,A_KBD,A_QUIT,A_FILES,A_NOTES,A_CALC,A_WMAX,A_WMIN,A_WCLOSE,A_THEME,A_WP0,A_APPEAR=A_WP0+8,A_TASKS,A_GBA,A_GBA2,A_OFF,A_REBOOT,A_SUSP,A_F3D1,A_F3D2};
 static int mwin,dk=-1,tw=-1; static long dt,tl;
 typedef struct{const char*t;int ic,act;const void*sub;}MI; typedef struct{const MI*it;int x,y,w,h,sel;}Mn; static Mn mn[2];

@@ -5,7 +5,7 @@ static void mgeom(Mn*m){ int h=4,w=130; for(const MI*i=m->it;i->t;i++){h+=mih(i)
 static void mdmg(void){ for(int L=0;L<menu_open;L++)damage(mn[L].x,mn[L].y,mn[L].w+1,mn[L].h+1); damage(0,H-PH,70,PH); }
 static void menu_close(void){ mdmg(); menu_open=0; }
 static int mhit(Mn*m,int px,int py){ if(px<m->x||px>=m->x+m->w||py<m->y||py>=m->y+m->h)return -2; int y=m->y+2,k=0; for(const MI*i=m->it;i->t;i++,k++){int h=mih(i);if(py<y+h)return k;y+=h;} return -1; }
-static void open_menu_w(const MI*it,int x,int y){ Mn*m=&mn[0]; m->it=it; m->sel=-1; mgeom(m); if(y<0)y=H-PH-m->h; if(x+m->w>W)x=W-m->w; if(y+m->h>H-PH)y=H-PH-m->h; if(y<0)y=0; m->x=x;m->y=y; menu_open=1; mdmg(); }
+static void open_menu_w(const MI*it,int x,int y){ int y_in=y; Mn*m=&mn[0]; m->it=it; m->sel=-1; mgeom(m); if(y<0)y=H-PH-m->h; if(x+m->w>W)x=W-m->w; if(y+m->h>H-PH)y=H-PH-m->h; if(y<0)y=0; m->x=x;m->y=y; menu_open=1; menu_start=(it==m_root&&y_in<0); mdmg(); }
 static void open_menu(int x,int y){ open_menu_w(m_root,x,y); }
 static void open_sub(int k){ Mn*p=&mn[0],*m=&mn[1]; int y=p->y; for(int i=0;i<k;i++)y+=mih(p->it+i); m->it=(const MI*)p->it[k].sub; m->sel=-1; mgeom(m);
   m->x=p->x+p->w-3; if(m->x+m->w>W)m->x=p->x-m->w+3; m->y=y; if(m->y+m->h>H-PH)m->y=H-PH-m->h; menu_open=2; mdmg(); }

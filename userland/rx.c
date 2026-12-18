@@ -59,7 +59,7 @@ static u32 mix(u32 a,u32 b,int t){ int r=((a>>16&255)*(256-t)+(b>>16&255)*t)>>8,
 static void rbox(int x,int y,int w,int h,u32 c){ fill(x+1,y,w-2,h,c); fill(x,y+1,1,h-2,c); fill(x+w-1,y+1,1,h-2,c); }   // retangulo de cantos cortados
 static void tfit(char*d,const char*s,int px,int n){ int i=0,w=0; for(;s[i]&&i<n-4;i++){ int a=uadv((u8)s[i]); if(w+a>px)break; d[i]=s[i]; w+=a; }   // copia cabendo em px; trunca com ...
   if(s[i]){ int p=uadv('.')*3; while(i>0&&w+p>px){ i--; w-=uadv((u8)d[i]); } d[i++]='.'; d[i++]='.'; d[i++]='.'; } d[i]=0; }   // largura em pixels de um texto s==1
-static void box(int x,int y,int w,int h,u32 c){ fill(x,y,w,1,c);fill(x,y+h-1,w,1,c);fill(x,y,1,h,c);fill(x+w-1,y,1,h,c); }
+static void box(int x,int y,int w,int h,u32 c){ u32 s=lf; fill(x,y,w,1,c);fill(x,y+h-1,w,1,c);fill(x,y,1,h,c);fill(x+w-1,y,1,h,c); lf=s; }   // borda nao muda o fundo de referencia do texto (tema claro)
 
 // ---------- icones (paleta de 32 cores ARGB + 16x16 indices, 384 bytes cada) ----------
 extern const u8 icons_bin[];
