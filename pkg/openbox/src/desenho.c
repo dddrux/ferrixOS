@@ -62,12 +62,12 @@ static void sl_drag(void){ int v=SLY+128-my; v=v<0?0:v>100?100:v; if(v!=vol_v||v
 static int vol_wheel(int v){ if(!sl_hit()&&(my<H-PH||mx<W-134||mx>=W-106))return 0; vol_set(vol_v+(v>0?5:-5)); return 1; }
 static void vol_icon(int x,int y){ if(!vol_i){vol_i=1;vol_read();} icon(x+6,y+6,vol_ic()); }
 static int pb_w(void){ int n=0; for(int i=0;i<MAXW;i++)if(ws[i].used)n++; if(!n)return 120; int b=(W-140-164)/n-4; return b>150?150:b<48?48:b; }   // largura dos botoes de janela: encolhe p/ nao invadir a bandeja
-static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x1e232b); fill(0,y,W,1,0x3a424f);
+static void draw_panel(void){ int y=H-PH; u32 pc=ui_barra==1?0x101114:ui_barra==2?0x363b44:ui_barra==3?mix(acc,0x1e232b,190):0x1e232b; fill(0,y,W,PH,pc); fill(0,y,W,1,0x3a424f);
   rbox(3,y+3,62,PH-6,menu_open&&menu_start?acc:0x2d343f);   /* so o menu Iniciar acende o botao (nao o de contexto) */ icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);
   fill(66,y+4,1,PH-8,0x3a424f); fill(158,y+4,1,PH-8,0x3a424f); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }
   int x=164,bw=pb_w();
-  for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); rbox(x,y+3,bw,PH-6,f?acc:ws[i].min?0x252a33:0x2d343f); if(!f&&!ws[i].min)rfill(x+5,y+PH-5,bw-10,2,mix(acc,0x2d343f,110)); char t[40]; tfit(t,ws[i].title,bw-30,40); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1); x+=bw+4; }
-  char b[12];clockstr(b,1); lf=0x1e232b; text(W-txw(b)-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); vol_icon(W-134,y); }
+  for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); rbox(x,y+3,bw,PH-6,f?acc:ws[i].min?0x252a33:0x2d343f); if(ui_real&&!f&&!ws[i].min)rfill(x+5,y+PH-5,bw-10,2,mix(acc,0x2d343f,110)); char t[40]; tfit(t,ws[i].title,bw-30,40); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1); x+=bw+4; }
+  char b[12];clockstr(b,1); lf=pc; text(W-txw(b)-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); vol_icon(W-134,y); }
 static void draw_menu(void){ for(int L=0;L<menu_open;L++){ Mn*m=&mn[L]; fill(m->x,m->y,m->w,m->h,0x252a33); box(m->x,m->y,m->w,m->h,0x434c5a); int y=m->y+2,k=0;
   for(const MI*i=m->it;i->t;i++,k++){ int h=mih(i); if(SEP(i))fill(m->x+6,y+3,m->w-12,1,0x3a424f);
     else { if(k==m->sel)rbox(m->x+3,y,m->w-6,h,acc); else lf=0x252a33; icon(m->x+6,y+3,i->ic); text(m->x+28,y+3,i->t,0xffffff,-1,1); if(i->sub)text(m->x+m->w-16,y+3,">",0xffffff,-1,1); } y+=h; } } }

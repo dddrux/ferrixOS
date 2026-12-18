@@ -63,7 +63,8 @@ static void text(int x,int y,const char*t,u32 fg,long bg,int s){
     if(bg>=0)fill(x,y,w,16,bg); if(x<cx1&&y<cy1)gal(x,y,fui+fuo[c-32],w,fcol(fg)); x+=w; } }
 static int txw(const char*t){ int n=0; for(;*t;t++)n+=uadv((u8)*t); return n; }
 static u32 mix(u32 a,u32 b,int t){ int r=((a>>16&255)*(256-t)+(b>>16&255)*t)>>8,g=((a>>8&255)*(256-t)+(b>>8&255)*t)>>8,l=((a&255)*(256-t)+(b&255)*t)>>8; return r<<16|g<<8|l; }   // t 0..256: a->b
-static void rbox(int x,int y,int w,int h,u32 c){ fill(x+1,y,w-2,h,c); fill(x,y+1,1,h-2,c); fill(x+w-1,y+1,1,h-2,c); }   // retangulo de cantos cortados
+static int ui_cant=1,ui_barra=0,ui_real=0; // Personalizar: cantos (0 retos,1 cortados,2 arredondados), cor da barra, realce na barra
+static void rbox(int x,int y,int w,int h,u32 c){ if(ui_cant==0){ fill(x,y,w,h,c); return; } if(ui_cant==2&&w>6&&h>6){ fill(x+2,y,w-4,h,c); fill(x+1,y+1,1,h-2,c); fill(x+w-2,y+1,1,h-2,c); fill(x,y+2,1,h-4,c); fill(x+w-1,y+2,1,h-4,c); return; } fill(x+1,y,w-2,h,c); fill(x,y+1,1,h-2,c); fill(x+w-1,y+1,1,h-2,c); }   // retangulo de cantos cortados
 static void tfit(char*d,const char*s,int px,int n){ int i=0,w=0; for(;s[i]&&i<n-4;i++){ int a=uadv((u8)s[i]); if(w+a>px)break; d[i]=s[i]; w+=a; }   // copia cabendo em px; trunca com ...
   if(s[i]){ int p=uadv('.')*3; while(i>0&&w+p>px){ i--; w-=uadv((u8)d[i]); } d[i++]='.'; d[i++]='.'; d[i++]='.'; } d[i]=0; }   // largura em pixels de um texto s==1
 static void box(int x,int y,int w,int h,u32 c){ u32 s=lf; fill(x,y,w,1,c);fill(x,y+h-1,w,1,c);fill(x,y,1,h,c);fill(x+w-1,y,1,h,c); lf=s; }   // borda nao muda o fundo de referencia do texto (tema claro)

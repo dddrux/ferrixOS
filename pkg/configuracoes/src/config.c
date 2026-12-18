@@ -1,11 +1,11 @@
 // ---- Ajustes (layout GNOME: barra lateral + grupos). Paginas (w->ti): 0 Aparencia, 1 Teclado, 2 Tela, 3 Rede, 4 Sistema, 5 Atualizacoes, 6 Sobre. ----
 static int ttop,tsel=-1,tselpid=-1; static void setwp(int n); static void apply_res(int nw,int nh); static void modes_load(void); static int nmodes,mdw[8],mdh[8];
 #define NWP 1
-#define NPG 12
+#define NPG 13
 static void logo_draw(int x,int y){ int w=flogo[0]|flogo[1]<<8,h=flogo[2]|flogo[3]<<8; const u8*a=flogo+4;   /* nome "Ferrix" do logo, alfa 8 bits, azul #1D6FEB */
   for(int r=0;r<h;r++){ int yy=y+r; if(yy<cy0||yy>=cy1)continue; u32*p=scn+yy*W; for(int c=0;c<w;c++){ int xx=x+c; if(xx<cx0||xx>=cx1)continue; u32 al=a[r*w+c]; if(al)p[xx]=al>250?0x1d6feb:ab(p[xx],0x1d6feb,al); } } }
-static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Tela","Rede","Sistema","Atualizacoes","Sobre","Som","Energia","Mouse","Data e hora","Apps padrao"};
-static const unsigned char ord[NPG]={0,2,7,8,1,9,3,10,11,5,4,6}; // ordem na barra lateral (w->ti guarda o id da pagina)
+static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Tela","Rede","Sistema","Atualizacoes","Sobre","Som","Energia","Mouse","Data e hora","Apps padrao","Personalizar"};
+static const unsigned char ord[NPG]={0,12,2,7,8,1,9,3,10,11,5,4,6}; // ordem na barra lateral (w->ti guarda o id da pagina)
 static int opg_y0(int pg,int cy); static int opg_draw(int pg,int cx,int cy,int cw); static int opg_click(int pg,int cx,int cy,int cw); static void cfg_save(void); static void cfg_boot(void); static int mode_set(int nw,int nh);
 static char i_temp[20],i_fan[40],i_acpi[44]; // /proc/power
 static char upd[1024]; // /var/lib/pkgidx/updates: linhas "nome atual novo" (gravado por `sudo pkg update`)
@@ -83,7 +83,7 @@ static void appear_click(int wi,int cx,int cy,int cw,int ch){ Win*w=&ws[wi]; (vo
     for(int i=0;i<NACC;i++)if(IN(PX+12+(i%6)*65,Y_ACC+(i/6)*28,56,22)){acc=accs[i];damage(0,0,W,H);}
     cfg_save(); }
   else if(w->ti==1){ if(IN(bx,Y_THEME+8,70,24))abnt2=1; else if(IN(bx+80,Y_THEME+8,70,24))abnt2=0; else opg_click(1,cx,cy,cw); cfg_save(); wdamage(wi); }
-  else if(w->ti>=7){ if(opg_click(w->ti,cx,cy,cw)){ cfg_save(); wdamage(wi); } }
+  else if(w->ti>=7){ if(opg_click(w->ti,cx,cy,cw)){ cfg_save(); if(w->ti==12)damage(0,0,W,H); wdamage(wi); } }
   else if(w->ti==2){ int y2=Y_THEME-8+RH+36; for(int i=0;i<nmodes;i++)if(IN(PX+PW-12-90,y2+i*RH+5,90,24)){ apply_res(mdw[i],mdh[i]); return; } } }
 
 // ---- P15: opcoes genericas (varias paginas), gravacao em /home/live/.config/ferrix.conf e reaplicacao no boot ----
@@ -102,11 +102,14 @@ static Opt opts[]={
  {"app_txt","Arquivos de texto",11,2,0,0,{"Notas","Terminal"},{0,1}},
  {"app_gba","Jogos GBA",11,2,0,0,{"GBA","Nenhum"},{0,1}},
  {"app_fpk","Pacotes .fpk",11,2,0,0,{"Terminal (pkg)","Atualizacoes"},{0,1}},
+ {"cantos","Cantos dos botoes",12,3,1,1,{"Retos","Cortados","Arredondados"},{0,1,2}},
+ {"barra_cor","Cor da barra de tarefas",12,4,0,0,{"Escura","Preta","Grafite","Tingida"},{0,1,2,3}},
+ {"jan_real","Janela aberta na barra",12,2,0,0,{"Sem realce","Sublinhado"},{0,1}},
 };
 #define NOPT (int)(sizeof opts/sizeof opts[0])
 static int cres_w,cres_h;
 static int ovl(const char*k){ for(int i=0;i<NOPT;i++){ const char*a=opts[i].k,*b=k; while(*a&&*a==*b){a++;b++;} if(!*a&&!*b)return opts[i].val[opts[i].v]; } return 0; }
-static void cfg_apply(void){ rep_delay=ovl("atraso"); rep_rate=ovl("taxa"); mvel=ovl("mvel"); mouse_left=ovl("mbot"); mouse_accel=ovl("macel"); idle_min=ovl("tela"); tz_h=ovl("fuso"); }
+static void cfg_apply(void){ ui_cant=ovl("cantos"); ui_barra=ovl("barra_cor"); ui_real=ovl("jan_real"); rep_delay=ovl("atraso"); rep_rate=ovl("taxa"); mvel=ovl("mvel"); mouse_left=ovl("mbot"); mouse_accel=ovl("macel"); idle_min=ovl("tela"); tz_h=ovl("fuso"); }
 static int opg_y0(int pg,int cy){ int b=cy+40; return pg==1||pg==10?b+RH+14:pg==8?b+3*RH+14:b; }
 static int opg_rows(int pg,int*first){ int n=0; *first=-1; for(int i=0;i<NOPT;i++)if(opts[i].pg==pg){ if(*first<0)*first=i; n++; } return n; }
 static int opg_draw(int pg,int cx,int cy,int cw){ int f,n=opg_rows(pg,&f),b=cy+40,y=opg_y0(pg,cy);
@@ -115,6 +118,7 @@ static int opg_draw(int pg,int cx,int cy,int cw){ int f,n=opg_rows(pg,&f),b=cy+4
   if(n){ grp(PX,y,PW,n); for(int i=0;i<n;i++){ Opt*o=&opts[f+i]; text(PX+12,y+i*RH+9,o->lab,0xe6e6e6,-1,1); abtn(PX+PW-12-150,y+i*RH+5,150,24,o->s[o->v],0); } }
   if(pg==7)text(PX,y+n*RH+14,"O volume e salvo; nenhum programa toca som ainda.",0xb0b8c2,-1,1);
   if(pg==8)text(PX,y+n*RH+14,"Qualquer tecla ou o mouse acorda a tela. Ventoinha: so salva.",0xb0b8c2,-1,1);
+  if(pg==12)text(PX,y+n*RH+14,"As mudancas valem na hora e ficam salvas.",0xb0b8c2,-1,1);
   if(pg==11)text(PX,y+n*RH+14,"Usados pelo \"Abrir com\" (P16).",0xb0b8c2,-1,1);
   return n; }
 static int opg_click(int pg,int cx,int cy,int cw){ int f,n=opg_rows(pg,&f),y=opg_y0(pg,cy);

@@ -17,7 +17,7 @@ static void graph(int x,int y,int w,int h,const u8*d){ fill(x,y,w,h,0x23272e); f
   for(int i=0;i<60;i++){ int hh=d[i]*(h-8)/100; if(hh>0)fill(x+4+i*(w-8)/60,y+h-4-hh,bw,hh,acc); } box(x,y,w,h,0x4a515c); }
 static void dtasks(Win*w,int cx,int cy,int cw,int ch){ int tab=w->ti; if(tab<0||tab>3)tab=0; char a[16],b[16]; int ix[MAXW],nw=wlist(ix);
   fill(cx,cy,cw,ch,0x2b2f36);
-  for(int i=0;i<4;i++){ int x=cx+8+i*100; rbox(x,cy+6,96,24,i==tab?0x363b44:0x23272e); if(i==tab)fill(x+8,cy+28,80,2,acc); text(x+(96-txw(tab_n[i]))/2,cy+11,tab_n[i],i==tab?0xffffff:0x9aa3ad,-1,1); }
+  for(int i=0;i<4;i++){ int x=cx+8+i*100; rbox(x,cy+6,96,24,i==tab?0x363b44:0x23272e); text(x+(96-txw(tab_n[i]))/2,cy+11,tab_n[i],i==tab?0xffffff:0x9aa3ad,-1,1); }
   int ly=cy+36,lh=ch-36-60,by=cy+ch-52,vis=(lh-20)/20,bx=cx+cw-8;
   if(tab<2){ fill(cx+8,ly,cw-16,lh,0x363b44); fill(cx+8,ly,cw-16,20,0x23272e);
     if(tab==0){ text(cx+16,ly+2,"Tarefa",0xb0b8c2,-1,1); text(cx+cw-140,ly+2,"Status",0xb0b8c2,-1,1);
