@@ -102,14 +102,14 @@ static Opt opts[]={
  {"app_txt","Arquivos de texto",11,2,0,0,{"Notas","Terminal"},{0,1}},
  {"app_gba","Jogos GBA",11,2,0,0,{"GBA","Nenhum"},{0,1}},
  {"app_fpk","Pacotes .fpk",11,2,0,0,{"Terminal (pkg)","Atualizacoes"},{0,1}},
- {"cantos","Cantos dos botoes",12,3,1,1,{"Retos","Cortados","Arredondados"},{0,1,2}},
+ {"forma","Cantos dos botoes",12,4,3,3,{"Retos","Cortados","Redondos","Suaves"},{0,1,2,3}},
  {"barra_cor","Cor da barra de tarefas",12,4,0,0,{"Escura","Preta","Grafite","Tingida"},{0,1,2,3}},
  {"jan_real","Janela aberta na barra",12,2,0,0,{"Sem realce","Sublinhado"},{0,1}},
 };
 #define NOPT (int)(sizeof opts/sizeof opts[0])
 static int cres_w,cres_h;
 static int ovl(const char*k){ for(int i=0;i<NOPT;i++){ const char*a=opts[i].k,*b=k; while(*a&&*a==*b){a++;b++;} if(!*a&&!*b)return opts[i].val[opts[i].v]; } return 0; }
-static void cfg_apply(void){ ui_cant=ovl("cantos"); ui_barra=ovl("barra_cor"); ui_real=ovl("jan_real"); rep_delay=ovl("atraso"); rep_rate=ovl("taxa"); mvel=ovl("mvel"); mouse_left=ovl("mbot"); mouse_accel=ovl("macel"); idle_min=ovl("tela"); tz_h=ovl("fuso"); }
+static void cfg_apply(void){ ui_cant=ovl("forma"); ui_barra=ovl("barra_cor"); ui_real=ovl("jan_real"); rep_delay=ovl("atraso"); rep_rate=ovl("taxa"); mvel=ovl("mvel"); mouse_left=ovl("mbot"); mouse_accel=ovl("macel"); idle_min=ovl("tela"); tz_h=ovl("fuso"); }
 static int opg_y0(int pg,int cy){ int b=cy+40; return pg==1||pg==10?b+RH+14:pg==8?b+3*RH+14:b; }
 static int opg_rows(int pg,int*first){ int n=0; *first=-1; for(int i=0;i<NOPT;i++)if(opts[i].pg==pg){ if(*first<0)*first=i; n++; } return n; }
 static int opg_draw(int pg,int cx,int cy,int cw){ int f,n=opg_rows(pg,&f),b=cy+40,y=opg_y0(pg,cy);
