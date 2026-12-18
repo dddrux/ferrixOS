@@ -100,15 +100,105 @@ static void fm_ren_key(Fm*f,int code){ int l=slen(f->rn),ch=kchar(code);
   if(!l||seq(f->rn,".")||seq(f->rn,"..")||cpath(a,f->path,f->old)||cpath(b,f->path,f->rn)){scpy(f->st,"nome invalido",40);return;}
   if(exists(b)){scpy(f->st,"ja existe esse nome",40);return;}
   int r=(int)S2(38,a,b); int sv=(int)S0(36); fm_load(f); scpy(f->st,r?"falhou ao renomear":sv<0?"renomeado; NAO salvo no pendrive":"renomeado",40); }
+static void fm_nav(Fm*f,int a);
 static void fm_menu(int a){ Win*w=&ws[mwin]; if(!w->used||w->type!=T_FILES)return; Fm*f=&fm[w->ti];
-  if(a==150){ if(f->sel>=0)fm_open(f,f->sel); } else if(a==151)fm_clip(f,0); else if(a==152)fm_clip(f,1); else if(a==153)fm_paste(f); else if(a==154)fm_del(f); else if(a==156)fm_ren(f); else if(a==157)fm_restore(f); else if(a==158)fm_empty(f); else fm_mkdir(f);
+  if(a==150){ if(f->sel>=0)fm_open(f,f->sel); } else if(a==151)fm_clip(f,0); else if(a==152)fm_clip(f,1); else if(a==153)fm_paste(f); else if(a==154)fm_del(f); else if(a==156)fm_ren(f); else if(a==157)fm_restore(f); else if(a==158)fm_empty(f); else if(a==181){ close_win(mwin); damage(0,0,W,H); return; } else if(a>=182)fm_nav(f,a); else fm_mkdir(f);
   wdamage(mwin); }
-static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows=(ch-48)/20; if(f->top>f->ne-rows)f->top=f->ne-rows; if(f->top<0)f->top=0;
-  fill(cx,cy,cw,ch,0x1c2530); fill(cx,cy,cw,28,0x2b313a); static const u8 tb[]={IC_BACK,IC_UP,IC_HOME,IC_NEWDIR,IC_DEL}; for(int i=0;i<5;i++)icon(cx+8+i*28,cy+6,tb[i]);
-  fill(cx+148,cy+4,cw-154,20,0x101418); box(cx+148,cy+4,cw-154,20,0x4a5160); char p[64]; scpy(p,f->path,(cw-166)/8<64?(cw-166)/8:64); text(cx+154,cy+6,p,0xffffff,-1,1);
-  fill(cx,cy+28,120,ch-46,0x232a35); static const char*sn[]={"Home","Sistema","Tmp","Pendrives","Lixeira"}; static const u8 si[]={IC_HOME,IC_DESK,IC_FILES,IC_DISK,IC_DEL};
-  for(int i=0;i<5;i++){ icon(cx+8,cy+34+i*24,si[i]); text(cx+30,cy+34+i*24,sn[i],0xd0d8e0,-1,1); }
-  for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); char nt[64]; tfit(nt,f->n[k],cw-122-30-84,64); text(cx+150,y+2,nt,0xffffff,-1,1);
-    if(!f->d[k]){ char zb[12]; fm_fmt(f->sz[k],zb); text(cx+cw-12-txw(zb),y+2,zb,k==f->sel?0xffffff:0x9fb0c0,-1,1); } }   // coluna Tamanho (a direita)
-  if(f->ne>rows&&rows>0){ int th=rows*20,bh=th*rows/f->ne; if(bh<14)bh=14; int by=cy+30+(th-bh)*f->top/(f->ne-rows); fill(cx+cw-5,cy+30,4,th,0x2b313a); fill(cx+cw-5,by,4,bh,0x6b7686); }   // barra de rolagem
-  fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0){ scpy(s,f->n[f->sel],30); if(!f->d[f->sel]){ char zb[12]; fm_fmt(f->sz[f->sel],zb); scat(s,"  ",44); scat(s,zb,44); } } else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); if(f->hid)scat(s," (com ocultos)",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }
+// ================= Rnemo: layout estilo Nemo (menus, barra de ferramentas com migalhas, sidebar, grade/lista, status) =================
+// Coordenadas relativas ao client (cx,cy). Cores escuras da tabela th(): viram o tema claro sozinhas.
+#define FM_MB 22              // barra de menus
+#define FM_TB 36              // barra de ferramentas
+#define FM_TOP (FM_MB+FM_TB)  // onde comecam sidebar e itens
+#define FM_SB 22              // barra de status
+#define FM_SW 170             // largura da sidebar
+#define FM_BAR 0x2d343f
+#define FM_SID 0x1e232b
+#define FM_BG  0x252a33
+#define FM_LN  0x434c5a
+#define FM_HOV 0x3a424f
+static void open_menu_w(const MI*it,int x,int y);
+static const MI fm_m0[]={{"Abrir",IC_FILES,150,0},{"Nova pasta  Ctrl+N",IC_NEWDIR,155,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"-",0,0,0},{"Fechar janela",IC_EXIT,181,0},{0}};
+static const MI fm_m1[]={{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Restaurar (lixeira)",IC_UP,157,0},{"Esvaziar lixeira",IC_DEL,158,0},{0}};
+static const MI fm_m2[]={{"Icones    Ctrl+1",IC_FILES,188,0},{"Lista     Ctrl+2",IC_FILE,189,0},{"-",0,0,0},{"Ordenar por nome",IC_NEXT,190,0},{"Ordenar por tamanho",IC_NEXT,191,0},{"Ordenar por tipo",IC_NEXT,192,0},{"-",0,0,0},{"Mostrar ocultos  Ctrl+H",IC_FILE,193,0},{"Recarregar  F5",IC_NEXT,194,0},{0}};
+static const MI fm_m3[]={{"Voltar       Alt+Esq",IC_BACK,182,0},{"Avancar      Alt+Dir",IC_NEXT,183,0},{"Pasta acima  Backspace",IC_UP,184,0},{"-",0,0,0},{"Pasta pessoal",IC_HOME,185,0},{"Sistema de arquivos",IC_DISK,186,0},{"Lixeira",IC_DEL,187,0},{0}};
+static const MI*const fm_mn[4]={fm_m0,fm_m1,fm_m2,fm_m3}; static const char*const fm_mt[4]={"Arquivo","Editar","Ver","Ir"};
+// sidebar: 0 e 10 sao cabecalhos de secao; os demais navegam. 2..7 sao pastas do home (criadas ao 1o clique, se faltarem)
+#define FM_NPL 13
+static const char*const fm_pn[FM_NPL]={"Meu computador","Pasta pessoal","Area de trabalho","Documentos","Musica","Imagens","Videos","Downloads","Sistema de arquivos","Lixeira","Dispositivos","Pendrives","Temporario"};
+static const u8 fm_pi[FM_NPL]={0,IC_HOME,IC_DESK,IC_FILES,IC_FILES,IC_FILES,IC_FILES,IC_DOWN,IC_DISK,IC_DEL,0,IC_DISK,IC_FILES};
+static const char*const fm_pd[8]={0,0,"Desktop","Documents","Music","Pictures","Videos","Downloads"};
+static int fm_place(int i,char*o){ if(i==1){ scpy(o,home_(),96); return 1; } if(i>=2&&i<=7)return !cpath(o,home_(),fm_pd[i]);
+  if(i==8){ scpy(o,"/",96); return 1; } if(i==9){ scpy(o,tdir_(),96); return 1; } if(i==11){ scpy(o,"/mnt",96); return 1; } if(i==12){ scpy(o,"/tmp",96); return 1; } return 0; }
+static void fm_gop(Fm*f,int i){ char p[96]; if(!fm_place(i,p))return;
+  if(i==9)trash_mk(); else if(i>=2&&i<=7&&!exists(p)){ if(S1(39,p)<0){ scpy(f->st,"nao deu para criar a pasta",40); return; } S0(36); }
+  fm_go(f,p); }
+static void fm_nav(Fm*f,int a){   // acoes 182..194 dos menus Ir e Ver
+  if(a==182)fm_hist(f,-1); else if(a==183)fm_hist(f,1); else if(a==184)fm_cd(f,".."); else if(a==185)fm_gop(f,1); else if(a==186)fm_gop(f,8); else if(a==187)fm_gop(f,9);
+  else if(a==188||a==189)f->view=a-188; else if(a>=190&&a<=192){ f->sortk=a-190; fm_resort(f); }
+  else if(a==193){ f->hid=!f->hid; fm_load(f); scpy(f->st,f->hid?"mostrando ocultos":"ocultos escondidos",40); } else if(a==194)fm_load(f); }
+static void fm_geo(Fm*f,int cw,int ch){ int ah=ch-FM_TOP-FM_SB;   // colunas e linhas visiveis; usado por desenho, clique, roda e teclas
+  if(f->view){ f->cols=1; f->vr=(ah-22-4)/22; } else { f->cols=fm_cols(cw-FM_SW); f->vr=(ah-4)/FM_CH; } if(f->vr<1)f->vr=1; f->top=fm_clamp(f->top,f->ne,f->cols,f->vr); }
+static void fm_wheel(Fm*f,int v){ int c=f->cols<1?1:f->cols,r=f->vr<1?1:f->vr; f->top=fm_clamp(f->top-v*(c>1?c:3),f->ne,c,r); }
+static void fm_follow_sel(Fm*f){ int c=f->cols<1?1:f->cols,r=f->vr<1?1:f->vr; f->top=fm_clamp(fm_follow(f->top,f->sel,c,r),f->ne,c,r); }
+// item sob (x,y) do client: indice, -1 area vazia, -2 fora da area de itens (inclui o cabecalho da lista)
+static int fm_hit(Fm*f,int x,int y,int cw,int ch){ if(x<FM_SW||x>=cw||y<FM_TOP||y>=ch-FM_SB)return -2; fm_geo(f,cw,ch); y-=FM_TOP; x-=FM_SW;
+  if(f->view){ if(y<22)return -2; return fm_cellidx(f->top,1,f->ne,f->vr,x,y-22,cw-FM_SW,22); } return fm_cellidx(f->top,f->cols,f->ne,f->vr,x,y,FM_CW,FM_CH); }
+// migalhas do caminho: segmento i ocupa cr_x[i]..+cr_w[i]; mostra do cr_a ao ultimo (corta pela esquerda se nao cabe)
+static int cr_s[24],cr_e[24],cr_p[24],cr_x[24],cr_w[24],cr_a,cr_n;
+static void fm_crumb_lab(Fm*f,int i,char*t){ int l=cr_e[i]-cr_s[i]; if(l>40)l=40; if(!i){ scpy(t,"/",4); return; } for(int k=0;k<l;k++)t[k]=f->path[cr_s[i]+k]; t[l]=0; }
+static void fm_crumbs(Fm*f,int x0,int maxw){ cr_n=fm_split(f->path,cr_s,cr_e,cr_p,24); char t[44];
+  for(int i=0;i<cr_n;i++){ fm_crumb_lab(f,i,t); cr_w[i]=txw(t)+14; }
+  int tot=0; cr_a=cr_n; while(cr_a>0&&tot+cr_w[cr_a-1]<=maxw){ tot+=cr_w[cr_a-1]; cr_a--; } if(cr_a>=cr_n)cr_a=cr_n-1;
+  int x=x0; for(int i=cr_a;i<cr_n;i++){ cr_x[i]=x; x+=cr_w[i]; } }
+static void fm_click(int wi,Fm*f,int x,int y,int cw,int ch){
+  if(y<FM_MB){ int px=6; for(int i=0;i<4;i++){ int tw=txw(fm_mt[i])+16; if(x>=px&&x<px+tw){ mwin=wi; open_menu_w(fm_mn[i],ws[wi].x+2+px,ws[wi].y+TH+FM_MB); return; } px+=tw; } return; }
+  if(y<FM_TOP){
+    if(x>=6&&x<126){ int b=(x-6)/30; if(b==0)fm_hist(f,-1); else if(b==1)fm_hist(f,1); else if(b==2)fm_cd(f,".."); else fm_gop(f,1); return; }
+    if(x>=cw-64&&x<cw-6){ f->view=x>=cw-34; return; }
+    if(x>=126&&x<cw-70){ fm_crumbs(f,128,cw-200); for(int i=cr_a;i<cr_n;i++)if(x>=cr_x[i]&&x<cr_x[i]+cr_w[i]){ char p[96]; int l=cr_p[i]; for(int k=0;k<l;k++)p[k]=f->path[k]; p[l]=0; fm_go(f,p); return; } }
+    return; }
+  if(y>=ch-FM_SB)return;
+  if(x<FM_SW){ int i=(y-FM_TOP-6)/22; if(y>=FM_TOP+6&&i<FM_NPL)fm_gop(f,i); return; }
+  if(f->view&&y<FM_TOP+22){ int sx=cw-96-86; f->sortk=x<sx?0:x<cw-96?1:2; fm_resort(f); return; }
+  int k=fm_hit(f,x,y,cw,ch); if(k<0){ f->sel=-1; return; }
+  long t=ms(); if(k==f->sel&&t-f->last<500){ f->last=0; fm_open(f,k); } else { f->sel=k; f->last=t; f->st[0]=0; } }
+// ---- desenho ----
+static void ftx(int x,int y,const char*s,u32 fg,u32 bg){ lf=bg; text(x,y,s,fg,-1,1); }   // texto sobre fundo conhecido (contraste no tema claro)
+static void fm_bigdir(int x,int y){ rbox(x+1,y+3,20,10,0x5f8bd0); rbox(x,y+8,48,31,0x5f8bd0); rbox(x,y+14,48,26,0x86aee8); fill(x+2,y+15,44,1,0xa9c7f2); fill(x+1,y+38,46,2,0x6f9bdc); }
+static void fm_bigfile(int x,int y,u32 bg,const char*ext){ int px=x+9; fill(px,y,30,40,0x8a94a4); fill(px+1,y+1,28,38,0xf4f6fa);
+  for(int r=0;r<9;r++){ fill(px+30-(9-r),y+r,9-r,1,bg); if(r)fill(px+21,y+r,r,1,0xd3d9e3); fill(px+21+r,y+r,1,1,0x8a94a4); }   // canto dobrado
+  if(ext[0]){ char e[6],t[8]; int i=0; for(;ext[i]&&i<4;i++)e[i]=ext[i]; e[i]=0; tfit(t,e,26,8); ftx(px+15-txw(t)/2,y+19,t,0x6b7686,0xf4f6fa); } }
+static void fm_label(int x,int y,int w,const char*n,int sel,u32 bg){ char a[64],b[64]; int i=0,px=0;   // nome em ate 2 linhas, centrado
+  while(n[i]){ int d=uadv((u8)n[i]); if(px+d>w)break; px+=d; i++; } if(!i&&n[0])i=1;
+  if(!n[i]){ scpy(a,n,64); b[0]=0; } else { scpy(a,n,i+1); tfit(b,n+i,w,64); }
+  for(int k=0;k<2;k++){ const char*s=k?b:a; if(!s[0])break; int tw=txw(s),tx=x+(w-tw)/2,ty=y+k*16; if(sel)fill(tx-3,ty,tw+6,16,acc); else lf=bg; text(tx,ty,s,0xffffff,-1,1); } }
+static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; fm_geo(f,cw,ch);
+  int ah=ch-FM_TOP-FM_SB,ax=cx+FM_SW,aw=cw-FM_SW,ay=cy+FM_TOP; u32 dim=light?0x5a6472:0xa9b4c2,ic=light?0x505a68:0xc8d0da;
+  fill(cx,cy,cw,ch,FM_BG);
+  fill(cx,cy,cw,FM_TOP,FM_BAR); fill(cx,cy+FM_TOP-1,cw,1,FM_LN);   // menus + ferramentas
+  { int px=cx+6; for(int i=0;i<4;i++){ ftx(px+8,cy+3,fm_mt[i],0xffffff,FM_BAR); px+=txw(fm_mt[i])+16; } }
+  { static const u8 tb[]={IC_BACK,IC_NEXT,IC_UP,IC_HOME}; for(int i=0;i<4;i++){ int bx=cx+6+i*30,by=cy+FM_MB+4; box(bx,by,28,28,FM_LN); icon(bx+6,by+6,tb[i]); }
+    for(int v=0;v<2;v++){ int bx=cx+cw-64+v*30,by=cy+FM_MB+4; if(v==f->view)fill(bx,by,28,28,FM_HOV); box(bx,by,28,28,FM_LN);
+      if(!v){ for(int q=0;q<4;q++)fill(bx+7+(q&1)*8,by+7+(q>>1)*8,6,6,ic); } else for(int q=0;q<3;q++){ fill(bx+7,by+8+q*6,3,2,ic); fill(bx+12,by+8+q*6,10,2,ic); } }
+    int px0=cx+126,pw=cw-196,py=cy+FM_MB+5;   // caminho em migalhas
+    if(pw>40){ fill(px0,py,pw,26,FM_BG); box(px0,py,pw,26,FM_LN); fm_crumbs(f,128,pw-4);
+      for(int i=cr_a;i<cr_n;i++){ char t[44],u[44]; fm_crumb_lab(f,i,t); int cur=i==cr_n-1,bx=cx+cr_x[i]; u32 b=cur?FM_HOV:FM_BG; fill(bx,py+2,cr_w[i],22,b); if(i>cr_a)fill(bx,py+5,1,16,FM_LN);
+        int room=px0+pw-2-bx-14; tfit(u,t,room<8?8:room,44); ftx(bx+7,py+5,u,0xffffff,b); } } }
+  fill(cx,ay,FM_SW,ah,FM_SID); fill(cx+FM_SW-1,ay,1,ah,FM_LN);   // sidebar
+  for(int i=0;i<FM_NPL;i++){ int y=ay+6+i*22; if(y+22>ay+ah)break; char p[96];
+    if(!fm_place(i,p)){ ftx(cx+12,y+3,fm_pn[i],dim,FM_SID); continue; }
+    int cur=seq(p,f->path); u32 b=cur?FM_HOV:FM_SID; if(cur)fill(cx+4,y,FM_SW-9,22,b); icon(cx+12,y+3,fm_pi[i]); char t[32]; tfit(t,fm_pn[i],FM_SW-44,32); ftx(cx+34,y+3,t,0xffffff,b); }
+  fill(ax,ay,aw,ah,FM_BG);   // itens
+  if(!f->ne)ftx(ax+(aw-txw("Pasta vazia"))/2,ay+ah/2-8,"Pasta vazia",dim,FM_BG);
+  if(!f->view){ for(int r=0;r<f->vr;r++)for(int c=0;c<f->cols;c++){ int k=f->top+r*f->cols+c; if(k>=f->ne)break; int x=ax+4+c*FM_CW,y=ay+4+r*FM_CH,sel=k==f->sel; u32 b=sel?FM_HOV:FM_BG;
+      if(sel)rbox(x+2,y+2,FM_CW-4,FM_CH-4,b); if(f->d[k])fm_bigdir(x+(FM_CW-48)/2,y+8); else fm_bigfile(x+(FM_CW-48)/2,y+8,b,fm_ext(f->n[k])); fm_label(x+4,y+54,FM_CW-8,f->n[k],sel,b); } }
+  else { int sx=ax+aw-96-86,tx=ax+aw-96; fill(ax,ay,aw,22,FM_BAR); fill(ax,ay+21,aw,1,FM_LN);
+    static const char*hn[]={"Nome","Tamanho","Tipo"}; int hx[3]={ax+30,sx,tx};
+    for(int i=0;i<3;i++){ ftx(hx[i],ay+3,hn[i],i==f->sortk?0xffffff:dim,FM_BAR); if(i==f->sortk){ int ax2=hx[i]+txw(hn[i])+6; for(int q=0;q<4;q++)fill(ax2+q,ay+9+q,7-2*q,1,dim); } }
+    for(int r=0;r<f->vr&&f->top+r<f->ne;r++){ int k=f->top+r,y=ay+26+r*22,sel=k==f->sel; u32 b=sel?acc:FM_BG; if(sel)fill(ax+2,y,aw-8,22,acc);
+      icon(ax+8,y+3,f->d[k]?IC_FILES:IC_FILE); char nt[64],kd[12]; tfit(nt,f->n[k],sx-ax-34,64); ftx(ax+30,y+3,nt,0xffffff,b);
+      if(!f->d[k]){ char zb[12]; fm_fmt(f->sz[k],zb); ftx(tx-12-txw(zb),y+3,zb,sel?0xffffff:dim,b); } fm_kind(f->d[k],f->n[k],kd); ftx(tx,y+3,kd,sel?0xffffff:dim,b); } }
+  { int tr=(f->ne+f->cols-1)/f->cols; if(tr>f->vr){ int y0=ay+(f->view?26:2),sh=ah-(f->view?26:2)-2,bh=sh*f->vr/tr; if(bh<14)bh=14; int by=y0+(sh-bh)*(f->top/f->cols)/(tr-f->vr); fill(ax+aw-6,y0,4,sh,FM_BAR); fill(ax+aw-6,by,4,bh,0x6b7686); } }   // rolagem
+  fill(cx,cy+ch-FM_SB,cw,FM_SB,FM_BAR); fill(cx,cy+ch-FM_SB,cw,1,FM_LN);   // status
+  { char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0){ scpy(s,f->n[f->sel],30); if(!f->d[f->sel]){ char zb[12]; fm_fmt(f->sz[f->sel],zb); scat(s,"  ",44); scat(s,zb,44); } }
+    else { scpy(s,utoa(f->ne,t),44); scat(s,f->ne==1?" item":" itens",44); if(f->hid)scat(s," (com ocultos)",44); } ftx(cx+8,cy+ch-FM_SB+3,s,dim,FM_BAR); } }

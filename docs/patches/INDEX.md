@@ -62,3 +62,6 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 - 56 — menu de contexto da barra não acende o botão Menu
 - 00 — fontes com suavização de subpixel LCD (estilo ClearType); atlas 3 bytes/pixel
 - 01 — tearing: 2 páginas (Bochs DISPI, ioctl 0x4621) + vsync por TSC; QEMU sempre 1280x720
+- 57 — Rnemo: gerenciador de arquivos com layout do Nemo (menus, migalhas, sidebar, grade/lista)
+- 58 — area de trabalho: Lixeira e Instalador na grade de icones
+- 59 — correcao: rx.elf menor (pacote de dados passava do limite)

@@ -76,7 +76,7 @@ static const char*cur[]={"X          ","XX         ","X.X        ","X..X       "
 #define DIY(k) (dpy[k])
 static void ddmg(int k){ damage(DIX(k)-2,DIY(k)-2,68,58); }
 static void snap(int k){ int mg=(W-48-64)/80,ng=(H-PH-52-24)/88,gx=(dpx[k]-64+40)/80,gy=(dpy[k]-24+44)/88,bx=0,by=0,bd=1<<30; if(mg<0)mg=0; if(ng<0)ng=0; if(gx>mg)gx=mg; if(gy>ng)gy=ng;
-  for(int y=0;y<=ng;y++)for(int x=0;x<=mg;x++){ int u=0; for(int j=0;j<3;j++)if(j!=k&&(dpx[j]-64)/80==x&&(dpy[j]-24)/88==y)u=1; if(u)continue; int d=(x-gx)*(x-gx)+(y-gy)*(y-gy); if(d<bd){bd=d;bx=x;by=y;} }
+  for(int y=0;y<=ng;y++)for(int x=0;x<=mg;x++){ int u=0; for(int j=0;j<ND;j++)if(j!=k&&DOK(j)&&(dpx[j]-64)/80==x&&(dpy[j]-24)/88==y)u=1; if(u)continue; int d=(x-gx)*(x-gx)+(y-gy)*(y-gy); if(d<bd){bd=d;bx=x;by=y;} }
   ddmg(k); dpx[k]=64+bx*80; dpy[k]=24+by*88; ddmg(k); }
 static int ox=-100,oy=-100,vfd=-1;
 static void blit(int x0,int y0,int x1,int y1){ int hx=cuhot[ccur][0],hy=cuhot[ccur][1],bx=mx-hx; const unsigned*cd=cudat[ccur];

@@ -31,3 +31,18 @@ static int ta_find(char(*n)[64],int ne,int from,const char*pre){
 static void fm_fmt(long v,char*o){ char t[12]; int l=0; const char*u=" B";
   if(v<1024){ utoa((u32)v,t); } else { long q=v; int fr=0; u=" KB"; q=v>>10; fr=(int)((v&1023)*10>>10); if(q>=1024){ u=" MB"; fr=(int)((q&1023)*10>>10); q>>=10; } utoa((u32)q,t); if(q<10&&fr){ l=slen(t); t[l]=','; t[l+1]='0'+fr; t[l+2]=0; } }
   scpy(o,t,12); l=slen(o); scpy(o+l,u,12-l); }
+
+/* ---- Rnemo (layout estilo Nemo): geometria pura, sem desenho ---- */
+#define FM_CW 96   /* largura da celula da grade de icones */
+#define FM_CH 94   /* altura da celula (icone 40 + 2 linhas de nome) */
+/* migalhas: "/a/b" -> segmentos 0="/" 1="a" 2="b". s/e = inicio/fim do nome em p, pl = tamanho do prefixo ate o segmento. Retorna n (<=cap) */
+static int fm_split(const char*p,int*s,int*e,int*pl,int cap){ int n=1; s[0]=e[0]=0; pl[0]=1;
+  for(int i=1;p[i]&&n<cap;){ int a=i; while(p[i]&&p[i]!='/')i++; if(i>a){ s[n]=a; e[n]=i; pl[n]=i; n++; } if(p[i])i++; } return n; }
+static int fm_cols(int w){ int c=(w-8)/FM_CW; return c<1?1:c; }                         /* colunas da grade em w px */
+static int fm_clamp(int top,int ne,int c,int r){ int mx=((ne+c-1)/c-r)*c; if(mx<0)mx=0; top=top/c*c; if(top>mx)top=mx; return top<0?0:top; }   /* top = 1o item visivel, sempre multiplo de c */
+static int fm_follow(int top,int sel,int c,int r){ if(sel<0)return top; int sr=sel/c,tr=top/c; if(sr<tr)tr=sr; else if(sr>=tr+r)tr=sr-r+1; return tr*c; }   /* rola so o bastante p/ mostrar sel */
+/* item sob (x,y) relativos a area de itens (margem 4); celulas cwid x chei; -1 se vazio */
+static int fm_cellidx(int top,int c,int ne,int vr,int x,int y,int cwid,int chei){ x-=4; y-=4; if(x<0||y<0)return -1; int cc=x/cwid,r=y/chei; if(cc>=c||r>=vr)return -1; int k=top+r*c+cc; return k<ne?k:-1; }
+/* coluna "Tipo" da lista: "Pasta", extensao em maiusculas ou "Arquivo" */
+static void fm_kind(int d,const char*n,char*o){ if(d){ scpy(o,"Pasta",12); return; } const char*e=fm_ext(n); if(!*e){ scpy(o,"Arquivo",12); return; }
+  int i=0; for(;e[i]&&i<8;i++)o[i]=e[i]>='a'&&e[i]<='z'?e[i]-32:e[i]; o[i]=0; }

@@ -72,11 +72,11 @@ static int mode_set(int nw,int nh){ u8 v[160],f[68]; int ow=W,oh=H,op=PITCH;
   for(int k=0;k<3;k++)snap(k); if(mx>=W)mx=W-1; if(my>=H)my=H-1; ox=mx;oy=my;
   cfg_load(); modes_load(); setwp(wp); damage(0,0,W,H); return ok; }
 // geometria antes da troca: "Voltar" devolve janelas e icones ao lugar (so guarda a do ultimo modo confirmado)
-static struct{int x,y,w,h,sx,sy,sw,sh;}geo[MAXW]; static int gix[3],giy[3];
+static struct{int x,y,w,h,sx,sy,sw,sh;}geo[MAXW]; static int gix[ND],giy[ND];
 static void geo_guarda(void){ if(mconf.on)return; for(int i=0;i<MAXW;i++){ Win*w=&ws[i]; geo[i].x=w->x; geo[i].y=w->y; geo[i].w=w->w; geo[i].h=w->h; geo[i].sx=w->sx; geo[i].sy=w->sy; geo[i].sw=w->sw; geo[i].sh=w->sh; }
-  for(int k=0;k<3;k++){ gix[k]=dpx[k]; giy[k]=dpy[k]; } }
+  for(int k=0;k<ND;k++){ gix[k]=dpx[k]; giy[k]=dpy[k]; } }
 static void geo_volta(void){ for(int i=0;i<MAXW;i++)if(ws[i].used){ Win*w=&ws[i]; w->x=geo[i].x; w->y=geo[i].y; w->w=geo[i].w; w->h=geo[i].h; w->sx=geo[i].sx; w->sy=geo[i].sy; w->sw=geo[i].sw; w->sh=geo[i].sh; }
-  for(int k=0;k<3;k++){ dpx[k]=gix[k]; dpy[k]=giy[k]; } }
+  for(int k=0;k<ND;k++){ dpx[k]=gix[k]; dpy[k]=giy[k]; } }
 static void apply_res(int nw,int nh){ int ow=W,oh=H; if(nw==W&&nh==H)return; geo_guarda(); if(mode_set(nw,nh))modo_pede(&mconf,ow,oh,ms()); }
 // outro programa (xrandr) trocou o modo: remapeia e pede confirmacao
 static void modo_externo(void){ u32 v[40]; if(S3(54,vfd,0x4600,v)<0)return; int ow=W,oh=H; if((int)v[0]==W&&(int)v[1]==H)return;
@@ -101,8 +101,7 @@ static void senha_desenha(void){ int x=W/2-200,y=H/2-55; char m[64]; for(int i=0
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   if(render_jogo())return;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
-  for(int k=0;k<3;k++){ int x=dpx[k],y=dpy[k],lx=x+16-txw(dlb[k])/2; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,txw(dlb[k])+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
-  if(ilive){ icon32(W-70,20,IC32_INST); text(W-94,56,"Instalador",0xffffff,-1,1); }
+  for(int k=0;k<ND;k++){ if(!DOK(k))continue; int x=dpx[k],y=dpy[k],lx=x+16-txw(dlb[k])/2; if(k==3)dtrash(x,y); else icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,txw(dlb[k])+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
   for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); sl_draw(); if(menu_open)draw_menu();
   if(mconf.on)modo_desenha();
   if(sn.on)senha_desenha();

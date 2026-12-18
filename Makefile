@@ -13,7 +13,7 @@ all: $(OUT)/ferrix.img
 
 # userland (rx: servidor grafico + WM + painel + terminal + relogio): gcc -m32 freestanding. O mkimage grava userland/rx.elf no pacote de dados da imagem (fora do kernel, P02)
 userland:
-	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -Wl,-z,noseparate-code -mgeneral-regs-only -O2 -w -o userland/rx.elf userland/rx.c
+	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -Wl,-z,noseparate-code -mgeneral-regs-only -O2 -fno-inline-functions -fno-unroll-loops -fno-align-functions -fno-align-loops -fno-align-jumps -fno-align-labels -w -o userland/rx.elf userland/rx.c
 	strip -s -R .comment -R .note.gnu.build-id -R .eh_frame -R .note.gnu.property userland/rx.elf
 
 # rx.elf e sempre recompilado: um binario velho deixava o menu Iniciar sem as opcoes novas
