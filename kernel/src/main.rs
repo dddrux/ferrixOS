@@ -110,16 +110,29 @@ pub extern "C" fn kmain() -> ! {
     if opts.us { keyboard::set_layout(true) }
     console::set_quiet(opts.quiet);
     diag::set_header(alloc::format!("{} {} live | cpu {} | ram {} MiB | heap {} MiB", NAME, VERSION, core::str::from_utf8(&v).unwrap_or("?"), m.ram_kib / 1024, m.heap_kib / 1024));
-    pci::init();
+    unit_banner();
+    starting("PCI Bus Enumeration"); pci::init(); started("PCI Bus Enumeration", None);
     if opts.nofb { fb::disable() }
-    match klog::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("log: desativado - {}", e) }
-    match home::attach() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("home: so na memoria - {}", e) }
-    match home::attach_roms() { Ok(r) => kprintln!("{}", r), Err(e) => kprintln!("roms: indisponivel - {}", e) }
+    starting("Persistent Log (LOG.TXT)");
+    match klog::attach() { Ok(r) => started("Persistent Log (LOG.TXT)", Some(&alloc::format!("{}", r))), Err(e) => failed("Persistent Log (LOG.TXT)", &alloc::format!("{}", e)) }
+    starting("Home Filesystem");
+    match home::attach() { Ok(r) => started("Home Filesystem", Some(&alloc::format!("{}", r))), Err(e) => failed("Home Filesystem (memory only)", &alloc::format!("{}", e)) }
+    starting("ROM Storage");
+    match home::attach_roms() { Ok(r) => started("ROM Storage", Some(&alloc::format!("{}", r))), Err(e) => failed("ROM Storage", &alloc::format!("{}", e)) }
+    starting("Removable Disk Manager");
     discos::init(opts.cmdline.split_whitespace().any(|t| t == "usbnativo"));                                         // pendrives vistos pela BIOS -> /mnt
-    match uland::load() { Ok(n) => kprintln!("userland: rx {} KiB (pacote FXDT)", n / 1024), Err(e) => kprintln!("userland: {}", e) }
+    started("Removable Disk Manager", None);
+    starting("Userland Package (FXDT)");
+    match uland::load() { Ok(n) => started("Userland Package (FXDT)", Some(&alloc::format!("rx {} KiB", n / 1024))), Err(e) => failed("Userland Package (FXDT)", &alloc::format!("{}", e)) }
+    starting("Kernel Self-test");
     let st = selftest::run();
+    if st.0 == 0 { started("Kernel Self-test", Some(&alloc::format!("{}/{}", st.1, st.1))) } else { failed("Kernel Self-test", &alloc::format!("{}/{} falharam", st.0, st.1)) }
+    starting("Built-in Kernel Modules");
     kmod::load_builtin();                                   // drivers internos (drv.rs)
+    started("Built-in Kernel Modules", None);
+    starting("External Kernel Modules (.ko)");
     kelf::load_pack();                                      // modulos externos (.ko) anexados na imagem
+    started("External Kernel Modules (.ko)", None);
     klog::flush_quiet();
     if st.0 != 0 { console::set_quiet(false); testexit::fail() }
     if cfg!(feature = "qemu-exit") { if !matches!(task::run_wait("/init-demo", &[]), Ok(0)) { console::set_quiet(false); kprintln!("usertest falhou"); testexit::fail() } kprintln!("selftest {}/{}", st.1 - st.0, st.1); kprintln!("ram {} MiB", m.ram_kib / 1024); testexit::pass() }
@@ -129,12 +142,23 @@ pub extern "C" fn kmain() -> ! {
     tty::run(&opts)
 }
 
+// ---- Linhas de boot em estilo systemd, impressas ao vivo a cada etapa real do kmain ----
+fn unit_banner() { console::set_color(7); kprintln!("\nWelcome to {} {}!\n", NAME, VERSION) }
+fn starting(n: &str) { console::set_color(7); kprintln!("         Starting {}...", n) }
+fn started(n: &str, d: Option<&str>) {
+    console::set_color(7); kprint!("[ "); console::set_color(10); kprint!(" OK "); console::set_color(7);
+    match d { Some(x) => kprintln!(" ] Started {}. ({})", n, x), None => kprintln!(" ] Started {}.", n) }
+}
+fn failed(n: &str, e: &str) {
+    console::set_color(7); kprint!("[ "); console::set_color(12); kprint!("FAILED"); console::set_color(7);
+    kprintln!(" ] Failed to start {}: {}", n, e)
+}
+
 /// Resumo do boot em estilo systemd (so o que de fato aconteceu: autoteste e modulos carregados).
 fn boot_report(st: (u32, u32)) {
     let ok = |m: &str| { console::set_color(7); kprint!("[ "); console::set_color(10); kprint!(" OK "); console::set_color(7); kprintln!(" ] {}", m) };
     let bad = |m: &str| { console::set_color(7); kprint!("[ "); console::set_color(12); kprint!("FAILED"); console::set_color(7); kprintln!(" ] {}", m) };
     kprintln!();
-    if st.0 == 0 { ok(&alloc::format!("Self-test passed ({}/{}).", st.1, st.1)) } else { bad("Self-test.") }
     kmod::rows(|rows| for r in rows { match r.st { kmod::St::Ok => ok(&alloc::format!("Loaded {} module {}.", r.kind, r.name)), kmod::St::Fail => bad(&alloc::format!("Loading {} module {}.", r.kind, r.name)), kmod::St::Absent => {} } });
     ok("Mounted tmpfs on /."); ok("Reached target Multi-User System.");
     ok("Started Getty on tty1-tty6.");
