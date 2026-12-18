@@ -65,3 +65,4 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 - 57 — Rnemo: gerenciador de arquivos com layout do Nemo (menus, migalhas, sidebar, grade/lista)
 - 58 — area de trabalho: Lixeira e Instalador na grade de icones
 - 59 — correcao: rx.elf menor (pacote de dados passava do limite)
+- 61 — HP 2133: vsync so em area suja grande (menos CPU no mouse/hover)

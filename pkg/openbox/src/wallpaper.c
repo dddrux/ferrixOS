@@ -106,5 +106,5 @@ static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   if(mconf.on)modo_desenha();
   if(sn.on)senha_desenha();
   if(pwr)fill(0,0,W,H,0);
-  if(!fon)S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC (com 2 paginas a troca e atomica e nao precisa esperar)
+  if(!fon&&(dx1-dx0)*(dy1-dy0)>W*H/8)S3(54,vfd,0x40044620,0);   /* so areas grandes esperam o vsync: cursor/hover/texto nao precisam (a espera gira em inb(0x3DA), lento no VIA) */ // FBIO_WAITFORVSYNC (com 2 paginas a troca e atomica e nao precisa esperar)
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }
