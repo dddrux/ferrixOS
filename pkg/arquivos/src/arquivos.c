@@ -1,13 +1,19 @@
 static int is_ro(const char*p){ return (p[0]=='/'&&p[1]=='m'&&p[2]=='n'&&p[3]=='t'&&(!p[4]||p[4]=='/'))||(p[0]=='/'&&p[1]=='r'&&p[2]=='o'&&p[3]=='m'&&p[4]=='s'&&(!p[5]||p[5]=='/')); } // /mnt (pendrives) e /roms: somente leitura
 static int in_trash_(const char*p);
+static int cpath(char*o,const char*d,const char*n);
 static void fm_load(Fm*f){ f->ne=0;f->sel=-1;f->top=0;f->st[0]=0;f->ren=0;f->arm=-1; static char buf[2048];
   for(int pass=0;pass<2;pass++){ long fd=S2(5,f->path,0x10000); if(fd<0){scpy(f->st,"nao foi possivel abrir",40);return;} long n;
     while((n=S3(220,fd,buf,sizeof buf))>0)for(int o=0;o<n;){ int rl=*(unsigned short*)(buf+o+16); char*nm=buf+o+19; u8 ty=buf[o+18]; o+=rl;
-      if(nm[0]=='.'&&(!nm[1]||(nm[1]=='.'&&!nm[2])))continue; if(seq(nm,".lixeira")||seq(nm,".info"))continue; if((ty==4)!=(pass==0))continue; if(f->ne<FN){scpy(f->n[f->ne],nm,64);f->d[f->ne++]=ty==4;} }
-    S1(6,fd); } if(!f->ne&&seq(f->path,"/mnt"))scpy(f->st,"nenhum pendrive visto pela BIOS",40); else if(!f->ne&&in_trash_(f->path))scpy(f->st,"lixeira vazia",40); }
-static void fm_go(Fm*f,const char*p){ char t[96]; scpy(t,p,96); scpy(f->prev,f->path,96); scpy(f->path,t,96); fm_load(f); }
+      if(nm[0]=='.'&&(!nm[1]||(nm[1]=='.'&&!nm[2])))continue; if(seq(nm,".lixeira")||seq(nm,".info"))continue; if(nm[0]=='.'&&!f->hid)continue; if((ty==4)!=(pass==0))continue;
+      if(f->ne<FN){ long z=0; if(ty!=4){ char fp[96]; static u8 sb[96]; if(!cpath(fp,f->path,nm)&&S2(195,fp,sb)>=0)z=*(long*)(sb+44); } scpy(f->n[f->ne],nm,64);f->sz[f->ne]=z;f->d[f->ne++]=ty==4;} }
+    S1(6,fd); } fm_sort(f->n,f->d,f->sz,f->ne,f->sortk); if(!f->ne&&seq(f->path,"/mnt"))scpy(f->st,"nenhum pendrive visto pela BIOS",40); else if(!f->ne&&in_trash_(f->path))scpy(f->st,"lixeira vazia",40); }
+static void fm_go(Fm*f,const char*p){ char t[96]; scpy(t,p,96); scpy(f->prev,f->path,96); scpy(f->path,t,96); hist_push(&f->hs,f->prev,f->path); fm_load(f); }
 static void fm_cd(Fm*f,const char*nm){ int l=slen(f->path); scpy(f->prev,f->path,96);
-  if(seq(nm,"..")){ while(l>1&&f->path[l-1]!='/')l--; if(l>1)l--; f->path[l]=0; } else { if(l>1)f->path[l++]='/'; scpy(f->path+l,nm,96-l); } fm_load(f); }
+  if(seq(nm,"..")){ while(l>1&&f->path[l-1]!='/')l--; if(l>1)l--; f->path[l]=0; } else { if(l>1)f->path[l++]='/'; scpy(f->path+l,nm,96-l); } hist_push(&f->hs,f->prev,f->path); fm_load(f); }
+static void fm_hist(Fm*f,int dir){ char t[96]; if(hist_step(&f->hs,dir,t)){ scpy(f->prev,f->path,96); scpy(f->path,t,96); fm_load(f); } else scpy(f->st,dir<0?"nada para voltar":"nada para avancar",40); }
+static void fm_resort(Fm*f){ char sel[64]; sel[0]=0; if(f->sel>=0)scpy(sel,f->n[f->sel],64); fm_sort(f->n,f->d,f->sz,f->ne,f->sortk); f->sel=-1; for(int i=0;i<f->ne;i++)if(sel[0]&&seq(f->n[i],sel))f->sel=i; static const char*nm[]={"Nome","Tamanho","Tipo"}; scpy(f->st,"ordem: ",40); scat(f->st,nm[f->sortk],40); }
+static void fm_ta(Fm*f,int ch){ long t=ms(); if(t-f->ta_t>1000)f->ta[0]=0; f->ta_t=t; int l=slen(f->ta); if(l<14){ f->ta[l]=ch; f->ta[l+1]=0; l++; }
+  int k=ta_find(f->n,f->ne,l>1&&f->sel>=0?f->sel:f->sel+1,f->ta); if(k<0&&l>1){ f->ta[0]=ch; f->ta[1]=0; k=ta_find(f->n,f->ne,f->sel+1,f->ta); } if(k>=0)f->sel=k; scpy(f->st,"busca: ",40); scat(f->st,f->ta,40); }
 static void fm_full(Fm*f,int k,char*o){ scpy(o,f->path,96); if(slen(o)>1)scat(o,"/",96); scat(o,f->n[k],96); }
 static void ac_go(Fm*f,const char*p,int app);
 static void fm_open(Fm*f,int k){ if(f->d[k]){fm_cd(f,f->n[k]);return;} static char t[96]; fm_full(f,k,t); ac_go(f,t,-1); }
@@ -102,5 +108,7 @@ static void dfiles(Win*w,int cx,int cy,int cw,int ch){ Fm*f=&fm[w->ti]; int rows
   fill(cx+148,cy+4,cw-154,20,0x101418); box(cx+148,cy+4,cw-154,20,0x4a5160); char p[64]; scpy(p,f->path,(cw-166)/8<64?(cw-166)/8:64); text(cx+154,cy+6,p,0xffffff,-1,1);
   fill(cx,cy+28,120,ch-46,0x232a35); static const char*sn[]={"Home","Sistema","Tmp","Pendrives","Lixeira"}; static const u8 si[]={IC_HOME,IC_DESK,IC_FILES,IC_DISK,IC_DEL};
   for(int i=0;i<5;i++){ icon(cx+8,cy+34+i*24,si[i]); text(cx+30,cy+34+i*24,sn[i],0xd0d8e0,-1,1); }
-  for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); text(cx+150,y+2,f->n[k],0xffffff,-1,1); }
-  fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0)scpy(s,f->n[f->sel],44); else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }
+  for(int r=0;r<rows&&f->top+r<f->ne;r++){ int k=f->top+r,y=cy+30+r*20; if(k==f->sel)fill(cx+122,y,cw-122,20,acc); icon(cx+128,y+2,f->d[k]?IC_FILES:IC_FILE); char nt[64]; tfit(nt,f->n[k],cw-122-30-84,64); text(cx+150,y+2,nt,0xffffff,-1,1);
+    if(!f->d[k]){ char zb[12]; fm_fmt(f->sz[k],zb); text(cx+cw-12-txw(zb),y+2,zb,k==f->sel?0xffffff:0x9fb0c0,-1,1); } }   // coluna Tamanho (a direita)
+  if(f->ne>rows&&rows>0){ int th=rows*20,bh=th*rows/f->ne; if(bh<14)bh=14; int by=cy+30+(th-bh)*f->top/(f->ne-rows); fill(cx+cw-5,cy+30,4,th,0x2b313a); fill(cx+cw-5,by,4,bh,0x6b7686); }   // barra de rolagem
+  fill(cx,cy+ch-18,cw,18,0x262a31); char s[44],t[12]; if(f->st[0])scpy(s,f->st,44); else if(f->sel>=0){ scpy(s,f->n[f->sel],30); if(!f->d[f->sel]){ char zb[12]; fm_fmt(f->sz[f->sel],zb); scat(s,"  ",44); scat(s,zb,44); } } else { scpy(s,utoa(f->ne,t),44); scat(s," itens",44); if(f->hid)scat(s," (com ocultos)",44); } text(cx+6,cy+ch-17,s,0xb0c0d0,-1,1); }

@@ -14,7 +14,9 @@ static long sc(long n,long a,long b,long c,long d,long e,long f){ long r; sc_f=f
 // por palavras de 4 bytes (movsl/stosl): no C7, movsb/stosb byte a byte e bem mais lento
 void*memcpy(void*d,const void*s,unsigned n){void*r=d;unsigned q=n>>2;__asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(q)::"memory");q=n&3;__asm__ volatile("rep movsb":"+D"(d),"+S"(s),"+c"(q)::"memory");return r;}
 void*memset(void*d,int c,unsigned n){void*r=d;unsigned q=n>>2,v=(c&255)*0x01010101u;__asm__ volatile("rep stosl":"+D"(d),"+c"(q):"a"(v):"memory");q=n&3;__asm__ volatile("rep stosb":"+D"(d),"+c"(q):"a"(v):"memory");return r;}
-void*memmove(void*d,const void*s,unsigned n){ u8*a=d;const u8*b=s; if(a<b||a>=b+n){ while(n--)*a++=*b++; } else { a+=n;b+=n; while(n--)*--a=*--b; } return d; }
+void*memmove(void*d,const void*s,unsigned n){ u8*a=d;const u8*b=s; if(a<=b||a>=b+n)return memcpy(d,s,n);   // sem sobreposicao perigosa: movsl para frente
+  a+=n;b+=n; unsigned t=n&3,q=n>>2; while(t--)*--a=*--b;   // sobrepoe com d>s: de tras para frente (resto de bytes, depois palavras com DF=1); o scroll do terminal move ~60 KB por linha
+  if(q){ a-=4;b-=4; __asm__ volatile("std\n\trep movsl\n\tcld":"+D"(a),"+S"(b),"+c"(q)::"memory"); } return d; }
 static int slen(const char*s){int n=0;while(s[n])n++;return n;}
 static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==*b;}
 static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i]=s[i];d[i]=0;}
@@ -103,6 +105,7 @@ static int shift,ctrl,alt,altgr,caps;
 #include "../pkg/terminal/src/comandos.c"
 #include "../pkg/openbox/src/comum.c"
 #include "../pkg/notas/src/notas.c"
+#include "../pkg/arquivos/src/fmlogic.h"
 #include "../pkg/calculadora/src/calc.c"
 #include "../pkg/arquivos/src/arquivos.c"
 #include "../pkg/instalador/src/instalador.c"

@@ -1,5 +1,5 @@
 /* Demos do F3D (P14): f3ddemo [-w] [-2] [-s N] cubo | corredor | gba ROM.gba
-   sem -w: tela cheia em /dev/fb0 (ate 800x480), Esc sai e mostra os fps. -2: metade da resolucao, ampliada 2x.
+   sem -w: tela cheia em /dev/fb0 (ate 1920x1200, resolucao nativa, 2 paginas com troca sem tearing quando o kernel oferece), Esc sai e mostra os fps. -2: metade da resolucao, ampliada 2x.
    -w: janela do rx (240x160 em /tmp/gba.fb, teclas em /tmp/gba.keys). -s N: sai sozinho apos N segundos. */
 #include "f3d.h"
 typedef unsigned u32;
@@ -7,15 +7,17 @@ static int sc(int n, int a, int b, int c) { int r; __asm__ volatile("int $0x80" 
 static int sc6(int n, int a, int b, int c, int d, int e) { int r;
 	__asm__ volatile("push %%ebp; xor %%ebp,%%ebp; int $0x80; pop %%ebp" : "=a"(r) : "0"(n), "b"(a), "c"(b), "d"(c), "S"(d), "D"(e) : "memory"); return r; }
 #define P(x) ((int)(x))
-void *memcpy(void *d, const void *s, unsigned n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }
-void *memset(void *d, int c, unsigned n) { char *a = d; while (n--) *a++ = c; return d; }
+/* palavras de 4 bytes (rep movsl/stosl): o renderer (Rust) chama estes dois a cada bloco e no fill do z-buffer (0xFFFF vira memset); byte a byte era o gargalo */
+void *memcpy(void *d, const void *s, unsigned n) { void *r = d; unsigned q = n >> 2; __asm__ volatile("rep movsl" : "+D"(d), "+S"(s), "+c"(q) :: "memory"); q = n & 3; __asm__ volatile("rep movsb" : "+D"(d), "+S"(s), "+c"(q) :: "memory"); return r; }
+void *memset(void *d, int c, unsigned n) { void *r = d; unsigned q = n >> 2, v = (c & 255) * 0x01010101u; __asm__ volatile("rep stosl" : "+D"(d), "+c"(q) : "a"(v) : "memory"); q = n & 3; __asm__ volatile("rep stosb" : "+D"(d), "+c"(q) : "a"(v) : "memory"); return r; }
+static void cp4(u32 *d, const u32 *s, unsigned n) { __asm__ volatile("rep movsl" : "+D"(d), "+S"(s), "+c"(n) :: "memory"); }
 static void say(const char *s) { int n = 0; while (s[n]) n++; sc(4, 1, P(s), n); }
 static void num(u32 v) { char b[12]; int i = 11; b[i] = 0; do b[--i] = '0' + v % 10; while (v /= 10); say(b + i); }
 static void die(const char *s) { say(s); sc(1, 1, 0, 0); }
 static int eq(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 static u32 ms(void) { u32 t[2] = {0, 0}; sc(265, 0, P(t), 0); return t[0] * 1000u + t[1] / 1000000u; }
 #define ONE 65536
-static u32 img[800 * 480], tex[256 * 256], gbafb[240 * 160], tgba[256 * 256];
+static u32 ln[1920], img[1920 * 1200], tex[256 * 256], gbafb[240 * 160], tgba[256 * 256];
 
 static void checker(u32 *p, int n, u32 a, u32 b) { for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) p[y * n + x] = ((x >> 3) ^ (y >> 3)) & 1 ? a : b; }
 static struct f3d_vtx cv[24]; static unsigned short ci[36]; static struct f3d_obj cube;
@@ -63,16 +65,17 @@ int main(int argc, char **argv) {
 	int mode = eq(argv[ai], "cubo") ? 0 : eq(argv[ai], "corredor") ? 1 : eq(argv[ai], "gba") ? 2 : -1;
 	if (mode < 0) die("f3ddemo: demo desconhecido (cubo, corredor, gba)\n");
 	if (f3d_init() < 0) die("f3ddemo: sem memoria\n");
-	int W = 800, H = 480, pitch = 0, ffd = -1, ev = -1, ofd = -1, kfd = -1, FW = 800, FH = 480; unsigned char *fb = 0;
+	int W = 800, H = 480, pitch = 0, ffd = -1, ev = -1, ofd = -1, kfd = -1, FW = 800, FH = 480, fon = 0, fpg = 0, VH = 0; unsigned char *fb = 0;
 	if (win) { W = 240; H = 160; ofd = sc(5, P("/tmp/gba.fb"), 1, 0); kfd = sc(5, P("/tmp/gba.keys"), 0, 0); if (ofd < 0 || kfd < 0) die("f3ddemo: sem os arquivos da janela\n"); }
 	else {
 		u32 v[40], f[17];
 		ffd = sc(5, P("/dev/fb0"), 2, 0);
 		if (ffd < 0 || sc(54, ffd, 0x4600, P(v)) < 0 || sc(54, ffd, 0x4602, P(f)) < 0 || v[6] != 32) die("f3ddemo: sem /dev/fb0 de 32 bpp\n");
-		FW = v[0] < 800 ? v[0] : 800; FH = v[1] < 480 ? v[1] : 480; pitch = f[11];
-		int m = sc6(192, 0, pitch * v[1], 3, 1, ffd); if (m < 0 && m > -4096) die("f3ddemo: mmap do fb falhou\n");
+		FW = v[0] < 1920 ? v[0] : 1920; FH = v[1] < 1200 ? v[1] : 1200; pitch = f[11]; VH = v[1];
+		fon = sc(54, ffd, 0x4621, 0) >= 0;   /* 2 paginas (QEMU/Bochs): desenha na escondida e troca */
+		int m = sc6(192, 0, pitch * v[1] * (fon ? 2 : 1), 3, 1, ffd); if (m < 0 && m > -4096) die("f3ddemo: mmap do fb falhou\n");
 		fb = (unsigned char *)m + (v[1] - FH) / 2 * pitch + (v[0] - FW) / 2 * 4;
-		for (u32 i = 0; i < pitch * v[1] / 4; i++) ((u32 *)m)[i] = 0;
+		memset((void *)m, 0, pitch * v[1] * (fon ? 2 : 1));
 		W = half ? FW / 2 : FW; H = half ? FH / 2 : FH;
 		ev = sc(5, P("/dev/input/event0"), 0x800, 0);
 	}
@@ -119,9 +122,11 @@ int main(int argc, char **argv) {
 		}
 		(void)hasfog;
 		if (win) { sc(19, ofd, 0, 0); sc(4, ofd, P(img), 240 * 160 * 4); }
-		else for (int y = 0; y < FH; y++) { u32 *d = (u32 *)(fb + y * pitch);
-			if (!half) { const u32 *s = img + y * W; for (int x = 0; x < FW; x++) d[x] = s[x]; }
-			else { const u32 *s = img + (y >> 1) * W; for (int x = 0; x < FW; x++) d[x] = s[x >> 1]; } }
+		else { int bk = fon ? 1 - fpg : 0; unsigned char *dst = fb + bk * VH * pitch;
+			for (int y = 0; y < FH; y++) { u32 *d = (u32 *)(dst + y * pitch);
+				if (!half) cp4(d, img + y * W, FW);
+				else { if (!(y & 1)) { const u32 *s = img + (y >> 1) * W; for (int x = 0; x < FW; x++) ln[x] = s[x >> 1]; } cp4(d, ln, FW); } }   /* ampliacao 2x: monta a linha 1x e copia 2x (nunca le a VRAM) */
+			if (fon) { sc(54, ffd, 0x4621, bk); fpg = bk; } }
 		frames++; sc(158, 0, 0, 0);
 	}
 	if (mode == 2) { gkeys = 0x8000; sc(19, gkfd, 0, 0); sc(4, gkfd, P(&gkeys), 2); }

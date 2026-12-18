@@ -22,9 +22,11 @@ static void app_key(int wi,int code){ Win*w=&ws[wi]; int ty=w->type;
   else { Fm*f=&fm[w->ti]; int rows=(w->h-TH-50)/20; if(rows<1)rows=1;
     if(code!=111)f->arm=-1;
     if(f->ren){ fm_ren_key(f,code); wdamage(wi); return; }
-    if(code==60)fm_ren(f); else if(code==108&&f->sel<f->ne-1)f->sel++; else if(code==103&&f->sel>0)f->sel--;
+    if(alt&&(code==105||code==106))fm_hist(f,code==105?-1:1); else if(code==61){ f->sortk=(f->sortk+1)%3; fm_resort(f); } else if(ctrl&&kchar(code)=='h'){ f->hid=!f->hid; fm_load(f); scpy(f->st,f->hid?"mostrando ocultos":"ocultos escondidos",40); } else if(ctrl&&kchar(code)=='a'){ if(f->ne)f->sel=0; }
+    else if(code==60)fm_ren(f); else if(code==108&&f->sel<f->ne-1)f->sel++; else if(code==103&&f->sel>0)f->sel--;
     else if(code==109){f->sel+=rows; if(f->sel>=f->ne)f->sel=f->ne-1;} else if(code==104){f->sel-=rows; if(f->sel<0)f->sel=f->ne?0:-1;}
     else if(code==102)f->sel=f->ne?0:-1; else if(code==107)f->sel=f->ne-1;
     else if(code==28&&f->sel>=0)fm_open(f,f->sel); else if(code==14)fm_cd(f,".."); else if(code==111)fm_del(f); else if(code==63)fm_load(f); else if(ctrl&&kchar(code)=='n')fm_mkdir(f); else if(ctrl&&kchar(code)=='c')fm_clip(f,0); else if(ctrl&&kchar(code)=='x')fm_clip(f,1); else if(ctrl&&kchar(code)=='v')fm_paste(f);
+    else if(!ctrl&&!alt&&kchar(code)>32&&kchar(code)<127)fm_ta(f,kchar(code));   // busca incremental: digitar o comeco do nome pula para ele
     if(f->sel>=0){ if(f->sel<f->top)f->top=f->sel; if(f->sel>=f->top+rows)f->top=f->sel-rows+1; } }
   wdamage(wi); }

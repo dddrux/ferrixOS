@@ -23,4 +23,4 @@ static void dcalc(Win*w,int cx,int cy,int cw,int ch){ Calc*c=&cl[w->ti]; fill(cx
     fill(bx,by,bw,34,col); box(bx,by,bw,34,0x7d8896); int l=txw(cb[i].l); text(bx+(bw-l)/2,by+9,cb[i].l,0xffffff,-1,1); } }
 // Arquivos
 #define FN 80
-typedef struct{char path[96],prev[96],st[40];char n[FN][64];u8 d[FN];int ne,sel,top;long last;int ren,arm;char rn[64],old[64];}Fm; static Fm fm[3];
+typedef struct{char path[96],prev[96],st[40];char n[FN][64];u8 d[FN];int ne,sel,top;long last;int ren,arm;char rn[64],old[64];long sz[FN];int sortk,hid;Hist hs;char ta[16];long ta_t;}Fm; static Fm fm[3];

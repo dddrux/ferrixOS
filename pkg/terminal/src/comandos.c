@@ -55,12 +55,13 @@ static void run_cmd(Term*t,char*line){
   else if(seq(c,"startx"))ts(t,"startx: ja esta no ambiente grafico\n");
   else if(blocked(c)){ ts(t,c); ts(t,": interativo/tela cheia, rode no tty (Ctrl+Alt+F1)\n"); }
   else cmd_kernel(t,av,ac); }
-static void term_key(int wi,int code){ Win*w=&ws[wi]; Term*t=&tm[w->ti];
+static void term_key(int wi,int code){ Win*w=&ws[wi]; Term*t=&tm[w->ti]; int n0=t->n;
   if(code==28){ char line[TC];int n=t->cx-t->pc;if(n<0)n=0; memcpy(line,t->l[t->n-1]+t->pc,n);line[n]=0; tnl(t); run_cmd(t,line); if(t->pc==-1){close_win(wi);return;} tprompt(t); }
   else if(code==14){ if(t->cx>t->pc){t->cx--;t->l[t->n-1][t->cx]=0;} }
   else { int ch=kmap[abnt2][shift][code]; if(altgr&&abnt2){ if(code==16)ch='/'; else if(code==17)ch='?'; }
     if(caps&&ch>='a'&&ch<='z')ch-=32; else if(caps&&ch>='A'&&ch<='Z')ch+=32;
     if(ctrl){ if(ch=='l'||ch=='L'){t->n=0;tnl(t);tprompt(t);} else if(ch=='c'||ch=='C'){tc(t,'^');tc(t,'C');tnl(t);tprompt(t);} else ch=0; }
     if(ch&&t->cx<TC-3)tc(t,ch); }
-  wdamage(wi); }
+  if(code!=28&&!ctrl&&t->n==n0&&!w->min){ int cw=w->w-4,ch2=w->h-TH-2,rows=(ch2-4)/16; if(rows<1)rows=1; int s=t->n-rows; if(s<0)s=0; damage(w->x+2,w->y+TH+2+(t->n-1-s)*16,cw,16); }   // so digitou/apagou: redesenha apenas a linha do prompt (antes: janela inteira)
+  else wdamage(wi); }
 
