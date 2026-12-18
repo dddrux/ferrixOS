@@ -60,7 +60,7 @@ static void mouse_btn(int left,int right){
     if(menu_open){menu_click();return;}
     if(my>=H-PH){ int x=164; if(mx<68){ open_menu(0,-1); return; } if(mx>=W-104&&mx<W-80){ wifi_menu(); return; } if(mx>=W-134&&mx<W-106){ sl_open=1; vol_read(); damage(SLX,SLY,34,138); return; }
       if(mx>=70&&mx<158){ int k=(mx-70)/22; add_win(k==0?T_TERM:k==1?T_FILES:k==2?T_NOTES:T_CALC); damage(0,H-PH,W,PH); return; }
-      for(int i=0;i<MAXW;i++)if(ws[i].used){ if(mx>=x&&mx<x+120){ Win*w=&ws[i]; if(w->min){w->min=0;set_focus(i);wdamage(i);} else if(i==focus){w->min=1;wdamage(i);focus_top();} else set_focus(i); damage(0,H-PH,W,PH); return;}  x+=124; } return; }
+      for(int i=0;i<MAXW;i++)if(ws[i].used){ if(mx>=x&&mx<x+pb_w()){ Win*w=&ws[i]; if(w->min){w->min=0;set_focus(i);wdamage(i);} else if(i==focus){w->min=1;wdamage(i);focus_top();} else set_focus(i); damage(0,H-PH,W,PH); return;}  x+=pb_w()+4; } return; }
     int i=pick(mx,my);
     if(i<0&&ilive&&mx>=W-96&&my>=16&&my<74){ int o=-1; for(int q=0;q<MAXW;q++)if(ws[q].used&&ws[q].type==T_INST)o=q; if(o<0)add_win(T_INST); else {ws[o].min=0;set_focus(o);} damage(0,0,W,H); return; }
     if(i<0){ int k=-1; for(int q=0;q<3;q++)if(mx>=DIX(q)&&mx<DIX(q)+64&&my>=DIY(q)&&my<DIY(q)+52)k=q;

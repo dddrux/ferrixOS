@@ -2,13 +2,15 @@
 static int ttop,tsel=-1,tselpid=-1; static void setwp(int n); static void apply_res(int nw,int nh); static void modes_load(void); static int nmodes,mdw[8],mdh[8];
 #define NWP 1
 #define NPG 12
+static void logo_draw(int x,int y){ int w=flogo[0]|flogo[1]<<8,h=flogo[2]|flogo[3]<<8; const u8*a=flogo+4;   /* nome "Ferrix" do logo, alfa 8 bits, azul #1D6FEB */
+  for(int r=0;r<h;r++){ int yy=y+r; if(yy<cy0||yy>=cy1)continue; u32*p=scn+yy*W; for(int c=0;c<w;c++){ int xx=x+c; if(xx<cx0||xx>=cx1)continue; u32 al=a[r*w+c]; if(al)p[xx]=al>250?0x1d6feb:ab(p[xx],0x1d6feb,al); } } }
 static const char*const cfg_pg[NPG]={"Aparencia","Teclado","Tela","Rede","Sistema","Atualizacoes","Sobre","Som","Energia","Mouse","Data e hora","Apps padrao"};
 static const unsigned char ord[NPG]={0,2,7,8,1,9,3,10,11,5,4,6}; // ordem na barra lateral (w->ti guarda o id da pagina)
 static int opg_y0(int pg,int cy); static int opg_draw(int pg,int cx,int cy,int cw); static int opg_click(int pg,int cx,int cy,int cw); static void cfg_save(void); static void cfg_boot(void); static int mode_set(int nw,int nh);
 static char i_temp[20],i_fan[40],i_acpi[44]; // /proc/power
 static char upd[1024]; // /var/lib/pkgidx/updates: linhas "nome atual novo" (gravado por `sudo pkg update`)
 static int alen(const char*s){ int n=0; while(s[n])n++; return n; }
-static void abtn(int x,int y,int w,int h,const char*t,int on){ fill(x,y,w,h,on?acc:0x39414d); box(x,y,w,h,0x7d8896); text(x+(w-txw(t))/2,y+(h-16)/2,t,0xffffff,-1,1); }
+static void abtn(int x,int y,int w,int h,const char*t,int on){ rbox(x,y,w,h,0x434c5a); rbox(x+1,y+1,w-2,h-2,on?acc:0x2d343f); text(x+(w-txw(t))/2,y+(h-16)/2,t,0xffffff,-1,1); }
 static const char*sfind(const char*h,const char*n){ for(;*h;h++){ int i=0; while(n[i]&&h[i]==n[i])i++; if(!n[i])return h; } return 0; }
 static int fld(const char*b,const char*k,char*o,int max){ const char*p=sfind(b,k); if(!p)return 0; while(*p&&*p!=':')p++; if(!*p)return 0; p++; while(*p==' '||*p=='\t')p++;
   int i=0; while(*p&&*p!='\n'&&i<max-1)o[i++]=*p++; while(i>0&&o[i-1]==' ')i--; o[i]=0; return i>0; }
@@ -70,7 +72,7 @@ static void dappear(Win*w,int cx,int cy,int cw,int ch){ int pg=w->ti; if(pg<0||p
         while(*p&&*p!=' '&&*p!='\n'){ if(b<16)v[b++]=*p; p++; } v[b]=0; scat(v," -> ",40); if(*p==' ')p++; while(*p&&*p!='\n'){ if(b<36&&alen(v)<39){ int l=alen(v); v[l]=*p; v[l+1]=0; } p++; } if(*p)p++; crow(PX,y1,PW,i,nm,v); } }
     text(PX,y1+n*RH+14,"Atualizar (console): sudo pkg update; sudo pkg upgrade",0xb0b8c2,-1,1); }
   else if(pg>=7){ opg_draw(pg,cx,cy,cw); }
-  else { int px=cx+150+(cw-150-6*32)/2; text(px,cy+44,"Ferrix",acc,-1,4);
+  else { logo_draw(cx+150+(cw-150-(flogo[0]|flogo[1]<<8))/2,cy+34);
     int y1=cy+128; grp(PX,y1,PW,4); crow(PX,y1,PW,0,"Nome do dispositivo",i_host); crow(PX,y1,PW,1,"Memoria",i_mem); crow(PX,y1,PW,2,"Processador",i_cpu); crow(PX,y1,PW,3,"Tela",i_res);
     int y2=y1+4*RH+14; grp(PX,y2,PW,4); crow(PX,y2,PW,0,"Nome do SO","Ferrix"); crow(PX,y2,PW,1,"Tipo do SO","32 bits (i686)"); crow(PX,y2,PW,2,"Kernel",i_kern); crow(PX,y2,PW,3,"Sistema de janelas","rx"); } }
 #define IN(x,y,ww,hh) (mx>=(x)&&mx<(x)+(ww)&&my>=(y)&&my<(y)+(hh))

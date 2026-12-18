@@ -10,9 +10,11 @@ static void gba_draw(int cx,int cy,int cw,int ch){ if(cw<=0||ch<=0)return; int x
 static void gba_vazio(int cx,int cy,int cw,int ch){ fill(cx,cy,cw,ch,0x000000); const char*a="Nenhuma ROM carregada",*b="Escolha um arquivo .gba no gerenciador de arquivos";
   text(cx+(cw-txw(a))/2,cy+ch/2-40,a,0x9aa3ad,-1,1); abtn(cx+(cw-140)/2,cy+ch/2-8,140,28,"Abrir ROM...",0); text(cx+(cw-txw(b))/2,cy+ch/2+36,b,0x6b737d,-1,1); }
 static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
-  fill(x,y,w->w,w->h,f?0x2f4468:0x50555c); fill(x+1,y+1,w->w-2,TH-1,f?acc:0x6b727b);
-  char t[24];scpy(t,w->title,((w->w-90)/8)<24?(w->w-90)/8:24); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
-  const char*gl="_+x"; for(int k=0;k<3;k++){int bx=x+w->w-20*(3-k)-1; fill(bx,y+3,17,15,k==2?0xa84a4a:0x7d8896); gch(bx+4,y+2,gl[k],0xffffff,-1,1);}
+  if(f){ rfill(x,y,w->w,w->h,mix(acc,0,110)); for(int r=0;r<TH-1;r++)rfill(x+1,y+1+r,w->w-2,1,mix(mix(acc,0xffffff,40),acc,r*256/(TH-2))); lf=acc; }
+  else { fill(x,y,w->w,w->h,0x14181e); fill(x+1,y+1,w->w-2,TH-1,0x3a404a); }
+  char t[40]; tfit(t,w->title,w->w-24-66,40); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
+  for(int k=0;k<3;k++){ int bx=x+w->w-20*(3-k)-1; u32 g; if(k==2&&f){ rbox(bx,y+3,17,15,0xa84a4a); g=0xffffff; } else { lf=f?acc:0x3a404a; g=fcol(0xffffff); }
+    if(k==0)rfill(bx+4,y+13,9,2,g); else if(k==1){ rfill(bx+4,y+6,9,2,g); rfill(bx+4,y+13,9,1,g); rfill(bx+4,y+6,1,8,g); rfill(bx+12,y+6,1,8,g); } else for(int d=0;d<8;d++){ rfill(bx+4+d,y+6+d,2,1,g); rfill(bx+11-d,y+6+d,2,1,g); } }
   int cx=x+2,cy=y+TH,cw=w->w-4,ch=w->h-TH-2;
   if(w->type==T_GBA){ if(gpid>0)gba_draw(cx,cy,cw,ch); else gba_vazio(cx,cy,cw,ch); }
   else if(w->type==T_TERM){ Term*tt=&tm[w->ti]; fill(cx,cy,cw,ch,light?0xf4f4f0:0x101418); u32 pc=light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f; int rows=(ch-4)/16,cols=(cw-8)/8; if(cols>TC-1)cols=TC-1; if(rows<1)rows=1;
@@ -52,20 +54,21 @@ static int sl_open;
 #define SLX (W-137)
 #define SLY (H-PH-140)
 static int sl_hit(void){ return sl_open&&mx>=SLX&&mx<SLX+34&&my>=SLY&&my<H-PH; }
-static void sl_draw(void){ if(!sl_open)return; int v=vol_m?0:vol_v; char t[8]; vol_num(t,v); fill(SLX,SLY,34,138,0x2b313a); box(SLX,SLY,34,138,0x7d8896); text(SLX+17-txw(t)/2,SLY+5,t,0xffffff,-1,1);
-  fill(SLX+15,SLY+28,4,100,0x4a5160); fill(SLX+15,SLY+128-v,4,v,acc); fill(SLX+8,SLY+125-v,18,6,0xffffff); }
+static void sl_draw(void){ if(!sl_open)return; int v=vol_m?0:vol_v; char t[8]; vol_num(t,v); fill(SLX,SLY,34,138,0x252a33); box(SLX,SLY,34,138,0x434c5a); text(SLX+17-txw(t)/2,SLY+5,t,0xffffff,-1,1);
+  fill(SLX+15,SLY+28,4,100,0x3a424f); fill(SLX+15,SLY+128-v,4,v,acc); rbox(SLX+8,SLY+124-v,18,8,0xffffff); }
 static void sl_drag(void){ int v=SLY+128-my; v=v<0?0:v>100?100:v; if(v!=vol_v||vol_m)vol_set(v); }
 static int vol_wheel(int v){ if(!sl_hit()&&(my<H-PH||mx<W-134||mx>=W-106))return 0; vol_set(vol_v+(v>0?5:-5)); return 1; }
 static void vol_icon(int x,int y){ if(!vol_i){vol_i=1;vol_read();} icon(x+6,y+6,vol_ic()); }
-static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x262a31); fill(0,y,W,1,0x4a5160);
-  fill(3,y+3,62,PH-6,menu_open?acc:0x39414d); icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);
-  fill(66,y+4,1,PH-8,0x4a5160); fill(158,y+4,1,PH-8,0x4a5160); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }
-  int x=164;
-  for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); fill(x,y+3,120,PH-6,f?acc:0x39414d); char t[16];scpy(t,ws[i].title,13); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1);  x+=124; }
+static int pb_w(void){ int n=0; for(int i=0;i<MAXW;i++)if(ws[i].used)n++; if(!n)return 120; int b=(W-140-164)/n-4; return b>150?150:b<48?48:b; }   // largura dos botoes de janela: encolhe p/ nao invadir a bandeja
+static void draw_panel(void){ int y=H-PH; fill(0,y,W,PH,0x1e232b); fill(0,y,W,1,0x3a424f);
+  rbox(3,y+3,62,PH-6,menu_open?acc:0x2d343f); icon(7,y+6,IC_SYS); text(26,y+6,"Menu",0xffffff,-1,1);
+  fill(66,y+4,1,PH-8,0x3a424f); fill(158,y+4,1,PH-8,0x3a424f); { static const u8 li[4]={IC_TERM,IC_FILES,IC_NOTES,IC_CALC}; for(int k=0;k<4;k++)icon(70+k*22,y+6,li[k]); }
+  int x=164,bw=pb_w();
+  for(int i=0;i<MAXW;i++)if(ws[i].used){ int f=(i==focus&&!ws[i].min); rbox(x,y+3,bw,PH-6,f?acc:ws[i].min?0x252a33:0x2d343f); if(!f&&!ws[i].min)rfill(x+5,y+PH-5,bw-10,2,mix(acc,0x2d343f,110)); char t[40]; tfit(t,ws[i].title,bw-30,40); icon(x+4,y+6,wicon(ws[i].type)); text(x+24,y+6,t,ws[i].min?0x909090:0xffffff,-1,1); x+=bw+4; }
   char b[12];clockstr(b,1); text(W-txw(b)-10,y+6,b,0xffffff,-1,1); wf_icon(W-104,y); vol_icon(W-134,y); }
-static void draw_menu(void){ for(int L=0;L<menu_open;L++){ Mn*m=&mn[L]; fill(m->x,m->y,m->w,m->h,0x2b313a); box(m->x,m->y,m->w,m->h,0x7d8896); int y=m->y+2,k=0;
-  for(const MI*i=m->it;i->t;i++,k++){ int h=mih(i); if(SEP(i))fill(m->x+4,y+3,m->w-8,1,0x4a5160);
-    else { if(k==m->sel)fill(m->x+2,y,m->w-4,h,acc); icon(m->x+6,y+3,i->ic); text(m->x+28,y+3,i->t,0xffffff,-1,1); if(i->sub)text(m->x+m->w-16,y+3,">",0xffffff,-1,1); } y+=h; } } }
+static void draw_menu(void){ for(int L=0;L<menu_open;L++){ Mn*m=&mn[L]; fill(m->x,m->y,m->w,m->h,0x252a33); box(m->x,m->y,m->w,m->h,0x434c5a); int y=m->y+2,k=0;
+  for(const MI*i=m->it;i->t;i++,k++){ int h=mih(i); if(SEP(i))fill(m->x+6,y+3,m->w-12,1,0x3a424f);
+    else { if(k==m->sel)rbox(m->x+3,y,m->w-6,h,acc); else lf=0x252a33; icon(m->x+6,y+3,i->ic); text(m->x+28,y+3,i->t,0xffffff,-1,1); if(i->sub)text(m->x+m->w-16,y+3,">",0xffffff,-1,1); } y+=h; } } }
 static const char*cur[]={"X          ","XX         ","X.X        ","X..X       ","X...X      ","X....X     ","X.....X    ","X......X   ","X.......X  ","X........X ","X.....XXXXX","X..X..X    ","X.X X..X   ","XX  X..X   ","X    X..X  ","     XX    "};
 #define DIX(k) (dpx[k]-16)
 #define DIY(k) (dpy[k])

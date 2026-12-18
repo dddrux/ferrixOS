@@ -56,3 +56,5 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 - 50 — terminal gráfico executa os comandos do tty (syscall 503)
 - 51 — fonte Source Serif 4 (Caption 13) na UI; desligar/reiniciar sem texto
 - 52 — som de abertura ao iniciar o desktop (/home/live/abertura.raw → /dev/dsp)
+- 53 — logo 'Ferrix' (azul) em Configurações > Sobre
+- 54 — UI: barra de tarefas sem sobreposição, título por pixels, nova moldura/paleta, tema claro corrigido
