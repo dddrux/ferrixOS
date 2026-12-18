@@ -80,7 +80,10 @@ static void snap(int k){ int mg=(W-48-64)/80,ng=(H-PH-52-24)/88,gx=(dpx[k]-64+40
   ddmg(k); dpx[k]=64+bx*80; dpy[k]=24+by*88; ddmg(k); }
 static int ox=-100,oy=-100,vfd=-1;
 static void blit(int x0,int y0,int x1,int y1){ int hx=cuhot[ccur][0],hy=cuhot[ccur][1],bx=mx-hx; const unsigned*cd=cudat[ccur];
-  for(int y=y0;y<y1;y++){ u32*d=fb+y*(PITCH/4)+x0,*s=scn+y*W+x0; unsigned n=x1-x0; u32 save[CS]; int r=y-(my-hy),in=r>=0&&r<CS;
+  int ax=x0,ay=y0,ex=x1,ey=y1,bk=0; if(fon){ bk=1-fpg; if(px0<x0)x0=px0; if(py0<y0)y0=py0; if(px1>x1)x1=px1; if(py1>y1)y1=py1; if(x0<0)x0=0; if(y0<0)y0=0; if(x1>W)x1=W; if(y1>H)y1=H; }   // pagina de tras: copia o sujo deste quadro + o do anterior
+  u32*fbk=fb+bk*H*(PITCH/4);
+  for(int y=y0;y<y1;y++){ u32*d=fbk+y*(PITCH/4)+x0,*s=scn+y*W+x0; unsigned n=x1-x0; u32 save[CS]; int r=y-(my-hy),in=r>=0&&r<CS;
     if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1){ save[c]=scn[y*W+x]; u32 p=cd[r*CS+c]; u32 a=p>>24; if(a){ u32 g=save[c],o=0; for(int sh=0;sh<24;sh+=8){ u32 f=(p>>sh)&255,b=(g>>sh)&255; o|=((f*(a+1)+b*(255-a))>>8)<<sh; } scn[y*W+x]=o; } } }
     __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(n)::"memory");
-    if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1)scn[y*W+x]=save[c];} } }
+    if(in)for(int c=0;c<CS;c++){int x=bx+c;if(x>=x0&&x<x1)scn[y*W+x]=save[c];} }
+  if(fon){ S3(54,vfd,0x4621,bk); fpg=bk; px0=ax; py0=ay; px1=ex; py1=ey; } }

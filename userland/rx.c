@@ -21,7 +21,8 @@ static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i
 static char*utoa(u32 v,char*o){char t[12];int n=0;do{t[n++]='0'+v%10;v/=10;}while(v);int i=0;while(n)o[i++]=t[--n];o[i]=0;return o;}
 
 enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA,T_INST,T_ERR}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
-static int W,H,PITCH; static u32*fb,*scn; static u8 font[4096];
+static int W,H,PITCH; static int fon,fpg,px0,py0,px1,py1;   // fon: 2 paginas no fb (troca sem tearing); fpg: pagina visivel; px*: retangulo sujo do quadro anterior
+static u32*fb,*scn; static u8 font[4096];
 static int cx0,cy0,cx1,cy1;                       // retangulo de recorte
 static int dx0,dy0,dx1,dy1;                        // area suja (dx1<=dx0 = limpa)
 static void damage(int x,int y,int w,int h){ int x1=x+w,y1=y+h; if(x<0)x=0; if(y<0)y=0; if(x1>W)x1=W; if(y1>H)y1=H; if(x1<=x||y1<=y)return;
@@ -38,17 +39,21 @@ static u32 th(u32 c){ if(!light||c==0||c==0xf4f4f0||c==0x202020||c==acc||isacc(c
 static void rfill(int x,int y,int w,int h,u32 c){ int x1=x+w,y1=y+h; if(x<cx0)x=cx0; if(y<cy0)y=cy0; if(x1>cx1)x1=cx1; if(y1>cy1)y1=cy1;
   if(x1>x)for(int j=y;j<y1;j++){u32*p=scn+j*W+x;unsigned n=x1-x;__asm__ volatile("rep stosl":"+D"(p),"+c"(n):"a"(c):"memory");} }
 static void fill(int x,int y,int w,int h,u32 c){ lf=c; rfill(x,y,w,h,th(c)); }
-// ---- fontes (P04): atlas de alfa 8 bits gerados por tools/mkfont.py; ASCII 32..126, s==1. Outros caracteres/escalas usam a fonte bitmap 8x16 do kernel ----
+// ---- fontes (P04/P00): atlas de subpixel LCD (3 bytes R,G,B por pixel) gerados por tools/mkfont.py; ASCII 32..126, s==1. Outros caracteres/escalas usam a fonte bitmap 8x16 do kernel ----
 extern const u8 fui[],fmono[],flogo[];
 __asm__(".pushsection .rodata\n.balign 4\n.globl fui\nfui:\n.incbin \"userland/fonte-ui.bin\"\n.globl fmono\nfmono:\n.incbin \"userland/fonte-mono.bin\"\n.globl flogo\nflogo:\n.incbin \"userland/logo.bin\"\n.popsection");
 static unsigned short fuo[96];   // deslocamento de cada glifo do UI (proporcional) dentro de fui; fuo[95]=fim
 static u32 ab(u32 d,u32 f,u32 a){ a+=a>>7; u32 rb=(((d&0xff00ff)*(256-a)+(f&0xff00ff)*a)>>8)&0xff00ff,g=(((d&0xff00)*(256-a)+(f&0xff00)*a)>>8)&0xff00; return rb|g; }
+static int lcd=1;   // suavizacao de subpixel (estilo ClearType): 1=LCD ordem RGB, 2=LCD ordem BGR, 0=cinza (media dos 3 canais)
+static u32 abc(u32 d,u32 f,u32 r,u32 g,u32 b){ r+=r>>7; g+=g>>7; b+=b>>7; return (((((d>>16&255)*(256-r)+(f>>16&255)*r)>>8)<<16)|((((d>>8&255)*(256-g)+(f>>8&255)*g)>>8)<<8)|(((d&255)*(256-b)+(f&255)*b)>>8)); }   // mistura com alfa por canal
 static u32 fcol(u32 fg){ if(!light)return fg; if(fg!=0xffffff)return th(fg); u32 b=th(lf); return (((b>>16&255)*2+(b>>8&255)*5+(b&255))/8)>150?0x15181c:0xffffff; }   // texto branco vira escuro so se o fundo pintado e claro
 static void gal(int x,int y,const u8*a,int w,u32 f){ if(y>=cy1||y+16<=cy0||x>=cx1||x+w<=cx0)return;
-  for(int r=0;r<16;r++){ int yy=y+r; if(yy<cy0||yy>=cy1)continue; u32*p=scn+yy*W; for(int c=0;c<w;c++){ int xx=x+c; if(xx<cx0||xx>=cx1)continue; u32 al=a[r*w+c]; if(al)p[xx]=al>250?f:ab(p[xx],f,al); } } }
-static int uadv(u8 ch){ if(ch<32||ch>126)return 8; if(!fuo[95]){ unsigned short o=95; for(int i=0;i<95;i++){ fuo[i]=o; o+=fui[i]*16; } fuo[95]=o; } return fui[ch-32]; }
+  for(int r=0;r<16;r++){ int yy=y+r; if(yy<cy0||yy>=cy1)continue; u32*p=scn+yy*W; const u8*q=a+r*w*3; for(int c=0;c<w;c++,q+=3){ int xx=x+c; if(xx<cx0||xx>=cx1)continue; u32 ar=q[0],ag=q[1],ab_=q[2]; if(!(ar|ag|ab_))continue;
+    if(!lcd)ar=ag=ab_=(ar+ag+ab_)/3; else if(lcd==2){ u32 t=ar; ar=ab_; ab_=t; }
+    p[xx]=(ar>250&&ag>250&&ab_>250)?f:abc(p[xx],f,ar,ag,ab_); } } }
+static int uadv(u8 ch){ if(ch<32||ch>126)return 8; if(!fuo[95]){ unsigned short o=95; for(int i=0;i<95;i++){ fuo[i]=o; o+=fui[i]*48; } fuo[95]=o; } return fui[ch-32]; }
 static void gch(int x,int y,u8 ch,u32 fg,long bg,int s){ if(x>=cx1||y>=cy1||x+8*s<=cx0||y+16*s<=cy0)return; if(bg>=0)fill(x,y,8*s,16*s,bg);
-  u32 f=fcol(fg); if(s==1&&ch>=32&&ch<=126){ gal(x,y,fmono+(ch-32)*128,8,f); return; }
+  u32 f=fcol(fg); if(s==1&&ch>=32&&ch<=126){ gal(x,y,fmono+(ch-32)*384,8,f); return; }
   const u8*g=font+ch*16; for(int r=0;r<16;r++){u8 b=g[r];if(!b)continue;for(int c=0;c<8;c++)if(b&(0x80>>c))rfill(x+c*s,y+r*s,s,s,f);} }
 static void text(int x,int y,const char*t,u32 fg,long bg,int s){
   if(s!=1){ for(;*t;t++,x+=8*s)gch(x,y,(u8)*t,fg,bg,s); return; }

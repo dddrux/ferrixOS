@@ -108,7 +108,7 @@ pub fn write(fd: u32, p: u32, len: u32) -> i32 {
                 }
             }
             Obj::Fb => {
-                let m = fb::mode().unwrap(); let (off, size) = (o.off as usize, (m.pitch * m.h) as usize);
+                let m = fb::mode().unwrap(); let (off, size) = (o.off as usize, fb::vsize() as usize);
                 if off >= size { return if done > 0 { done as i32 } else { -28 } }
                 let k = b.len().min(size - off); unsafe { core::ptr::copy_nonoverlapping(b.as_ptr(), (m.base as usize + off) as *mut u8, k) } o.off += k as u32; k as i32
             }
@@ -146,7 +146,7 @@ pub fn sendfile(out: u32, inp: u32) -> i32 {
 pub fn lseek(fd: u32, off: i32, whence: u32) -> i32 {
     let f = match get(fd) { Ok(f) => f, Err(e) => return e }; let o = f.get();
     if !matches!(o.obj, Obj::File | Obj::Dir | Obj::Fb) { return ESPIPE }
-    let size = match o.obj { Obj::File => vfs::size(&o.path).unwrap_or(0) as i64, Obj::Fb => fb::mode().map_or(0, |m| (m.pitch * m.h) as i64), _ => 0 };
+    let size = match o.obj { Obj::File => vfs::size(&o.path).unwrap_or(0) as i64, Obj::Fb => fb::mode().map_or(0, |_| fb::vsize() as i64), _ => 0 };
     let n = match whence { 0 => off as i64, 1 => o.off as i64 + off as i64, 2 => size + off as i64, _ => return EINVAL };
     if n < 0 { return EINVAL } o.off = n as u32; n as i32
 }
@@ -166,7 +166,7 @@ pub fn ioctl(fd: u32, req: u32, arg: u32) -> i32 {
                 FBIO_SETMODE => if fb::set_mode(arg & 0xFFFF, arg >> 16) { 0 } else { EINVAL },
                 FBIO_MODES => { let mut b = [0u8; 64]; for (i, (w, h)) in fb::modes().iter().take(8).enumerate() { b[i * 8..i * 8 + 4].copy_from_slice(&w.to_le_bytes()); b[i * 8 + 4..i * 8 + 8].copy_from_slice(&h.to_le_bytes()); } r(&b) }
                 FBIO_EDID => match fb::edid() { Some(e) => r(&e), None => EINVAL },
-                0x40044620 => { fb::wait_vsync(); 0 } /* FBIO_WAITFORVSYNC */, _ => ENOTTY,
+                0x40044620 => { fb::wait_vsync(); 0 } /* FBIO_WAITFORVSYNC */, 0x4621 => if fb::flip(arg) { 0 } else { EINVAL } /* troca de pagina (2 paginas) */, _ => ENOTTY,
             }
         }
         Obj::Ev(d) => {
@@ -183,7 +183,7 @@ pub fn mmap_kind(fd: u32, off: u32, len: u32) -> Result<Kind, i32> {
     let o = f.get();
     match &o.obj {
         Obj::File => { let src = vfs::cold_file(&o.path).ok_or(ENODEV)?; Ok(Kind::File(alloc::sync::Arc::new(src), off)) }
-        Obj::Fb => { let m = fb::mode().ok_or(ENODEV)?; if off.saturating_add(len) > (m.pitch * m.h + 0xFFF) & !0xFFF { return Err(EINVAL) } Ok(Kind::Phys(m.base + off)) }
+        Obj::Fb => { let m = fb::mode().ok_or(ENODEV)?; if off.saturating_add(len) > (fb::vsize() + 0xFFF) & !0xFFF { return Err(EINVAL) } Ok(Kind::Phys(m.base + off)) }
         _ => Err(ENODEV),
     }
 }

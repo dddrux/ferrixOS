@@ -102,3 +102,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P29: instalador copia o /home aos pedacos (nao congela no fim) e 4 blocos de 64 KiB por quadro. Compila; nao testado.
 - P30: sistema instalado reiniciava em loop no 2133. Suspeita: EHCI ligava no boot pelo HD. Agora so com `usbnativo`. Disco com marca FXIN inicia no QEMU; causa nao confirmada no hardware.
 - fix instalador (VIS): sistema instalado nao bootava (tela preta + reinicio): o instalador zerava as entradas extras da MBR, apagando `ksect` (bytes 508..510, dentro da 4a entrada) e o boot carregava 0 setores do kernel. Agora `installer.rs` salva/restaura esses 2 bytes. Reparo de disco ja instalado: copiar os bytes 508..510 do MBR do pendrive live. NAO compilado (sem rust-src): rode `make -s`.
+- P00 (VIS): fontes LCD (rx.c gal/abc, mkfont.py). rx testado no QEMU 1280x720; tearing/QEMU-DISPI pendentes (kernel nao compilado aqui).
+- P01 (VIS): tearing/QEMU 1280x720 (fb.rs dispi_pages, flip; desenho.c blit). fb.rs so passou cargo check com stubs; kernel NAO compilado/testado.

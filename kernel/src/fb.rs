@@ -36,13 +36,13 @@ pub fn set_wallpaper(w: usize, h: usize, pixels: &[u32]) -> Result<(), &'static 
     s.wallpaper=bg; redraw(); Ok(())
 }
 pub fn clear_wallpaper() { st().wallpaper.clear(); redraw(); }
-use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 static VSYNC: AtomicU8 = AtomicU8::new(0); // 0 nao testado, 1 ok, 2 sem resposta
 static WC: AtomicU8 = AtomicU8::new(0);    // 0 nao testado, 1 ligado, 2 CPU sem PAT
 /// Framebuffer em write-combining: troca a entrada 1 do PAT (WT, que o kernel nao usa) por WC. So vale para o mapeamento do fb.
 pub fn wc_for(phys: u32) -> bool {
     let Some(m) = mode() else { return false };
-    if phys < m.base || phys - m.base >= m.pitch * m.h { return false }
+    if phys < m.base || phys - m.base >= vsize() { return false }
     if WC.load(Relaxed) == 0 {
         let pat = unsafe { core::arch::x86::__cpuid(1) }.edx & (1 << 16) != 0;
         if pat { unsafe {
@@ -55,11 +55,51 @@ pub fn wc_for(phys: u32) -> bool {
     WC.load(Relaxed) == 1
 }
 /// Espera o inicio do retraco vertical (VGA input status 1, porta 0x3DA, bit 3). Se a placa nao responde, desiste e nao tenta mais.
+/// Antes cedia a CPU a cada 32 leituras: se outra tarefa ficava com a CPU por 10 ms a borda passava e o blit comecava no meio do quadro (tearing).
+/// Agora o periodo do quadro e medido com o TSC (`pit::micros`): dorme ate ~2,5 ms antes da proxima borda prevista e so depois le a porta sem ceder a CPU.
+static LAST: AtomicU32 = AtomicU32::new(0);    // micros (32 bits, com wrap) da ultima borda vista
+static PERIOD: AtomicU32 = AtomicU32::new(0);  // periodo medido do quadro em us (0 = ainda nao medido)
 pub fn wait_vsync() {
     if VSYNC.load(Relaxed) == 2 { return }
-    // cede a CPU a cada 32 leituras da porta: antes o kernel ficava ~15 ms parado por quadro e o emulador (outra tarefa) nao rodava nesse tempo
-    let wait = |on: bool| (0..100_000u32).any(|i| { if i & 31 == 31 { crate::task::yield_now() } (unsafe { crate::arch::inb(0x3DA) } & 8 != 0) == on });
-    VSYNC.store(if wait(false) && wait(true) { 1 } else { 2 }, Relaxed);
+    let vb = || (unsafe { crate::arch::inb(0x3DA) } & 8) != 0;
+    let (last, per) = (LAST.load(Relaxed), PERIOD.load(Relaxed));
+    if per != 0 && last != 0 {
+        let el = (crate::pit::micros() as u32).wrapping_sub(last); let nxt = per - el % per;
+        if nxt > 3500 { crate::task::sleep_us(((nxt - 2500).min(11_000)) as u64) }
+    } else { crate::task::yield_now() }
+    let spin = |on: bool, max: u32| (0..max).any(|_| vb() == on);
+    let ok = spin(false, 60_000) && spin(true, 400_000);
+    VSYNC.store(if ok { 1 } else { 2 }, Relaxed);
+    if !ok { return }
+    let t = crate::pit::micros() as u32;
+    if last != 0 {
+        let d = t.wrapping_sub(last); let n = if per == 0 { 1 } else { (d + per / 2) / per };
+        if (1..=8).contains(&n) { let p = d / n; if p > 10_000 && p < 40_000 { PERIOD.store(if per == 0 { p } else { (per * 7 + p) / 8 }, Relaxed) } }
+    }
+    LAST.store(t, Relaxed);
+}
+// ---- 2 paginas (QEMU/Bochs VGA): o rx desenha na pagina escondida e troca por Y_OFFSET (instantaneo, sem tearing) ----
+static FLIP: AtomicU8 = AtomicU8::new(0);  // 1 = fb com altura virtual 2*h
+static PAGE: AtomicU8 = AtomicU8::new(0);  // pagina visivel (0 ou 1); o console do kernel desenha nela
+fn dispi(i: u16, v: u16) { unsafe { crate::arch::outw(0x1CE, i); crate::arch::outw(0x1CF, v) } }
+fn dispi_rd(i: u16) -> u16 { unsafe { crate::arch::outw(0x1CE, i); crate::arch::inw(0x1CF) } }
+fn bochs() -> bool { dispi_rd(0) & 0xFFF0 == 0xB0C0 }
+/// Programa o modo m.w x m.h x 32 direto nos registradores Bochs VBE (pitch = w*4, sem depender da lista de modos da BIOS) com 2 paginas se a VRAM der.
+fn dispi_pages(m: &mut Mode) -> bool {
+    FLIP.store(0, Relaxed); PAGE.store(0, Relaxed);
+    if !bochs() || m.w == 0 || m.h == 0 || m.w > 4096 || m.h > 2048 { return false }
+    let two = dispi_rd(0xA) as u32 * 65536 >= m.w * 4 * m.h * 2;
+    for &(i, v) in &[(4u16, 0u16), (3, 32), (1, m.w as u16), (2, m.h as u16), (5, 0), (6, m.w as u16), (7, if two { m.h * 2 } else { m.h } as u16), (8, 0), (9, 0), (4, 0xC1)] { dispi(i, v) }   // 0xC1 = ligado + LFB + sem limpar a VRAM
+    m.pitch = m.w * 4; FLIP.store(two as u8, Relaxed); true
+}
+pub fn pages() -> u32 { if FLIP.load(Relaxed) == 1 { 2 } else { 1 } }
+/// Tamanho visivel do fb em bytes (todas as paginas): limite de mmap/write/lseek.
+pub fn vsize() -> u32 { mode().map_or(0, |m| m.pitch * m.h * pages()) }
+/// Mostra a pagina `p` (ioctl 0x4621). Falha se o fb nao tem 2 paginas.
+pub fn flip(p: u32) -> bool {
+    let Some(m) = mode() else { return false };
+    if FLIP.load(Relaxed) != 1 || p > 1 { return false }
+    dispi(9, (p * m.h) as u16); PAGE.store(p as u8, Relaxed); true
 }
 pub fn info() -> String {
     let st = |v: &AtomicU8, no: &'static str| match v.load(Relaxed) { 0 => "nao testado (rode startx antes)", 1 => "ok", _ => no };
@@ -153,10 +193,10 @@ pub fn set_mode(w: u32, h: u32) -> bool {
     let list = list_modes();
     let Some(&(n, mut m)) = list.iter().find(|(_, m)| m.w == w && m.h == h) else { return false };
     if vbe(0x4F02, n | 0x4000, 0, 0).is_none() {
-        if let Some(&(old, _)) = list.iter().find(|(_, o)| o.w == s.m.w && o.h == s.m.h) { let _ = vbe(0x4F02, old | 0x4000, 0, 0); redraw() }
+        if let Some(&(old, _)) = list.iter().find(|(_, o)| o.w == s.m.w && o.h == s.m.h) { let _ = vbe(0x4F02, old | 0x4000, 0, 0); let mut o = s.m; dispi_pages(&mut o); redraw() }
         return false
     }
-    real_pitch(&mut m);
+    real_pitch(&mut m); dispi_pages(&mut m);
     s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
     let (cw, ch) = (GW * s.scale, GH * s.scale);
     s.w = m.w as usize / cw; s.h = m.h as usize / ch;
@@ -171,6 +211,8 @@ pub fn init() {
     let Some((n, mut m)) = find_mode() else { kprintln!("fb: sem modo VBE 32 bpp utilizavel, ficando em modo texto"); return };
     if vbe(0x4F02, n | 0x4000, 0, 0).is_none() { kprintln!("fb: BIOS recusou o modo {:#x}", n); return }
     real_pitch(&mut m);
+    if bochs() && (m.w, m.h) != (1280, 720) { m.w = 1280; m.h = 720 }   // QEMU: sempre 1280x720 (os registradores aceitam qualquer resolucao)
+    if dispi_pages(&mut m) { kprintln!("fb: Bochs VBE {}x{} pitch {} paginas {}", m.w, m.h, m.pitch, pages()) }
     s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
     let (cw, ch) = (GW * s.scale, GH * s.scale);
     s.w = m.w as usize / cw; s.h = m.h as usize / ch;                                  // console de tela cheia (160x48 em 1280x768)
@@ -190,7 +232,7 @@ pub fn disable() {
     s.w = W0; s.h = H0;
 }
 
-fn row_ptr(y: usize) -> *mut u32 { let s = st(); (s.m.base as usize + y * s.m.pitch as usize) as *mut u32 }
+fn row_ptr(y: usize) -> *mut u32 { let s = st(); (s.m.base as usize + (PAGE.load(Relaxed) as usize * s.m.h as usize + y) * s.m.pitch as usize) as *mut u32 }
 /// Preenche por linha com `rep stosd` (antes: 1 `write_volatile` por pixel).
 fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { if w == 0 || crate::accel::fill(x, y, w, h, c) { return } for j in y..y + h { let p = unsafe { row_ptr(j).add(x) }; unsafe { core::arch::asm!("rep stosd", inout("ecx") w => _, inout("edi") p => _, in("eax") c, options(nostack, preserves_flags)) } } }
 /// Retangulo cortado na tela (para o gerenciador de login, `dm`).

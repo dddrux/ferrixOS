@@ -109,7 +109,8 @@ int cmain(void){
   u8 v[160],f[68]; if(S3(54,fb0,0x4600,v)<0||S3(54,fb0,0x4602,f)<0)return 2;
   W=*(int*)(v+0);H=*(int*)(v+4); int bpp=*(int*)(v+24); PITCH=*(int*)(f+44); if(bpp!=32)return 3;
   if(S3(54,fb0,0x46F0,font)<0)return 4;
-  fb=(u32*)sc(192,0,PITCH*H,3,1,fb0,0); if((long)fb<0&&(long)fb>-4096)return 5;
+  fon=S3(54,fb0,0x4621,0)>=0; fpg=0; px0=py0=0; px1=W; py1=H;   // 2 paginas se o kernel oferece (QEMU/Bochs)
+  fb=(u32*)sc(192,0,PITCH*H*(fon?2:1),3,1,fb0,0); if((long)fb<0&&(long)fb>-4096)return 5;
   scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0); if((long)scn<0&&(long)scn>-4096)return 6;
   long ke=S2(5,"/dev/input/event0",0),me=S2(5,"/dev/input/event1",0);
   ilive=S3(500,2,0,0)==1;

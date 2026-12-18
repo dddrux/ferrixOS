@@ -139,6 +139,7 @@ int ferrix_main(int* sp) {
 	} else {
 		uint32_t v[40], f[17];
 		int ffd = sc(5, "/dev/fb0", 2, 0);
+		if (ffd >= 0) sc(54, ffd, 0x4621, 0);   /* o rx pode estar mostrando a pagina 1: aqui se desenha na 0 */
 		if (ffd < 0 || sc(54, ffd, 0x4600, v) < 0 || sc(54, ffd, 0x4602, f) < 0 || v[6] != 32) die("gba: sem /dev/fb0 de 32 bpp\n");
 		pitch = f[11];
 		int m = sc6(192, 0, pitch * v[1], 3, 1, ffd);

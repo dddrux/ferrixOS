@@ -56,13 +56,13 @@ static Modo mconf; static long ms(void);
 #define ERRP(p) ((long)(p)<0&&(long)(p)>-4096)
 static int mode_set(int nw,int nh){ u8 v[160],f[68]; int ow=W,oh=H,op=PITCH;
   if(nw==W&&nh==H)return 1;
-  S2(91,fb,op*oh); S2(91,scn,ow*oh*4); if(bgb){S2(91,bgb,ow*oh*4);bgb=0;}
+  S2(91,fb,op*oh*(fon?2:1)); S2(91,scn,ow*oh*4); if(bgb){S2(91,bgb,ow*oh*4);bgb=0;}
   int ok=S3(54,vfd,0x46F1,nw|(nh<<16))>=0;
   for(int t=0;;t++){ // falhou em consultar/mapear: volta ao modo anterior
-    if(S3(54,vfd,0x4600,v)>=0&&S3(54,vfd,0x4602,f)>=0){ W=*(int*)v; H=*(int*)(v+4); PITCH=*(int*)(f+44);
-      fb=(u32*)sc(192,0,PITCH*H,3,1,vfd,0); scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0);
+    if(S3(54,vfd,0x4600,v)>=0&&S3(54,vfd,0x4602,f)>=0){ W=*(int*)v; H=*(int*)(v+4); PITCH=*(int*)(f+44); fon=S3(54,vfd,0x4621,0)>=0; fpg=0; px0=py0=0; px1=W; py1=H;
+      fb=(u32*)sc(192,0,PITCH*H*(fon?2:1),3,1,vfd,0); scn=(u32*)sc(192,0,W*H*4,3,0x22,-1,0);
       if(!ERRP(fb)&&!ERRP(scn))break;
-      if(!ERRP(fb))S2(91,fb,PITCH*H); if(!ERRP(scn))S2(91,scn,W*H*4); }
+      if(!ERRP(fb))S2(91,fb,PITCH*H*(fon?2:1)); if(!ERRP(scn))S2(91,scn,W*H*4); }
     if(t)S1(1,7); // nem o modo anterior mapeia: encerra a sessao
     ok=0; S3(54,vfd,0x46F1,ow|(oh<<16)); }
   dx0=dy0=dx1=dy1=0; menu_open=0; // a area suja antiga pode ser maior que a tela nova
@@ -107,5 +107,5 @@ static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   if(mconf.on)modo_desenha();
   if(sn.on)senha_desenha();
   if(pwr)fill(0,0,W,H,0);
-  S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC
+  if(!fon)S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC (com 2 paginas a troca e atomica e nao precisa esperar)
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }
