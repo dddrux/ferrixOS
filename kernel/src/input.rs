@@ -2,7 +2,7 @@
 //! (IRQ1) e o mouse segue o protocolo de 3 bytes (IRQ12). So enfileira eventos enquanto alguem tem o dispositivo aberto.
 use crate::{arch::{inb, io_wait, outb}, idt, pic, pit, sync::IrqLock};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use kcore::{evdev::{self, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, EV_KEY, EV_REL, EV_SYN, REL_X, REL_Y}, ring::Ring};
+use kcore::{evdev::{self, ABS_X, ABS_Y, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, EV_ABS, EV_KEY, EV_REL, EV_SYN, REL_WHEEL, REL_X, REL_Y}, ring::Ring};
 
 type Q = Ring<[u8; 16], 256>;
 static QS: [IrqLock<Q>; 2] = [IrqLock::new(Q::new()), IrqLock::new(Q::new())];
@@ -11,6 +11,59 @@ static HAS_MOUSE: AtomicBool = AtomicBool::new(false);
 struct Ms { pkt: [u8; 3], n: usize, btn: u8 }
 static MS: IrqLock<Ms> = IrqLock::new(Ms { pkt: [0; 3], n: 0, btn: 0 });
 static E0: AtomicBool = AtomicBool::new(false);
+static VM: AtomicBool = AtomicBool::new(false);   // mouse absoluto (vmmouse) ligado: o ponteiro do hospedeiro e o do Ferrix sao o mesmo
+
+// Canal VMware (porta 0x5658) do QEMU: `in eax,dx` com eax=magico, ecx=comando. Em asm porque o LLVM nao deixa usar ebx em asm!.
+// void ferrix_vmport(u32 r[4])  r = eax ebx ecx edx (entra e sai)
+core::arch::global_asm!(r#"
+.text
+.globl ferrix_vmport
+ferrix_vmport:
+    pushl %ebx
+    pushl %esi
+    movl 12(%esp), %esi
+    movl 0(%esi), %eax
+    movl 4(%esi), %ebx
+    movl 8(%esi), %ecx
+    movl 12(%esi), %edx
+    inl (%dx), %eax
+    movl %eax, 0(%esi)
+    movl %ebx, 4(%esi)
+    movl %ecx, 8(%esi)
+    movl %edx, 12(%esi)
+    popl %esi
+    popl %ebx
+    ret
+"#, options(att_syntax));
+extern "C" { fn ferrix_vmport(r: *mut [u32; 4]); }
+const VM_MAGIC: u32 = 0x564D_5868; const VM_DATA: u32 = 39; const VM_STATUS: u32 = 40; const VM_COMMAND: u32 = 41;
+fn vmp(cmd: u32, arg: u32) -> [u32; 4] { let mut r = [VM_MAGIC, arg, cmd, 0x5658]; unsafe { ferrix_vmport(&mut r) } r }
+/// Liga o mouse absoluto do QEMU (`-machine vmport=on`). false (e nada muda) em hardware real ou sem vmport: fica o PS/2 relativo.
+fn vm_enable() -> bool {
+    if !crate::bochs::present() { return false }                              // so tenta dentro do QEMU
+    let v = vmp(10, 0xFFFF_FFFF); if v[1] != VM_MAGIC || v[0] == 0xFFFF_FFFF { return false }
+    vmp(VM_COMMAND, 0x4541_4552);                                            // READ_ID
+    let s = vmp(VM_STATUS, 0)[0];
+    if s >> 16 == 0xFFFF || s & 0xFFFF == 0 || vmp(VM_DATA, 1)[0] != 0x3442_554A { vmp(VM_COMMAND, 0xF5); return false }
+    vmp(VM_COMMAND, 0x5342_4152); true                                       // REQUEST_ABSOLUTE
+}
+/// Esvazia a fila do vmmouse (pacotes de 4 palavras: botoes, x, y, roda) e vira eventos evdev ABS. Interrupcoes desligadas.
+fn vm_drain() {
+    for _ in 0..64 {
+        let s = vmp(VM_STATUS, 0)[0];
+        if s >> 16 != 0 { VM.store(false, Ordering::Relaxed); return }       // QEMU desligou o vmmouse: volta ao PS/2
+        if s & 0xFFFF < 4 { return }
+        let d = vmp(VM_DATA, 4);
+        let (b, x, y, z) = (d[0], d[1].min(0xFFFF) as i32, d[2].min(0xFFFF) as i32, d[3] as i32);
+        let btn = ((b & 0x20 != 0) as u8) | (((b & 0x10 != 0) as u8) << 1) | (((b & 0x08 != 0) as u8) << 2);
+        MS.lock(|m| {
+            push(1, EV_ABS, ABS_X, x); push(1, EV_ABS, ABS_Y, y);
+            if z != 0 { push(1, EV_REL, REL_WHEEL, -z) }
+            for (bit, code) in [(1u8, BTN_LEFT), (2, BTN_RIGHT), (4, BTN_MIDDLE)] { if (btn ^ m.btn) & bit != 0 { push(1, EV_KEY, code, (btn & bit != 0) as i32) } }
+            m.btn = btn; push(1, EV_SYN, 0, 0);
+        });
+    }
+}
 
 fn push(dev: usize, ty: u16, code: u16, val: i32) {
     if OPEN[dev].load(Ordering::Relaxed) == 0 { return }
@@ -52,6 +105,7 @@ pub fn init() {
     }
     let ok = mouse_cmd(0xF6) && mouse_cmd(0xF4);
     HAS_MOUSE.store(ok, Ordering::Relaxed);
+    if ok && vm_enable() { VM.store(true, Ordering::Relaxed) }
     idt::set_irq_handler(12, service);
     pic::unmask(12);
 }
@@ -59,6 +113,7 @@ pub fn init() {
 /// Le um byte pendente do i8042 e entrega ao teclado ou ao mouse. Chamada pelas IRQ1/IRQ12 e pelo timer: se uma borda de IRQ
 /// se perder, o byte preso no controlador travaria os dois dispositivos para sempre. So chamar com interrupcoes desligadas.
 pub fn service() {
+    if VM.load(Ordering::Relaxed) { vm_drain() }
     let st = unsafe { inb(0x64) };
     if st & 1 == 0 { return }
     let b = unsafe { inb(0x60) };
@@ -70,6 +125,7 @@ fn mouse_byte(b: u8) {
         m.pkt[m.n] = b; m.n += 1;
         if m.n < 3 { return }
         m.n = 0;
+        if VM.load(Ordering::Relaxed) { return }                                   // pacote PS/2 falso so para acordar o driver: os dados vem do vmmouse
         let p = m.pkt; if p[0] & 0xC0 != 0 { return }                              // overflow: descarta
         let dx = p[1] as i32 - ((p[0] as i32) << 4 & 0x100); let dy = p[2] as i32 - ((p[0] as i32) << 3 & 0x100);
         if dx != 0 { push(1, EV_REL, REL_X, dx) } if dy != 0 { push(1, EV_REL, REL_Y, -dy) }

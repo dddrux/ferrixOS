@@ -9,6 +9,7 @@ Requisitos: rustc ≥1.75 com `RUSTC_BOOTSTRAP=1` (Makefile já exporta) + `rust
 | `make -s 2>&1 \| tail -20` | build boot+kernel+.ko → `out/ferrix.img` | médio |
 | `make userland` | `userland/rx.c` → `rx.elf` → `kernel/src/rx.elf` (rebuilde o kernel depois) | baixo |
 | `make run` | QEMU, serial no terminal, 128 MiB | interativo |
+| `./teste.sh [LxA] [--ram MB] [--sem-kvm] [--sdl]` | QEMU 1280x720 (padrao), janela redimensionavel: o desktop acompanha o tamanho (EDID); Ajustes > Personalizar > Janela do QEMU liga/desliga | interativo |
 | `make test-image` | imagem com `qemu-exit` | médio |
 | `make test 2>&1 \| tail -15` | [1] kcore [2] build sem warning [3] QEMU 16/128/1024/3800 MiB + teclado | **alto — só no fim** |
 | `sudo tools/gravar-usb.sh /dev/sdX` ou `./install.sh` | grava pendrive (APAGA!) | — |

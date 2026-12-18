@@ -1,5 +1,6 @@
 //! Linux evdev (`/dev/input/eventN`): struct input_event (i386), codigos de tecla a partir do scancode set 1 e bitmaps de capacidades (EVIOCG*).
-pub const EV_SYN: u16 = 0; pub const EV_KEY: u16 = 1; pub const EV_REL: u16 = 2;
+pub const EV_SYN: u16 = 0; pub const EV_KEY: u16 = 1; pub const EV_REL: u16 = 2; pub const EV_ABS: u16 = 3;
+pub const ABS_X: u16 = 0; pub const ABS_Y: u16 = 1;   // absoluto: 0..=65535 (vmmouse do QEMU)
 pub const REL_X: u16 = 0; pub const REL_Y: u16 = 1; pub const REL_WHEEL: u16 = 8;
 pub const BTN_LEFT: u16 = 0x110; pub const BTN_RIGHT: u16 = 0x111; pub const BTN_MIDDLE: u16 = 0x112;
 pub const KIND_KBD: u8 = 0; pub const KIND_MOUSE: u8 = 1;

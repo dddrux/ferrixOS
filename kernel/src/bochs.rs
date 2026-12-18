@@ -7,6 +7,8 @@ use core::ptr::read_volatile;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 static BAR2: AtomicU32 = AtomicU32::new(0);   // 0 = nao testado, 1 = indisponivel, outro = base do MMIO
 fn find() -> Option<(u8, u8, u8)> { (0..32u8).find(|&d| pci::read32(0, d, 0, 0) == 0x1111_1234).map(|d| (0, d, 0)) }
+/// Ha VGA do QEMU (Bochs/stdvga)? So la o mouse absoluto (vmmouse) e tentado.
+pub fn present() -> bool { find().is_some() }
 /// Registrador DISPI `i` (0 = id, 0xA = VRAM em blocos de 64 KiB).
 fn dispi_rd(i: u16) -> u16 { unsafe { outw(0x1CE, i); inw(0x1CF) } }
 /// Tamanho da VRAM em bytes.
@@ -26,4 +28,4 @@ pub fn edid() -> Option<[u8; 128]> {
     if e[1] == 0xFF { Some(e) } else { None }
 }
 /// Resolucao que acompanha a janela (preferida do EDID, ajustada a VRAM), ou None sem EDID valido.
-pub fn wanted() -> Option<(u32, u32)> { let (w, h) = kcore::edid::preferred(&edid()?)?; kcore::edid::fit(w, h, vram() / 2) }
+pub fn wanted() -> Option<(u32, u32)> { let (w, h) = kcore::edid::preferred(&edid()?)?; kcore::edid::fit_win(w, h, vram() / 2) }

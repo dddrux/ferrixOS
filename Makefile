@@ -31,10 +31,17 @@ $(OUT)/ferrix.img: FORCE userland
 	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ @rx=userland/rx.elf $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
-# janela do QEMU: gtk sem zoom = pixels 1:1 (nada de borrao) e a resolucao do guest segue o tamanho da janela (EDID)
-QDISP ?= gtk,zoom-to-fit=off
+# janela do QEMU: a resolucao do guest segue o tamanho da janela (EDID, 800x600..1280x720). zoom-to-fit=on e o que deixa ENCOLHER a janela
+# (com =off o gtk trava o tamanho minimo no da tela do guest); como o guest acompanha a janela, fica 1:1 sem borrao
+QDISP ?= gtk,zoom-to-fit=on
 # KVM se houver (muito mais rapido), senao TCG; `make run QACC=` desliga
 QACC ?= -accel kvm -accel tcg
+QRAM ?= 128
+# VGA do QEMU: edid=on faz o QEMU avisar o tamanho da janela ao guest (xres/yres = tamanho inicial); teste.sh passa 1280x720
+QVGA ?= VGA,edid=on,vgamem_mb=64
+QEXTRA ?=
+# vmport=on: mouse absoluto (vmmouse): o ponteiro do hospedeiro e o do Ferrix andam juntos, sem Ctrl+Alt+G
+QMACH ?= -machine vmport=on
 test-image: KFEATURES = --features qemu-exit
 test-image: $(OUT)/ferrix.img
 
@@ -49,7 +56,7 @@ run: all gba-bin xrandr f3d
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/f3ddemo
-	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m 128 -device VGA,edid=on,vgamem_mb=64 $(QACC)
+	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
 publicar: all

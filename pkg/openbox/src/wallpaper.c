@@ -98,13 +98,20 @@ static int render_jogo(void){ if(!nz||menu_open||mconf.on||pwr)return 0; Win*w=&
 static void senha_desenha(void){ int x=W/2-200,y=H/2-55; char m[64]; for(int i=0;i<sn.n;i++)m[i]='*'; m[sn.n]=0;
   fill(x,y,400,110,0x2b303b); text(x+12,y+10,"Senha da rede",0xffffff,-1,1); text(x+150,y+10,sn.ssid,0x7fd0ff,-1,1);
   fill(x+12,y+36,376,26,0x11151c); text(x+18,y+41,m,0xffffff,-1,1); text(x+12,y+80,"Enter conecta (min. 8) - Esc cancela",0x9aa4b2,-1,1); }
+static void dpaste(void){ if(dck<0||!ws[dck].used||!dcache)return; Win*w=&ws[dck]; int y0=w->y>cy0?w->y:cy0,y1=w->y+dch<cy1?w->y+dch:cy1,x0=w->x>cx0?w->x:cx0,x1=w->x+dcw<cx1?w->x+dcw:cx1; if(x1<=x0)return;
+  for(int y=y0;y<y1;y++){ u32*d=scn+y*W+x0,*s=dcache+(y-w->y)*dcw+(x0-w->x); unsigned n=x1-x0; __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(n)::"memory"); } }
 static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   if(render_jogo())return;
   for(int y=dy0;y<dy1;y++){ if(wp&&bgb){ u32*d=scn+y*W+cx0,*sr=bgb+y*W+cx0; unsigned n=cx1-cx0; __asm__ volatile("rep movsl":"+D"(d),"+S"(sr),"+c"(n)::"memory"); } else { u32 c=0x1a2a44+((y*0x20/H)<<8)+((y*0x30/H)); fill(0,y,W,1,c); } }
-  for(int k=0;k<ND;k++){ if(!DOK(k))continue; int x=dpx[k],y=dpy[k],lx=x+16-txw(dlb[k])/2; if(k==3)dtrash(x,y); else icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,txw(dlb[k])+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
-  for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); sl_draw(); if(menu_open)draw_menu();
+  for(int k=0;k<ND;k++){ if(!DOK(k))continue; int x=dpx[k],y=dpy[k],lx=x+16-txw(dlb[k])/2; icon32(x,y,dic[k]); lf=acc; if(k==dsel)fill(lx-2,y+34,txw(dlb[k])+4,16,acc); else text(lx+1,y+37,dlb[k],0x000000,-1,1); text(lx,y+36,dlb[k],0xffffff,-1,1); }
+  for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min&&i!=dck)draw_win(i);} dpaste(); draw_panel(); sl_draw(); if(menu_open)draw_menu();
   if(mconf.on)modo_desenha();
   if(sn.on)senha_desenha();
   if(pwr)fill(0,0,W,H,0);
-  if(!fon&&(dx1-dx0)*(dy1-dy0)>W*H/8)S3(54,vfd,0x40044620,0);   /* so areas grandes esperam o vsync: cursor/hover/texto nao precisam (a espera gira em inb(0x3DA), lento no VIA) */ // FBIO_WAITFORVSYNC (com 2 paginas a troca e atomica e nao precisa esperar)
+  if(!fon&&dck<0&&(dx1-dx0)*(dy1-dy0)>W*H/8)S3(54,vfd,0x40044620,0);   /* so areas grandes esperam o vsync: cursor/hover/texto nao precisam (a espera gira em inb(0x3DA), lento no VIA) */ // FBIO_WAITFORVSYNC (com 2 paginas a troca e atomica e nao precisa esperar)
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }
+static void dend(void){ if(dck<0)return; int k=dck; dck=-1; if(dcache){ S2(91,dcache,dcw*dch*4); dcache=0; } if(ws[k].used)wdamage(k); }
+static void dcap(int i){ Win*w=&ws[i]; dck=-1; if(!nz||zo[nz-1]!=i||w->min||w->max||w->type==T_GBA||menu_open||mconf.on||pwr||sn.on||w->x<0||w->y<0||w->x+w->w>W||w->y+w->h>H-PH||w->w*w->h<20000)return;
+  render(); u32*c=(u32*)sc(192,0,w->w*w->h*4,3,0x22,-1,0); if((long)c<0&&(long)c>-4096)return;
+  for(int y=0;y<w->h;y++){ u32*d=c+y*w->w,*s=scn+(w->y+y)*W+w->x; unsigned n=w->w; __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(n)::"memory"); }
+  dcache=c; dcw=w->w; dch=w->h; dck=i; }

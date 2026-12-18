@@ -66,3 +66,5 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 - 58 — area de trabalho: Lixeira e Instalador na grade de icones
 - 59 — correcao: rx.elf menor (pacote de dados passava do limite)
 - 61 — HP 2133: vsync so em area suja grande (menos CPU no mouse/hover)
+- 62 — visual: sem sublinhados azuis, Personalizar, cantos suaves, arrasto rapido, icones BeOS
+- 63 — teste.sh: QEMU 1280x720 redimensionavel, desktop acompanha a janela

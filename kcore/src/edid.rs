@@ -15,12 +15,20 @@ pub fn fit(w: u32, h: u32, vram: u32) -> Option<(u32, u32)> {
     while w * h * 4 > vram { if w <= MIN_W || h <= MIN_H { return None } w = (w - 8).max(MIN_W); h = h.saturating_sub(6).max(MIN_H) }
     Some((w, h))
 }
+/// Janela do QEMU (teste.sh): a resolucao acompanha a janela, mas so entre 800x600 e 1280x720.
+pub const WIN_MIN: (u32, u32) = (800, 600); pub const WIN_MAX: (u32, u32) = (1280, 720);
+pub fn fit_win(w: u32, h: u32, vram: u32) -> Option<(u32, u32)> { fit(w.clamp(WIN_MIN.0, WIN_MAX.0), h.clamp(WIN_MIN.1, WIN_MAX.1), vram) }
 #[cfg(test)] mod tests {
     use super::*;
     fn mk(w: u32, h: u32) -> [u8; 128] {
         let mut e = [0u8; 128]; e[1..7].fill(0xFF); e[54] = 1;
         e[56] = w as u8; e[58] = ((w >> 8) as u8) << 4; e[59] = h as u8; e[61] = ((h >> 8) as u8) << 4;
         let s = e[..127].iter().fold(0u8, |a, &b| a.wrapping_add(b)); e[127] = 0u8.wrapping_sub(s); e
+    }
+    #[test] fn janela_800x600_a_1280x720() {
+        let v = 64 << 20;
+        assert_eq!(fit_win(400, 300, v), Some((800, 600))); assert_eq!(fit_win(1920, 1080, v), Some((1280, 720)));
+        assert_eq!(fit_win(1000, 650, v), Some((1000, 650))); assert_eq!(fit_win(1003, 900, v), Some((1000, 720)));
     }
     #[test] fn le_resolucao() { assert_eq!(preferred(&mk(1366, 768)), Some((1366, 768))); assert_eq!(preferred(&mk(1920, 1080)), Some((1920, 1080))) }
     #[test] fn rejeita_ruim() {

@@ -1,4 +1,4 @@
-// gerado por tools/mkicons.py (tema Adwaita). Nao edite.
+// gerado por tools/mkicons.py (tema BeOS R5). Nao edite.
 #define ICON_PX 16
 #define IC_TERM 0
 #define IC_FILES 1
@@ -31,13 +31,17 @@
 #define IC_GAME 28
 #define IC_DISK 29
 #define IC_NEXT 30
-#define IC_VOLH 31
-#define IC_VOLM 32
-#define IC_VOLL 33
-#define IC_VOLX 34
-#define IC_DOWN 35
-#define IC_N 36
+#define IC_REBOOT 31
+#define IC_SCREEN 32
+#define IC_TRASH 33
+#define IC_VOLH 34
+#define IC_VOLM 35
+#define IC_VOLL 36
+#define IC_VOLX 37
+#define IC_DOWN 38
+#define IC_N 39
 #define IC32_HOME 0
 #define IC32_TERM 1
 #define IC32_NOTES 2
 #define IC32_INST 3
+#define IC32_TRASH 4

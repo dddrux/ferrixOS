@@ -80,7 +80,7 @@ static void mouse_move(int dx,int dy){ mx+=dx;my+=dy;if(mx<0)mx=0;if(my<0)my=0;i
   if(drag==4){ sl_drag(); return; }
   if(drag==3){ int k=dwin,nx=mx-dox,ny=my-doy; if(nx<16)nx=16; if(ny<0)ny=0; if(nx>W-48)nx=W-48; if(ny>H-PH-52)ny=H-PH-52;
     if(nx!=dpx[k]||ny!=dpy[k]){ ddmg(k); dpx[k]=nx;dpy[k]=ny; ddmg(k); dk=-1; dmv=1; } menu_hover(); return; }
-  if(drag&&ws[dwin].used){ Win*w=&ws[dwin]; wdamage(dwin); if(drag==1){w->x=mx-dox;w->y=my-doy;if(w->y<0)w->y=0;if(w->y>H-PH-TH)w->y=H-PH-TH;} else { int ddx=mx-rmx,ddy=my-rmy,nx=rzx,ny=rzy,nw=rzw,nh=rzh;
+  if(drag&&ws[dwin].used){ Win*w=&ws[dwin]; if(drag==1&&dck!=dwin)dcap(dwin); wdamage(dwin); if(drag==1){w->x=mx-dox;w->y=my-doy;if(w->y<0)w->y=0;if(w->y>H-PH-TH)w->y=H-PH-TH;} else { int ddx=mx-rmx,ddy=my-rmy,nx=rzx,ny=rzy,nw=rzw,nh=rzh;
       int mw,mh; minsz(w,&mw,&mh);
       if(rzm&2)nw=rzw+ddx; if(rzm&1)nw=rzw-ddx; if(nw<mw)nw=mw; if(rzm&1){ nx=rzx+rzw-nw; if(nx<0){nx=0;nw=rzx+rzw;} } else if(nx+nw>W)nw=W-nx; if(nw<mw)nw=mw;
       if(rzm&8)nh=rzh+ddy; if(rzm&4)nh=rzh-ddy; if(nh<mh)nh=mh; if(rzm&4){ ny=rzy+rzh-nh; if(ny<0){ny=0;nh=rzy+rzh;} } else if(ny+nh>H-PH)nh=H-PH-ny; if(nh<mh)nh=mh;
@@ -105,6 +105,8 @@ static void key_ev(int code,int val){
   else if(val==1){ key_act(code); hkey=code; hnext=(int)ms()+rep_delay; if(code!=15&&code!=62&&code!=59)return; hkey=0; }
   if(val==0&&code==hkey)hkey=0; }
 
+static int abp,abx,aby; // mouse absoluto (vmmouse do QEMU, evdev EV_ABS 0..65535): o ponteiro cai onde o do hospedeiro esta
+static void abs_apply(void){ if(!abp)return; abp=0; int nx=(int)((long)abx*(W-1)/65535),ny=(int)((long)aby*(H-1)/65535); if(nx!=mx||ny!=my)mouse_move(nx-mx,ny-my); }
 int cmain(void){
   kinit(); uid_=(int)S0(24); long fb0=S2(5,"/dev/fb0",2); if(fb0<0)return 1; vfd=fb0;
   u8 v[160],f[68]; if(S3(54,fb0,0x4600,v)<0||S3(54,fb0,0x4602,f)<0)return 2;
@@ -127,7 +129,9 @@ int cmain(void){
     for(int d=0;d<2;d++)if(p[d].rev&1){ u8 b[16*32]; long n=S3(3,p[d].fd,b,sizeof b); for(long o=0;o+16<=n;o+=16){ unsigned short ty=*(unsigned short*)(b+o+8),cd=*(unsigned short*)(b+o+10); int val=*(int*)(b+o+12);
       if(d==0&&ty==1)key_ev(cd,val);
       else if(d==1){ if(ty==2){ if(cd==0)dxs+=val; else if(cd==1)dys+=val; else if(cd==8){ if(!vol_wheel(val))wheel(val); } moved=1; }
-        else if(ty==1&&(cd==0x110||cd==0x111)){ int pri=mouse_left?0x111:0x110; if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==pri,cd!=pri);} else if(cd==pri){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
+        else if(ty==3){ if(cd==0)abx=val; else if(cd==1)aby=val; abp=1; }
+        else if(ty==1&&(cd==0x110||cd==0x111)){ int pri=mouse_left?0x111:0x110; abs_apply(); if(moved){mouse_move(dxs,dys);dxs=dys=0;moved=0;} if(val){mouse_btn(cd==pri,cd!=pri);} else if(cd==pri){ if(drag==3)snap(dwin); else if(drag==1)wsnap(dwin); drag=0; } } } } }
+    abs_apply();
     if(moved){ int ax=dxs<0?-dxs:dxs,ay=dys<0?-dys:dys; if(mouse_accel){ if(ax>10)dxs*=2; if(ay>10)dys*=2; } { static int rxm,rym; rxm+=dxs*mvel; dxs=rxm/4; rxm-=dxs*4; rym+=dys*mvel; dys=rym/4; rym-=dys*4; } mouse_move(dxs,dys); }
     { static int mon_; if(mon_&&!mconf.on)cfg_save(); mon_=mconf.on; }
     if(mconf.on){ if(modo_venceu(&mconf,ms()))modo_fim(0); else damage(MDX,MDY,300,100); }
@@ -144,7 +148,9 @@ int cmain(void){
           for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA&&!ws[i].min){ int d0,d1; quadro_faixa(l0,l1,160,ws[i].h-TH-2,&d0,&d1); damage(ws[i].x+2,ws[i].y+TH+d0,ws[i].w-4,d1-d0); } } }
     if(hkey&&!mconf.on&&(int)ms()>=hnext){ key_act(hkey); hnext=(int)ms()+rep_rate; }
     { int b=(ms()/500)&1?0:1; if(b!=bl){bl=b; if(focus>=0&&ws[focus].type==T_TERM&&!ws[focus].min)wdamage(focus);} }
+    if(rz_on&&rz_ok&&!drag&&!mconf.on&&!pwr&&gpid<=0&&(int)ms()>=rz_t){ rz_t=(int)ms()+250; u32 r[2]={0,0}; if(S3(54,vfd,0x46F4,r)<0)rz_ok=0; else if(r[0]&&r[1]&&(r[0]!=(u32)W||r[1]!=(u32)H)){ if(r[0]==rz_w&&r[1]==rz_h){ mode_set(r[0],r[1]); rz_w=rz_h=0; } else { rz_w=r[0]; rz_h=r[1]; } } else rz_w=rz_h=0; }
     u32 t=now(); if((int)t!=last){ last=(int)t; modo_externo(); if(!(t&1)&&wf_read())damage(W-110,H-PH,36,PH); damage(W-90,H-PH,90,PH); for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_TASKS&&!ws[i].min){ tasks_refresh(ws[i].ti); wdamage(i); } for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_CLOCK&&!ws[i].min)wdamage(i); }
+    if(dck>=0&&(drag!=1||dwin!=dck))dend();
     if(mx!=ox||my!=oy){damage(ox-CS,oy-CS,2*CS,2*CS);damage(mx-CS,my-CS,2*CS,2*CS);} if(dx1>dx0){render();ox=mx;oy=my;}
   }
   if(gpid>0)gba_stop(); S1(6,fb0); return 0; }

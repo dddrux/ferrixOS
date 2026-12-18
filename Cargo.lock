@@ -15,7 +15,7 @@ version = "0.1.0"
 
 [[package]]
 name = "ferrix-kernel"
-version = "0.3.25"
+version = "0.3.26"
 dependencies = [
  "hda2133",
  "kcore",

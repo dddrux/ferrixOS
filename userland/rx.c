@@ -64,6 +64,8 @@ static void text(int x,int y,const char*t,u32 fg,long bg,int s){
 static int txw(const char*t){ int n=0; for(;*t;t++)n+=uadv((u8)*t); return n; }
 static u32 mix(u32 a,u32 b,int t){ int r=((a>>16&255)*(256-t)+(b>>16&255)*t)>>8,g=((a>>8&255)*(256-t)+(b>>8&255)*t)>>8,l=((a&255)*(256-t)+(b&255)*t)>>8; return r<<16|g<<8|l; }   // t 0..256: a->b
 static int ui_cant=3,ui_barra=0,ui_real=0; // Personalizar: cantos (0 retos,1 cortados,2 arredondados), cor da barra, realce na barra
+static int drag,dwin; static u32*dcache; static int dck=-1,dcw,dch; // arrasto: janela arrastada vira bitmap em cache (dck=indice) e so e colada, sem redesenhar o conteudo
+static int rz_on=1,rz_ok=1,rz_t; static u32 rz_w,rz_h; // QEMU: desktop acompanha o tamanho da janela (EDID via FBIO_RESIZE)
 static const u8 rq[9]={0,150,240,150,255,255,240,255,255}; // cobertura do canto (raio 3) com antialiasing
 static void cpx(int x,int y,u32 c,u32 a){ if(!a||x<cx0||x>=cx1||y<cy0||y>=cy1)return; scn[y*W+x]=a>=255?c:ab(scn[y*W+x],c,a); }
 static void rbox(int x,int y,int w,int h,u32 c){ if(ui_cant==3&&w>=8&&h>=8){ fill(x+3,y,w-6,h,c); fill(x,y+3,3,h-6,c); fill(x+w-3,y+3,3,h-6,c); u32 t=th(c); for(int j=0;j<3;j++)for(int i=0;i<3;i++){ u32 a=rq[j*3+i]; cpx(x+i,y+j,t,a); cpx(x+w-1-i,y+j,t,a); cpx(x+i,y+h-1-j,t,a); cpx(x+w-1-i,y+h-1-j,t,a); } return; } if(ui_cant==0){ fill(x,y,w,h,c); return; } if(ui_cant==2&&w>6&&h>6){ fill(x+2,y,w-4,h,c); fill(x+1,y+1,1,h-2,c); fill(x+w-2,y+1,1,h-2,c); fill(x,y+2,1,h-4,c); fill(x+w-1,y+2,1,h-4,c); return; } fill(x+1,y,w-2,h,c); fill(x,y+1,1,h-2,c); fill(x+w-1,y+1,1,h-2,c); }   // retangulo de cantos cortados
