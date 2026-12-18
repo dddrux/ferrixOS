@@ -26,4 +26,4 @@ pub fn edid() -> Option<[u8; 128]> {
     if e[1] == 0xFF { Some(e) } else { None }
 }
 /// Resolucao que acompanha a janela (preferida do EDID, ajustada a VRAM), ou None sem EDID valido.
-pub fn wanted() -> Option<(u32, u32)> { let (w, h) = kcore::edid::preferred(&edid()?)?; kcore::edid::fit(w, h, vram()) }
+pub fn wanted() -> Option<(u32, u32)> { let (w, h) = kcore::edid::preferred(&edid()?)?; kcore::edid::fit(w, h, vram() / 2) }

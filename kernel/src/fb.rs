@@ -190,7 +190,7 @@ pub fn set_mode(w: u32, h: u32) -> bool {
     let s = st(); if !s.on { return false }
     if (w, h) == (s.m.w, s.m.h) { return true }
     if bochs() {   // QEMU: registradores DISPI aceitam qualquer resolucao, sem BIOS (ver bochs.rs)
-        let Some((w, h)) = kcore::edid::fit(w, h, crate::bochs::vram()) else { return false };
+        let Some((w, h)) = kcore::edid::fit(w, h, crate::bochs::vram() / 2) else { return false };
         if (w, h) == (s.m.w, s.m.h) { return true }
         let mut m = Mode { w, h, bpp: 32, pitch: w * 4, base: s.m.base };
         if !dispi_pages(&mut m) { return false }

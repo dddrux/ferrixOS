@@ -33,6 +33,8 @@ $(OUT)/ferrix.img: FORCE userland
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 # janela do QEMU: gtk sem zoom = pixels 1:1 (nada de borrao) e a resolucao do guest segue o tamanho da janela (EDID)
 QDISP ?= gtk,zoom-to-fit=off
+# KVM se houver (muito mais rapido), senao TCG; `make run QACC=` desliga
+QACC ?= -accel kvm -accel tcg
 test-image: KFEATURES = --features qemu-exit
 test-image: $(OUT)/ferrix.img
 
@@ -47,7 +49,7 @@ run: all gba-bin xrandr f3d
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/f3ddemo
-	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m 128 -device VGA,edid=on
+	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m 128 -device VGA,edid=on,vgamem_mb=64 $(QACC)
 
 # build + commit + push (o Actions gera a release)
 publicar: all
