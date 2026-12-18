@@ -28,7 +28,7 @@ mod tty;
 mod fpk;
 mod f3dbench;
 mod power;
-mod accel;
+mod accel; mod bochs;
 #[path = "../../pkg/lightdm/src/dm.rs"] mod dm;
 mod vfs;
 mod idt;

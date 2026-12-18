@@ -189,6 +189,13 @@ fn real_pitch(m: &mut Mode) {
 pub fn set_mode(w: u32, h: u32) -> bool {
     let s = st(); if !s.on { return false }
     if (w, h) == (s.m.w, s.m.h) { return true }
+    if bochs() {   // QEMU: registradores DISPI aceitam qualquer resolucao, sem BIOS (ver bochs.rs)
+        let Some((w, h)) = kcore::edid::fit(w, h, crate::bochs::vram()) else { return false };
+        if (w, h) == (s.m.w, s.m.h) { return true }
+        let mut m = Mode { w, h, bpp: 32, pitch: w * 4, base: s.m.base };
+        if !dispi_pages(&mut m) { return false }
+        apply(m); return true
+    }
     crate::accel::off(); // o engine guarda a geometria do modo: religar com `accel on`
     let list = list_modes();
     let Some(&(n, mut m)) = list.iter().find(|(_, m)| m.w == w && m.h == h) else { return false };
@@ -197,13 +204,19 @@ pub fn set_mode(w: u32, h: u32) -> bool {
         return false
     }
     real_pitch(&mut m); dispi_pages(&mut m);
-    s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
+    apply(m); true
+}
+/// Adota o modo `m` (ja programado): recalcula o console e limpa a tela.
+fn apply(m: Mode) {
+    let s = st(); s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
     let (cw, ch) = (GW * s.scale, GH * s.scale);
     s.w = m.w as usize / cw; s.h = m.h as usize / ch;
     s.ox = (m.w as usize - s.w * cw) / 2; s.oy = (m.h as usize - s.h * ch) / 2;
     s.cells = vec![0x0720; s.w * s.h]; s.cur = (0, 0); s.wallpaper.clear();
-    fill_rect(0, 0, m.w as usize, m.h as usize, 0); true
+    fill_rect(0, 0, m.w as usize, m.h as usize, 0);
 }
+/// Resolucao que casa com a janela do QEMU (EDID), se o fb esta ligado e for um VGA Bochs com EDID.
+pub fn wanted() -> Option<(u32, u32)> { if st().on && bochs() { crate::bochs::wanted() } else { None } }
 
 /// Liga o framebuffer (se a BIOS tiver um modo aceitavel). Chamar depois de `bios::init` e `paging::init`; sem modo = continua em texto.
 pub fn init() {
@@ -211,7 +224,7 @@ pub fn init() {
     let Some((n, mut m)) = find_mode() else { kprintln!("fb: sem modo VBE 32 bpp utilizavel, ficando em modo texto"); return };
     if vbe(0x4F02, n | 0x4000, 0, 0).is_none() { kprintln!("fb: BIOS recusou o modo {:#x}", n); return }
     real_pitch(&mut m);
-    if bochs() && (m.w, m.h) != (1280, 720) { m.w = 1280; m.h = 720 }   // QEMU: sempre 1280x720 (os registradores aceitam qualquer resolucao)
+    if bochs() { let (w, h) = crate::bochs::wanted().unwrap_or((1280, 720)); if (m.w, m.h) != (w, h) { m.w = w; m.h = h } }   // QEMU: tamanho da janela (EDID) ou 1280x720; os registradores aceitam qualquer resolucao
     if dispi_pages(&mut m) { kprintln!("fb: Bochs VBE {}x{} pitch {} paginas {}", m.w, m.h, m.pitch, pages()) }
     s.m = m; s.scale = if m.w >= 1920 { 2 } else { 1 };
     let (cw, ch) = (GW * s.scale, GH * s.scale);

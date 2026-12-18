@@ -31,6 +31,8 @@ $(OUT)/ferrix.img: FORCE userland
 	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ @rx=userland/rx.elf $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
+# janela do QEMU: gtk sem zoom = pixels 1:1 (nada de borrao) e a resolucao do guest segue o tamanho da janela (EDID)
+QDISP ?= gtk,zoom-to-fit=off
 test-image: KFEATURES = --features qemu-exit
 test-image: $(OUT)/ferrix.img
 
@@ -45,7 +47,7 @@ run: all gba-bin xrandr f3d
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/f3ddemo
-	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display sdl -serial stdio -m 128 -vga std
+	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m 128 -device VGA,edid=on
 
 # build + commit + push (o Actions gera a release)
 publicar: all

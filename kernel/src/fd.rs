@@ -151,7 +151,7 @@ pub fn lseek(fd: u32, off: i32, whence: u32) -> i32 {
     if n < 0 { return EINVAL } o.off = n as u32; n as i32
 }
 
-pub const FBIO_FONT: u32 = 0x46F0; pub const FBIO_SETMODE: u32 = 0x46F1; pub const FBIO_MODES: u32 = 0x46F2; pub const FBIO_EDID: u32 = 0x46F3;
+pub const FBIO_FONT: u32 = 0x46F0; pub const FBIO_SETMODE: u32 = 0x46F1; pub const FBIO_MODES: u32 = 0x46F2; pub const FBIO_EDID: u32 = 0x46F3; pub const FBIO_RESIZE: u32 = 0x46F4;
 pub fn ioctl(fd: u32, req: u32, arg: u32) -> i32 {
     let f = match get(fd) { Ok(f) => f, Err(e) => return e };
     match &f.get().obj {
@@ -165,6 +165,7 @@ pub fn ioctl(fd: u32, req: u32, arg: u32) -> i32 {
                 FBIO_FONT => r(fb::font()),
                 FBIO_SETMODE => if fb::set_mode(arg & 0xFFFF, arg >> 16) { 0 } else { EINVAL },
                 FBIO_MODES => { let mut b = [0u8; 64]; for (i, (w, h)) in fb::modes().iter().take(8).enumerate() { b[i * 8..i * 8 + 4].copy_from_slice(&w.to_le_bytes()); b[i * 8 + 4..i * 8 + 8].copy_from_slice(&h.to_le_bytes()); } r(&b) }
+                FBIO_RESIZE => match fb::wanted() { Some((w, h)) => { let mut b = [0u8; 8]; b[..4].copy_from_slice(&w.to_le_bytes()); b[4..].copy_from_slice(&h.to_le_bytes()); r(&b) } None => EINVAL },   // 8 bytes: w, h que casam com a janela (so QEMU com edid=on)
                 FBIO_EDID => match fb::edid() { Some(e) => r(&e), None => EINVAL },
                 0x40044620 => { fb::wait_vsync(); 0 } /* FBIO_WAITFORVSYNC */, 0x4621 => if fb::flip(arg) { 0 } else { EINVAL } /* troca de pagina (2 paginas) */, _ => ENOTTY,
             }

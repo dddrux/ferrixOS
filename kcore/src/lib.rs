@@ -23,7 +23,7 @@ pub mod scancode;
 pub mod elf;
 pub mod evdev;
 pub mod ext2;
-pub mod fbdev;
+pub mod fbdev; pub mod edid;
 pub mod tar;
 pub mod pkgmgr;
 pub mod sudoers;
