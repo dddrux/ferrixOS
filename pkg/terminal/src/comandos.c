@@ -16,12 +16,22 @@ static void cmd_ext(Term*t,char**av,int ac){ char*a[9]; for(int i=0;i<ac;i++)a[i
   int st=0; if(pid<0||S3(114,pid,&st,0)!=pid){ ts(t,"erro ao executar\n"); return; }
   if((st>>8)==127)ts(t,"xrandr: nao instalado\n"); else cmd_cat(t,"/tmp/cmd.out");
   modo_externo(); damage(0,0,W,H); } // ao sair, quem abriu /dev/fb0 faz o kernel pintar o console por cima: redesenha tudo
+static void power(int a);
+static int blocked(const char*c){ static const char*b[]={"browse","init","telinit","wallpaper","view","usertest","diag","f3dbench","accel",0}; for(int i=0;b[i];i++)if(seq(c,b[i]))return 1; return 0; }
+// qualquer outro comando do tty roda no shell do kernel (syscall 503) num filho; saida em /tmp/cmd.out. Espera ate ~8 s sem travar para sempre.
+static void cmd_kernel(Term*t,char**av,int ac){ static char ln[300],ob[32768]; int n=0; for(int i=0;i<ac;i++){ for(char*p=av[i];*p&&n<290;)ln[n++]=*p++; if(i+1<ac&&n<290)ln[n++]=' '; } ln[n]=0;
+  long pid=S0(2); if(pid==0){ long r=S3(503,ln,ob,sizeof ob-1); long f=S3(5,"/tmp/cmd.out",0x241,0644); if(f>=0&&r>0)S3(4,f,ob,r); S1(1,r<0?1:0); }
+  if(pid<0){ ts(t,"erro ao executar\n"); return; }
+  int st=0; long w=0; for(int k=0;k<400;k++){ w=S3(114,pid,&st,1); if(w==pid||w==-10)break; long tq[2]={0,20000000}; S2(162,tq,0); }
+  if(w!=pid&&w!=-10){ S2(37,pid,9); S3(114,pid,&st,1); ts(t,"tempo esgotado (8 s): comando interrompido\n"); return; }
+  if(w==pid&&(st&127)){ ts(t,"o comando travou (veja o FERRIX.LOG)\n"); return; }
+  cmd_cat(t,"/tmp/cmd.out"); }
 static void run_cmd(Term*t,char*line){
   { char*p=line; while(*p==' ')p++; if(p[0]=='s'&&p[1]=='u'&&p[2]=='d'&&p[3]=='o'&&(p[4]==' '||!p[4])){ p+=4; while(*p==' ')p++; if(!*p){ ts(t,"uso: sudo comando [args]\n"); return; }
       if(uid_==0){ run_cmd(t,p); return; } if(S1(496,1)<0){ ts(t,"sudo: sem permissao\n"); return; } run_cmd(t,p); S1(496,0); return; } }
   char*av[8];int ac=0;for(char*p=line;*p&&ac<8;){while(*p==' ')p++;if(!*p)break;av[ac++]=p;while(*p&&*p!=' ')p++;if(*p)*p++=0;} if(!ac)return;
   S1(12,t->cwd); const char*c=av[0];
-  if(seq(c,"help"))ts(t,"help sudo cores clear echo pwd cd ls cat mkdir rm touch date uname uptime term clock files notes calc about xrandr exit\n");
+  if(seq(c,"help"))ts(t,"help sudo cores clear echo pwd cd ls cat mkdir rm touch date uname uptime term clock files notes calc about xrandr exit\n+ os demais comandos do tty (ps free ifconfig ping lspci dmesg cp mv wifi ...)\n");
   else if(seq(c,"clear")){t->n=0;tnl(t);}
   else if(seq(c,"echo")){for(int i=1;i<ac;i++){ts(t,av[i]);if(i<ac-1)tc(t,' ');}tc(t,'\n');}
   else if(seq(c,"cores")){ for(int i=0;i<256;i++){ t->col=i+1; tc(t,'#'); tc(t,'#'); if(i==15||(i>15&&(i-15)%36==0))tc(t,'\n'); } t->col=0; tc(t,'\n'); }
@@ -33,7 +43,7 @@ static void run_cmd(Term*t,char*line){
   else if(seq(c,"rm")){ if(ac<2||S1(10,av[1])<0)ts(t,"rm: falhou\n"); }
   else if(seq(c,"touch")){ if(ac<2)ts(t,"uso: touch arquivo\n"); else { long f=S3(5,av[1],0x41,0644); if(f<0)ts(t,"touch: falhou\n"); else S1(6,f);} }
   else if(seq(c,"date")){char b[12];clockstr(b,1);ts(t,b);tc(t,'\n');}
-  else if(seq(c,"uname")){ts(t,"Ferrix i686 (rx)\n");}
+  else if(seq(c,"uname")&&ac==1){ts(t,"Ferrix i686 (rx)\n");}
   else if(seq(c,"uptime")){ char b[24]; long ts_[2]; S2(265,0,ts_); tnum(t,ts_[0]);ts(t," segundos\n"); (void)b; }
   else if(seq(c,"term")||seq(c,"xterm"))add_win(T_TERM);
   else if(seq(c,"clock"))add_win(T_CLOCK);
@@ -41,7 +51,10 @@ static void run_cmd(Term*t,char*line){
   else if(seq(c,"about")){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=5; }
   else if(seq(c,"xrandr"))cmd_ext(t,av,ac);
   else if(seq(c,"exit"))t->pc=-1;
-  else {ts(t,c);ts(t,": comando nao encontrado\n");} }
+  else if(seq(c,"reboot"))power(A_REBOOT); else if(seq(c,"poweroff")||seq(c,"halt")||seq(c,"shutdown"))power(A_OFF);
+  else if(seq(c,"startx"))ts(t,"startx: ja esta no ambiente grafico\n");
+  else if(blocked(c)){ ts(t,c); ts(t,": interativo/tela cheia, rode no tty (Ctrl+Alt+F1)\n"); }
+  else cmd_kernel(t,av,ac); }
 static void term_key(int wi,int code){ Win*w=&ws[wi]; Term*t=&tm[w->ti];
   if(code==28){ char line[TC];int n=t->cx-t->pc;if(n<0)n=0; memcpy(line,t->l[t->n-1]+t->pc,n);line[n]=0; tnl(t); run_cmd(t,line); if(t->pc==-1){close_win(wi);return;} tprompt(t); }
   else if(code==14){ if(t->cx>t->pc){t->cx--;t->l[t->n-1][t->cx]=0;} }

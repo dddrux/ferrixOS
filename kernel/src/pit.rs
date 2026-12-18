@@ -15,7 +15,7 @@ pub fn init() {
     let div = 1_193_182 / HZ;
     unsafe { outb(0x43, 0x34); outb(0x40, div as u8); outb(0x40, (div >> 8) as u8) }
     idt::set_irq_handler(0, || {
-        let t = TICKS.fetch_add(1, Ordering::SeqCst);
+        let t = TICKS.fetch_add(1, Ordering::SeqCst); crate::task::idle_tick();
         if HAS_TSC.load(Ordering::Relaxed) { unsafe { (*CLK.0.get()).on_tick(rdtsc(), PERIOD_US) } }
         if t % 2 == 1 { crate::net::poll(); } crate::input::service(); crate::task::wake_all();
     });

@@ -21,7 +21,7 @@ pub fn init() {
         for d in ["/bin", "/boot", "/dev", "/etc", "/home", "/home/live", "/mnt", "/proc", "/root", "/tmp", "/usr", "/usr/share", "/var", "/var/log", "/dev/input"] { f.insert(d.into(), Node::Dir); }
         for d in ["console", "null", "zero", "tty", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "kbd", "fb0", "snd", "dsp", "input/event0", "input/event1"] { f.insert(format!("/dev/{}", d), Node::Dev); }
         for b in ["grub.cfg", "ferrix.bin", "modules.pack"] { f.insert(format!("/boot/{}", b), Node::File(Vec::new())); }
-        for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("power", crate::power::proc_power), ("meminfo", meminfo), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("volume", crate::som::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
+        for (n, g) in [("cpuinfo", cpuinfo as fn() -> String), ("power", crate::power::proc_power), ("meminfo", meminfo), ("stat", stat), ("version", version), ("uptime", uptime), ("cmdline", cmdline), ("modules", modules), ("pci", pci), ("tasks", crate::task::proc_tasks), ("fb", crate::fb::info), ("wifi", crate::net::text), ("volume", crate::som::text), ("net", crate::net::info)] { f.insert(format!("/proc/{}", n), Node::Proc(g)); }
         f.entry("/etc/hostname".into()).or_insert(Node::File(b"ferrix\n".to_vec()));   // nao sobrescreve o que veio do pendrive
         f.entry("/etc/os-release".into()).or_insert(Node::File(format!("NAME=\"Ferrix\"\nVERSION=\"{}\"\nID=ferrix\nPRETTY_NAME=\"Ferrix {} Live\"\nHOME_URL=\"\"\n", crate::VERSION, crate::VERSION).into_bytes()));   // nao sobrescreve o que veio do pendrive
         f.entry("/etc/passwd".into()).or_insert(Node::File(b"root:x:0:0:root:/root:/bin/sh\nlive:x:1000:1000:Live session:/home/live:/bin/sh\n".to_vec()));   // nao sobrescreve o que veio do pendrive
@@ -130,7 +130,7 @@ pub fn list(p: &str) -> Result<Vec<(String, Kind)>, &'static str> {
 
 /// Quem pode escrever onde: root em qualquer lugar (menos /proc, /dev); os demais so em /tmp e no proprio home.
 pub fn can_write(uid: u32, p: &str) -> bool {
-    if p == "/proc/wifi" || p == "/proc/volume" { return true }
+    if p == "/proc/wifi" || p == "/proc/volume" || p == "/proc/power" { return true }
     if p.starts_with("/proc") || p.starts_with("/dev") || p == "/" { return false }
     uid == 0 || p == "/tmp" || p.starts_with("/tmp/") || p == "/home/live" || p.starts_with("/home/live/")
 }
@@ -150,10 +150,12 @@ pub fn mkdir(p: &str) -> Result<(), &'static str> {
 pub fn write(p: &str, data: &str, append: bool) -> Result<(), &'static str> {
     if p == "/proc/wifi" { crate::net::command(data); return Ok(()) }
     if p == "/proc/volume" { crate::som::command(data); return Ok(()) }
+    if p == "/proc/power" { crate::power::refresh(); return Ok(()) }
     write_bytes(p, data.as_bytes(), append)
 }
 /// Escreve bytes sem conversao UTF-8; necessario para imagens e outros arquivos binarios.
 pub fn write_bytes(p: &str, data: &[u8], append: bool) -> Result<(), &'static str> {
+    if p == "/proc/power" { crate::power::refresh(); return Ok(()) }
     if p == "/proc/volume" { crate::som::command(core::str::from_utf8(data).map_err(|_| "Invalid UTF-8")?); return Ok(()) }
     if p == "/proc/wifi" { let text=core::str::from_utf8(data).map_err(|_| "Invalid UTF-8")?; crate::net::command(text); return Ok(()) }
     if mnt_sub(p) { if data.len() > 32 * 1024 * 1024 { return Err("File too large") } return crate::discos::write(p, data, append) }
@@ -371,6 +373,7 @@ fn meminfo() -> String {
     let b = shell::boot();
     format!("MemTotal:    {:>8} kB\nHeapTotal:   {:>8} kB\nHeapFree:    {:>8} kB\nFramesFree:  {:>8} kB\n", b.ram_kib, b.heap_kib, mem::heap_free() / 1024, mem::free_frames() * 4)
 }
+fn stat() -> String { kcore::cpu::proc_stat(pit::ticks(), crate::task::idle_ticks(), pit::HZ) }
 fn version() -> String { format!("Ferrix version {} (rust, i686) #1 Live\n", crate::VERSION) }
 fn uptime() -> String { let t = pit::ticks(); format!("{}.{:02} 0.00\n", t / pit::HZ, t % pit::HZ) }
 fn cmdline() -> String { format!("/boot/ferrix.bin {}\n", shell::boot().cmdline) }

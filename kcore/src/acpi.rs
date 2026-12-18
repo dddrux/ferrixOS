@@ -88,3 +88,34 @@ pub fn slp_cnt(typ: u8) -> u16 { ((typ as u16 & 7) << 10) | SLP_EN }
         assert_eq!(slp_cnt(5), 0x1400 | 0x2000);
     }
 }
+
+/// Endereco do FACS (X_FIRMWARE_CTRL se houver, senao FIRMWARE_CTRL) dentro da FADT.
+pub fn fadt_facs(b: &[u8]) -> Option<u64> {
+    let (sig, len) = table(b)?;
+    if &sig != b"FACP" { return None }
+    let x = if len >= 140 { u64::from_le_bytes(b.get(132..140)?.try_into().ok()?) } else { 0 };
+    let a = if x != 0 { x } else { u32_at(b, 36)? as u64 };
+    if a == 0 { None } else { Some(a) }
+}
+/// FACS: assinatura de hardware, vetor de retomada (S3) e flags. O FACS nao tem checksum.
+pub struct Facs { pub len: u32, pub hw_sig: u32, pub wake_vec: u32, pub flags: u32, pub x_wake: u64, pub version: u8 }
+pub fn parse_facs(b: &[u8]) -> Option<Facs> {
+    if b.get(..4)? != b"FACS" { return None }
+    let len = u32_at(b, 4)?;
+    if len < 24 { return None }
+    let x_wake = if len >= 32 && b.len() >= 32 { u64::from_le_bytes(b[24..32].try_into().ok()?) } else { 0 };
+    let version = if len >= 33 && b.len() >= 33 { b[32] } else { 0 };
+    Some(Facs { len, hw_sig: u32_at(b, 8)?, wake_vec: u32_at(b, 12)?, flags: u32_at(b, 20)?, x_wake, version })
+}
+
+#[cfg(test)]
+mod facs_tests {
+    use super::*;
+    #[test] fn facs_basico() {
+        let mut b = vec![0u8; 64]; b[..4].copy_from_slice(b"FACS"); b[4..8].copy_from_slice(&64u32.to_le_bytes());
+        b[8..12].copy_from_slice(&0xAABBCCDDu32.to_le_bytes()); b[12..16].copy_from_slice(&0x1234u32.to_le_bytes()); b[20..24].copy_from_slice(&1u32.to_le_bytes()); b[32] = 2;
+        let f = parse_facs(&b).unwrap();
+        assert_eq!((f.hw_sig, f.wake_vec, f.flags, f.version, f.x_wake), (0xAABBCCDD, 0x1234, 1, 2, 0));
+    }
+    #[test] fn facs_invalido() { assert!(parse_facs(b"XXXX").is_none()); assert!(parse_facs(&[0u8; 64]).is_none()); let mut b = vec![0u8; 16]; b[..4].copy_from_slice(b"FACS"); b[4..8].copy_from_slice(&16u32.to_le_bytes()); assert!(parse_facs(&b).is_none()); }
+}

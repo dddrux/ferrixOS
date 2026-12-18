@@ -114,6 +114,14 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         192 => sys_mmap(a, b, c, d, e, f.tf.ebp),                                      // mmap2 (192); o antigo (90) usa struct: nao suportado -> mesmos args so em mmap2
         91 => me.aspace.clone().map_or(EFAULT, |x| if x.get().unmap(a, b) { 0 } else { EINVAL }),
         125 => me.aspace.clone().map_or(EFAULT, |x| if x.get().protect(a, b, c & 7) { 0 } else { ENOMEM }),
+        // 503 (cmd, buf, max): roda uma linha do shell do tty e devolve a saida como texto (terminal grafico do rx). Devolve os bytes escritos.
+        503 => match user_str(a) { Ok(line) => {
+            let (user, home) = if me.uid == 0 { ("root", "/root") } else { ("live", "/home/live") };
+            let mut s = crate::shell::Session { uid: me.uid, user: String::from(user), home: String::from(home), cwd: me.cwd.clone(), tty: 0, hist: Vec::new() };
+            crate::console::capture_begin(); let _ = crate::shell::exec(&mut s, &line); let out = crate::console::capture_end();
+            let n = out.len().min(c as usize);
+            if n == 0 { 0 } else if put(b, &out.as_bytes()[..n]) == 0 { n as i32 } else { EFAULT } }
+            Err(e) => e },
         500 => crate::installer::syscall(a, b, c),
         158 => { task::yield_cheap(); 0 }
         // reboot(magic1, magic2, cmd): 0x01234567 reinicia, 0x4321FEDC/0xCDEF0123 desligam (sincroniza log e HOME antes)
@@ -129,7 +137,10 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         243 => match me.aspace.clone() { Some(x) => match task::tls_from_user(x.get(), a) { Ok(dsc) => { me.tls = dsc; crate::gdt::set_tls(dsc); 0 } Err(e) => e }, None => EFAULT },
         258 => { me.clear_tid = a; me.tid as i32 }
         174 | 175 | 119 | 186 | 191 => 0,                                         // sigaction/sigprocmask/sigreturn/sigaltstack/ugetrlimit: aceita e ignora (sem entrega de sinais ainda)
-        37 => if a == me.tgid { task::exit_task(b as i32 & 0x7F, true) } else if task::kill_group(a, 128 + (b as i32 & 0x7F)) { 0 } else { ESRCH },
+        // kill: so o proprio dono (ou root) pode sinalizar; sinal 0 so testa existencia/permissao (antes matava o processo).
+        37 => { let sg = b as i32 & 0x7F; match task::uid_of(a) { None => ESRCH,
+            Some(u) if !kcore::perm::can_signal(me.uid, u) => { crate::klog::event("seguranca", format_args!("kill negado: uid={} pid={} dono={}", me.uid, a, u)); -1 }
+            Some(_) => if sg == 0 { 0 } else if a == me.tgid { task::exit_task(sg, true) } else if task::kill_group(a, 128 + sg) { 0 } else { ESRCH } } },
         n => { kprintln!("[{}] syscall {} nao implementada", me.tid, n); ENOSYS }
     };
     f.tf.eax = r as u32;

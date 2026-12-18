@@ -57,7 +57,12 @@ pub fn vga_str(s: &str) {
     })
 }
 /// Saida do TTY/shell: tela + serial, mas nao entra no log do kernel.
+static CAP: crate::sync::IrqLock<Option<alloc::string::String>> = crate::sync::IrqLock::new(None);
+/// Desvia a saida do tty/shell para um buffer (usado pelo terminal grafico via syscall 503), no maximo 64 KiB.
+pub fn capture_begin() { CAP.lock(|c| *c = Some(alloc::string::String::new())) }
+pub fn capture_end() -> alloc::string::String { CAP.lock(|c| c.take()).unwrap_or_default() }
 pub fn tty_str(s: &str) {
+    if CAP.lock(|c| match c { Some(b) => { if b.len() < 65536 { b.push_str(s) } true } None => false }) { return }
     for b in s.bytes() { serial::write_byte(if b == b'\n' { b'\r' } else { b }); if b == b'\n' { serial::write_byte(b'\n') } }
     vga_str(s)
 }

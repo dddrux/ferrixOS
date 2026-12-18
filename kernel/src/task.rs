@@ -88,6 +88,8 @@ fn alloc_tid() -> Option<u32> {
 fn add(t: Box<Task>) { irqs_off(|| s().tasks.push(t)) }
 
 /// Encerra outro processo (todas as threads do grupo `tgid`) como `kill -9`. Recusa o proprio grupo e o init.
+/// Dono (uid) do processo vivo `tgid`.
+pub fn uid_of(tgid: u32) -> Option<u32> { irqs_off(|| s().tasks.iter().find(|t| t.tgid == tgid && t.state != State::Zombie).map(|t| t.uid)) }
 pub fn kill_group(tgid: u32, status: i32) -> bool {
     if tgid <= 1 || tgid == cur().tgid { return false }
     let found = irqs_off(|| { let mut f = false;
@@ -148,18 +150,25 @@ pub fn schedule() {
             }
             break;
         }
-        arch::sti(); arch::hlt(); arch::cli();                         // ninguem pronto: espera uma IRQ
+        arch::sti(); hlt_idle(); arch::cli();                         // ninguem pronto: espera uma IRQ
     }
     arch::irq_restore(was);
 }
+// Uso de CPU: a IRQ0 soma 1 em IDLE_TICKS se interrompeu um `hlt` de espera (amostragem por tick; /proc/stat).
+static IN_IDLE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static IDLE_TICKS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+fn hlt_idle() { IN_IDLE.store(true, core::sync::atomic::Ordering::Relaxed); arch::hlt(); IN_IDLE.store(false, core::sync::atomic::Ordering::Relaxed) }
+/// Chamado a cada tick do timer (IRQ0).
+pub fn idle_tick() { if IN_IDLE.load(core::sync::atomic::Ordering::Relaxed) { IDLE_TICKS.fetch_add(1, core::sync::atomic::Ordering::Relaxed); } }
+pub fn idle_ticks() -> u32 { IDLE_TICKS.load(core::sync::atomic::Ordering::Relaxed) }
 pub fn yield_now() { cur().state = State::Ready; schedule() }
 /// Chamado pelo shell/teclado em vez de `hlt`: dorme ate a proxima IRQ e cede a CPU se houver outro processo pronto.
-pub fn idle() { if !ready() { crate::klog::poll_idle(); crate::vfs::prefetch_step() } arch::hlt(); if ready() { yield_now() } }
+pub fn idle() { if !ready() { crate::klog::poll_idle(); crate::vfs::prefetch_step() } hlt_idle(); if ready() { yield_now() } }
 /// Ha outra tarefa pronta para rodar (o sistema esta ocupado): quem grava pela BIOS deve adiar.
 pub fn busy() -> bool { ready() }
 fn ready() -> bool { s().tasks.iter().any(|t| t.state == State::Ready && !t.frozen) }
 /// Como `idle`, mas so dorme se ninguem estiver pronto (para quem vigia uma sessao grafica sem atrasa-la).
-pub fn relax() { if !ready() { crate::klog::poll_idle(); crate::vfs::prefetch_step(); arch::hlt() } if ready() { yield_now() } }
+pub fn relax() { if !ready() { crate::klog::poll_idle(); crate::vfs::prefetch_step(); hlt_idle() } if ready() { yield_now() } }
 /// Congela ou solta o processo `root`, suas threads e todos os descendentes (troca de terminal).
 pub fn freeze(root: u32, on: bool) {
     irqs_off(|| {
@@ -260,9 +269,11 @@ pub fn exit_task(status: i32, group: bool) -> ! {
     let c = cur();
     if c.clear_tid != 0 { if let Some(a) = &c.aspace { a.get().write(c.clear_tid, &0u32.to_le_bytes()); } wake_all() }
     let leader = c.tid == c.tgid;
-    if leader { crate::klog::event("exit", format_args!("pid={} {} status={:#x}", c.tgid, c.name, status)) }
-    if group || leader { for t in s().tasks.iter_mut() { if t.tgid == c.tgid && t.tid != c.tid && t.state != State::Zombie { t.state = State::Zombie; t.ppid = NOBODY } } }
-    if leader { for t in s().tasks.iter_mut() { if t.ppid == c.tgid && t.tid != c.tid { t.ppid = NOBODY } } }
+    if leader || group { crate::klog::event("exit", format_args!("pid={} {} status={:#x}", c.tgid, c.name, status)) }
+    // Encerramento do processo todo. O lider morto por OUTRA thread (crash numa thread) mantem o pai e recebe o status: antes virava orfao (ppid NOBODY) e era
+    // apagado, entao o pai nunca via o fim (wait4 -> ECHILD / rx achava que o programa ainda rodava).
+    if group || leader { for t in s().tasks.iter_mut() { if t.tgid == c.tgid && t.tid != c.tid && t.state != State::Zombie { t.state = State::Zombie; if t.tid == t.tgid { t.status = status } else { t.ppid = NOBODY } } } }
+    if leader || group { for t in s().tasks.iter_mut() { if t.ppid == c.tgid && t.tid != c.tid { t.ppid = NOBODY } } }
     c.status = status; c.fds.clear();
     let a = c.aspace.take();
     crate::paging::switch(None); drop(a);
@@ -274,6 +285,8 @@ pub fn exit_task(status: i32, group: bool) -> ! {
 /// Excecao fatal em ring 3: equivale a morrer por sinal.
 pub fn fatal(sig: i32, f: &TrapFrame, what: &str) -> ! {
     kprintln!("[{}] {} ({}) killed by signal {}: {} at eip={:08x}", cur().tid, cur().name, cur().tgid, sig, what, f.eip);
+    crate::klog::event("crash", format_args!("pid={} tid={} {} sinal={} {} eip={:08x}", cur().tgid, cur().tid, cur().name, sig, what, f.eip));
+    crate::klog::urgent();
     exit_task(sig, true)
 }
 

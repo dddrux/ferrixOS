@@ -45,6 +45,13 @@ fn dump(f: &TrapFrame, v: u32) -> ! {
     kprintln!("eax={:08x} ebx={:08x} ecx={:08x} edx={:08x}", f.eax, f.ebx, f.ecx, f.edx);
     kprintln!("esi={:08x} edi={:08x} ebp={:08x}", f.esi, f.edi, f.ebp);
     if v == 14 { kprintln!("cr2={:08x}", arch::cr2()) }
+    // Falha no kernel: grava no log do pendrive antes de parar (a guarda evita laco se a gravacao tambem falhar).
+    static IN_DUMP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+    if !IN_DUMP.swap(true, core::sync::atomic::Ordering::SeqCst) {
+        crate::klog::event("kernel-falha", format_args!("excecao {} eip={:08x} err={:08x} cr2={:08x} tarefa={}", v, f.eip, f.err, arch::cr2(), crate::task::cur().name));
+        crate::klog::flush_quiet();
+        kprintln!("Log gravado no FERRIX.LOG. Reinicie o computador.");
+    }
     crate::testexit::fail()
 }
 

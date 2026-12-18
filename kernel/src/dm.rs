@@ -82,5 +82,5 @@ pub fn session(i: usize) -> String {
     let (uid, home) = tty::user(i);
     let r = crate::task::run_wait_as("/bin/startx", &[String::from("startx")], uid, String::from(home));
     keyboard::drain();
-    match r { Ok(0) => String::new(), Ok(st) => format!("Sessao falhou ({})", st >> 8), Err(e) => format!("Erro {}", e) }
+    match r { Ok(0) => String::new(), Ok(st) if st & 0x7f != 0 => { crate::klog::event("sessao", format_args!("rx terminou por sinal {}", st & 0x7f)); crate::klog::flush_quiet(); format!("A sessao travou (sinal {}). Veja o FERRIX.LOG", st & 0x7f) }, Ok(st) => format!("Sessao falhou ({})", st >> 8), Err(e) => format!("Erro {}", e) }
 }

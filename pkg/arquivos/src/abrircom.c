@@ -5,8 +5,7 @@ static char ac_path[96],ac_e[8],ac_g[96],ac_tx[10][28],ac_cb[4096]; static int a
 static int ac_rd(const char*p,char*b,int max){ long fd=S2(5,p,0); if(fd<0)return 0; long n=S3(3,fd,b,max-1); S1(6,fd); if(n<0)n=0; b[n]=0; return (int)n; }
 static void ac_load(void){ char b[1024]; ac_parse(&ac_sys,b,ac_rd(AC_SYS,b,sizeof b)); ac_parse(&ac_usr,b,ac_rd(AC_USR,b,sizeof b)); }
 static int ac_save(void){ char b[1024]; int l=ac_ser(b,sizeof b); S2(39,AC_DIR,0755); long fd=S3(5,AC_USR,0x242,0644); if(fd<0)return -1; S3(4,fd,b,l); S1(6,fd); return (int)S0(36); }
-static void gba_open(const char*r){ if(gpid>0&&!seq(r,ac_g)){ int st; for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_GBA)close_win(i); gba_stop(); S3(114,gpid,&st,0); gpid=0; S1(6,gfd); S1(6,gkfd); gfd=gkfd=-1; }
-  scpy(ac_g,r,96); grom=ac_g; add_win(T_GBA); damage(0,H-PH,W,PH); }
+static void gba_open(const char*r){ gba_load(r); }
 // copia a imagem .ppm para o papel de parede (hdwp le /home/live/wallpaper.ppm); devolve mensagem (<=39 chars)
 static const char*ac_wall(const char*p){ long a=S2(5,p,0); if(a<0)return "nao foi possivel abrir"; long sz=S3(19,a,0,2); S3(19,a,0,0); if(sz<64||sz>(8<<20)){S1(6,a);return "imagem invalida (max 8 MB)";}
   S2(39,"/home/live",0755); long b=S3(5,"/home/live/wallpaper.ppm",0x242,0644); if(b<0){S1(6,a);return "nao foi possivel gravar";} long n,t=0; while((n=S3(3,a,ac_cb,sizeof ac_cb))>0){ if(S3(4,b,ac_cb,n)!=n){t=-1;break;} } S1(6,a); S1(6,b);

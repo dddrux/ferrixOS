@@ -90,9 +90,9 @@ static void modo_desenha(void){ char n[4]; int s=modo_resta(&mconf,ms()),k=0; if
   fill(MDX+16,MDY+62,126,26,acc); text(MDX+28,MDY+67,"Manter (Enter)",0xffffff,-1,1);
   fill(MDX+158,MDY+62,126,26,0x3a3d44); text(MDX+170,MDY+67,"Voltar (Esc)",0xffffff,-1,1); }
 static void modo_clique(void){ if(my<MDY+62||my>=MDY+88)return; if(mx>=MDX+16&&mx<MDX+142)modo_fim(1); else if(mx>=MDX+158&&mx<MDX+284)modo_fim(0); }
-static int pwr; /* 0 normal, 1 desligando, 2 reiniciando, 3 suspenso (tela preta ate qualquer tecla/mouse) */
+static int pwr; /* 0 normal, 1 desligando, 2 reiniciando, 3 suspenso (tela preta, sem texto; suspenso acorda com tecla/mouse) */
 // caminho curto: a area suja cabe no jogo da janela do topo e nada a cobre -> sem recompor nem esperar vsync
-static int render_jogo(void){ if(!nz||menu_open||mconf.on||pwr)return 0; Win*w=&ws[zo[nz-1]]; if(w->type!=T_GBA||w->min)return 0;
+static int render_jogo(void){ if(!nz||menu_open||mconf.on||pwr)return 0; Win*w=&ws[zo[nz-1]]; if(w->type!=T_GBA||w->min||gpid<=0)return 0;
   int x=w->x+2,y=w->y+TH,cw=w->w-4,ch=w->h-TH-2; if(dx0<x||dy0<y||dx1>x+cw||dy1>y+ch||dy1>H-PH)return 0;
   gba_draw(x,y,cw,ch); sl_draw(); blit(dx0,dy0,dx1,dy1); dx1=dx0=0; return 1; }
 static void senha_desenha(void){ int x=W/2-200,y=H/2-55; char m[64]; for(int i=0;i<sn.n;i++)m[i]='*'; m[sn.n]=0;
@@ -106,6 +106,6 @@ static void render(void){ if(dx1<=dx0)return; cx0=dx0;cy0=dy0;cx1=dx1;cy1=dy1;
   for(int k=0;k<nz;k++){int i=zo[k]; if(!ws[i].min)draw_win(i);} draw_panel(); sl_draw(); if(menu_open)draw_menu();
   if(mconf.on)modo_desenha();
   if(sn.on)senha_desenha();
-  if(pwr){ fill(0,0,W,H,0); if(pwr<3){ const char*m=pwr==1?"Desligando...":"Reiniciando..."; text(W/2-txw(m)/2,H/2-8,m,0xffffff,-1,1); } }
+  if(pwr)fill(0,0,W,H,0);
   S3(54,vfd,0x40044620,0); // FBIO_WAITFORVSYNC
   blit(dx0,dy0,dx1,dy1); dx1=dx0=0; }

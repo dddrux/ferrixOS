@@ -3,10 +3,10 @@
 # Uso: python3 tools/mkfont.py UI.ttf TAM_UI MONO.ttf TAM_MONO     (sem argumentos: usa os padroes abaixo)
 #  userland/fonte-ui.bin   : 95 bytes de avanco (largura de cada glifo) + para cada glifo avanco*16 bytes de alfa (linha a linha)
 #  userland/fonte-mono.bin : 95 glifos de 8x16 bytes de alfa (terminal e grades de caracteres)
-# Coloque os .ttf em tools/fontes/ se quiser trocar de fonte (nao precisam ir para o repositorio).
+# Padrao UI: Source Serif 4 Caption 13 px (tools/fontes/, licenca OFL ao lado). Para trocar, passe outro .ttf/.otf.
 import sys, os
 from PIL import Image, ImageDraw, ImageFont
-UI = ("/usr/share/fonts/opentype/inter/Inter-Regular.otf", 13)
+UI = ("tools/fontes/SourceSerif4Caption-Regular.otf", 13)   # Source Serif 4 Caption (OFL), desenhada p/ corpo pequeno
 MONO = ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 13)
 a = sys.argv[1:]
 ui = (a[0], int(a[1])) if len(a) >= 2 else UI

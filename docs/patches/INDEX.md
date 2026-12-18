@@ -42,3 +42,17 @@ volume · menu de volume na barra (ícone, /proc/volume, mudo, roda do mouse) ·
 b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, testado so com chip simulado · docs/patches/b43-ucode.md
 - 32 — resolução: redesenho pós-xrandr, janelas dentro da tela, Voltar restaura geometria
 - 33 — estabilidade: Notas sem perda de dados, teclas soltas ao acordar
+- 39 — Tarefas: RAM em MB e CPU % (/proc/stat)
+- 40 — botão direito na barra: Gerenciador de Tarefas
+- 41 — Ajustes: /proc/power só cache, sensores via refresh fora do lock
+- 42 — crash de programa: líder órfão, wait do rx limitado, log crash
+- 43 — fechamento do pacote Gerenciador (checklist de testes)
+- 44 — GBA como app (tela preta + Abrir ROM), sem atalhos Sonic
+- 45 — crash de app: janela de erro + log urgente no pendrive
+- 46 — segurança: kill só do dono/root, kill(pid,0) não mata
+- 47 — energia: 'Suspender' vira 'Apagar a tela'; desligar espera GBA/cópia e trata recusa
+- 48 — S3 real etapa 1: ler FACS (plano em docs/PLANO-S3.md)
+- 49 — correção: #PF ao ler tabelas ACPI com RAM > 128 MiB
+- 50 — terminal gráfico executa os comandos do tty (syscall 503)
+- 51 — fonte Source Serif 4 (Caption 13) na UI; desligar/reiniciar sem texto
+- 52 — som de abertura ao iniciar o desktop (/home/live/abertura.raw → /dev/dsp)

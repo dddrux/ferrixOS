@@ -20,7 +20,7 @@ static int seq(const char*a,const char*b){while(*a&&*a==*b){a++;b++;}return *a==
 static void scpy(char*d,const char*s,int max){int i=0;for(;i<max-1&&s[i];i++)d[i]=s[i];d[i]=0;}
 static char*utoa(u32 v,char*o){char t[12];int n=0;do{t[n++]='0'+v%10;v/=10;}while(v);int i=0;while(n)o[i++]=t[--n];o[i]=0;return o;}
 
-enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA,T_INST}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
+enum{T_TERM,T_CLOCK,T_ABOUT,T_NOTES,T_CALC,T_FILES,T_APPEAR,T_TASKS,T_GBA,T_INST,T_ERR}; enum{TH=20,PH=28,MAXW=10,TL=300,TC=100,MAXT=4};
 static int W,H,PITCH; static u32*fb,*scn; static u8 font[4096];
 static int cx0,cy0,cx1,cy1;                       // retangulo de recorte
 static int dx0,dy0,dx1,dy1;                        // area suja (dx1<=dx0 = limpa)
@@ -102,5 +102,6 @@ static int shift,ctrl,alt,altgr,caps;
 #include "../pkg/openbox/src/cliques.c"
 #include "../pkg/openbox/src/desenho.c"
 #include "../pkg/openbox/src/wallpaper.c"
+#include "../pkg/openbox/src/abertura.c"
 #include "../pkg/arquivos/src/abrircom.c"
 #include "../pkg/openbox/src/entrada.c"

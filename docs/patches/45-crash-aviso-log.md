@@ -1,0 +1,6 @@
+# 45 — Crash de app: aviso + log (g05)
+**Mudou:** (1) kernel/klog.rs: `urgent()` marca gravação imediata do log (flag; seguro em exceção); `poll_inner` grava na hora. (2) kernel/task.rs `fatal`: chama `klog::urgent()` após o log `crash:` (pid, nome, sinal, eip) → vai ao FERRIX.LOG/pendrive no próximo ponto seguro, sem esperar 2–30 s. (3) kernel/dm.rs: sessão rx morta por sinal → grava log e o login mostra "A sessao travou (sinal N). Veja o FERRIX.LOG" (antes mostrava "falhou (0)"). (4) rx: novo `T_ERR` (janela "Erro", botão OK) aberto quando GBA/Demo 3D ou a cópia de arquivos terminam por sinal (≠9); cópia que crasha não é mais tratada como sucesso.
+(5) kernel/idt.rs `dump` (falha no kernel): registra `kernel-falha` (exceção, eip, cr2, tarefa), grava o log no pendrive e avisa na tela antes de parar (guarda contra reentrada).
+**Arquivos:** kernel/src/{klog,task,dm,idt}.rs · userland/rx.c · pkg/openbox/src/{gerente,desenho,cliques,entrada}.c
+**Testar:** `cargo test -q -p kcore`, `make`, `make test 2>&1 | tail -15`; forçar crash (ROM/demo corrompido) e ver janela + `crash:` no FERRIX.LOG (VIS).
+**Não coberto:** falha no próprio kernel (parada continua, mas agora com log); só há log em disco se existir a partição FERRIXLOG; crash do rx só aparece no login.

@@ -19,7 +19,7 @@ static void tok(const char*b,const char*k,char*o,int max,int sp){ const char*p=s
 static void cfg_load(void){ static char cb[2048],un[400]; char t[24]; int k;
   rdfile("/var/lib/pkgidx/updates",upd,sizeof upd);
   { int pw=0; for(k=0;k<MAXW;k++)if(ws[k].used&&ws[k].type==T_APPEAR&&(ws[k].ti==4||ws[k].ti==8))pw=1; // /proc/power le MSR/EC: so nas paginas Sistema/Energia (antes lia a cada clique e podia travar)
-    if(pw){ rdfile("/proc/power",cb,sizeof cb); if(!fld(cb,"cpu_temp",i_temp,20))scpy(i_temp,"-",20); if(!fld(cb,"fan",i_fan,40))scpy(i_fan,"-",40); if(!fld(cb,"acpi",i_acpi,44))scpy(i_acpi,"-",44); }
+    if(pw){ { long fd=S3(5,"/proc/power",1,0); if(fd>=0){ S3(4,fd,"r",1); S1(6,fd); } } /* pede ao kernel atualizar sensores (max. 1x/3 s); a leitura abaixo so devolve o cache */ rdfile("/proc/power",cb,sizeof cb); if(!fld(cb,"cpu_temp",i_temp,20))scpy(i_temp,"-",20); if(!fld(cb,"fan",i_fan,40))scpy(i_fan,"-",40); if(!fld(cb,"acpi",i_acpi,44))scpy(i_acpi,"-",44); }
     else if(!i_temp[0]){ scpy(i_temp,"-",20); scpy(i_fan,"-",40); scpy(i_acpi,"-",44); } }
   rdfile("/proc/cpuinfo",cb,sizeof cb); if(!fld(cb,"model name",i_cpu,44))scpy(i_cpu,"Desconhecido",44);
   rdfile("/proc/meminfo",cb,sizeof cb); u32 kb=0; if(fld(cb,"MemTotal",t,24)){ for(k=0;t[k]>='0'&&t[k]<='9';k++)kb=kb*10+(t[k]-'0'); }

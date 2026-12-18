@@ -38,6 +38,9 @@ pub fn event(cat: &str, a: core::fmt::Arguments) {
     push(s.as_bytes());
 }
 static LAST_LOG: AtomicU32 = AtomicU32::new(0);
+static URGENT: AtomicU32 = AtomicU32::new(0);
+/// Pede gravacao imediata do log no proximo ponto seguro (crash): seguro chamar de excecao/IRQ, so marca um flag.
+pub fn urgent() { URGENT.store(1, Ordering::Relaxed) }
 static LAST_HOME: AtomicU32 = AtomicU32::new(0);
 /// Chamado em pontos seguros (sem travas), inclusive em toda syscall. Gravar pela BIOS para a maquina toda, entao so grava
 /// (log a cada ~2 s, /home a cada ~10 s) quando ninguem mais esta pronto para rodar; ocupado, adia ate 30 s (log) / 60 s (/home)
@@ -47,6 +50,7 @@ pub fn poll_idle() { poll_inner(false) }
 fn poll_inner(busy: bool) {
     let hz = crate::pit::HZ as u32;
     let now = crate::pit::ticks() as u32;
+    if URGENT.swap(0, Ordering::Relaxed) != 0 { LAST_LOG.store(now, Ordering::Relaxed); flush_quiet(); return }
     let (dl, dh) = (now.wrapping_sub(LAST_LOG.load(Ordering::Relaxed)), now.wrapping_sub(LAST_HOME.load(Ordering::Relaxed)));
     if dl >= 2 * hz && (!busy || dl >= 30 * hz || LOG.lock(|l| l.len - l.flushed > CAP / 2)) {
         LAST_LOG.store(now, Ordering::Relaxed); flush_quiet();

@@ -17,10 +17,9 @@ static const MI m_win[]={{"Maximizar/Restaurar",IC_UP,A_WMAX,0},{"Minimizar",IC_
 static MI m_ow[12];
 static const MI m_file[]={{"Abrir",IC_FILES,150,0},{"Abrir com",IC_FILES,0,m_ow},{"-",0,0,0},{"Copiar   Ctrl+C",IC_FILE,151,0},{"Recortar Ctrl+X",IC_FILE,152,0},{"Colar    Ctrl+V",IC_NEWDIR,153,0},{"-",0,0,0},{"Renomear    F2",IC_FILE,156,0},{"Excluir",IC_DEL,154,0},{"Nova pasta",IC_NEWDIR,155,0},{"-",0,0,0},{"Restaurar (lixeira)",IC_UP,157,0},{"Esvaziar lixeira",IC_DEL,158,0},{0}};
 static const u8 dic[3]={IC32_HOME,IC32_TERM,IC32_NOTES}; static int dpx[3]={64,64,64},dpy[3]={24,112,200},dsel=-1,dmv; static const char*dlb[3]={"Home","Terminal","Notas"};
-static const MI m_gba[]={{"Sonic Advance",IC_GAME,A_GBA,0},{"Sonic Advance 2",IC_GAME,A_GBA2,0},{0}};
 static const MI m_f3d[]={{"Cubo",IC_GAME,A_F3D1,0},{"Corredor",IC_GAME,A_F3D2,0},{0}};
-static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_GAME,0,m_gba},{"Demos 3D",IC_GAME,0,m_f3d},{"-",0,0,0},
- {"Acessorios",IC_ACC,0,m_acc},{"Sistema",IC_UTIL,0,m_sys},{"Ajustes",IC_SYS,A_APPEAR,0},{"-",0,0,0},{"Suspender",IC_STOP,A_SUSP,0},{"Reiniciar",IC_NEXT,A_REBOOT,0},{"Desligar",IC_POWER,A_OFF,0},{"Sair",IC_EXIT,A_QUIT,0},{0}};
+static const MI m_root[]={{"Terminal",IC_TERM,A_TERM,0},{"Arquivos",IC_FILES,A_FILES,0},{"Notas",IC_NOTES,A_NOTES,0},{"Calculadora",IC_CALC,A_CALC,0},{"GBA",IC_GAME,A_GBA,0},{"Demos 3D",IC_GAME,0,m_f3d},{"-",0,0,0},
+ {"Acessorios",IC_ACC,0,m_acc},{"Sistema",IC_UTIL,0,m_sys},{"Ajustes",IC_SYS,A_APPEAR,0},{"-",0,0,0},{"Apagar a tela",IC_STOP,A_SUSP,0},{"Reiniciar",IC_NEXT,A_REBOOT,0},{"Desligar",IC_POWER,A_OFF,0},{"Sair",IC_EXIT,A_QUIT,0},{0}};
 static long ms(void); static int bl=1;
 // ajustes (P15, ver config.c): repeticao de tecla, ponteiro, apagar tela, fuso
 static int rep_delay=400,rep_rate=35,mvel=4,mouse_left,mouse_accel=1,idle_min,tz_h,lastact;

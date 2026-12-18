@@ -7,18 +7,21 @@ static void gba_draw(int cx,int cy,int cw,int ch){ if(cw<=0||ch<=0)return; int x
     if(sy==ls){ u32*s=pd; unsigned c=n; __asm__ volatile("rep movsl":"+D"(d),"+S"(s),"+c"(c)::"memory"); }
     else { const u32*src=gbuf+sy*240; if(x2)for(int i=0;i<n;i++)d[i]=src[(xo+i)>>1]; else for(int i=0;i<n;i++)d[i]=src[gxm[i]]; ls=sy; }
     pd=scn+py*W+x0; } }
+static void gba_vazio(int cx,int cy,int cw,int ch){ fill(cx,cy,cw,ch,0x000000); const char*a="Nenhuma ROM carregada",*b="Escolha um arquivo .gba no gerenciador de arquivos";
+  text(cx+(cw-txw(a))/2,cy+ch/2-40,a,0x9aa3ad,-1,1); abtn(cx+(cw-140)/2,cy+ch/2-8,140,28,"Abrir ROM...",0); text(cx+(cw-txw(b))/2,cy+ch/2+36,b,0x6b737d,-1,1); }
 static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
   fill(x,y,w->w,w->h,f?0x2f4468:0x50555c); fill(x+1,y+1,w->w-2,TH-1,f?acc:0x6b727b);
   char t[24];scpy(t,w->title,((w->w-90)/8)<24?(w->w-90)/8:24); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
   const char*gl="_+x"; for(int k=0;k<3;k++){int bx=x+w->w-20*(3-k)-1; fill(bx,y+3,17,15,k==2?0xa84a4a:0x7d8896); gch(bx+4,y+2,gl[k],0xffffff,-1,1);}
   int cx=x+2,cy=y+TH,cw=w->w-4,ch=w->h-TH-2;
-  if(w->type==T_GBA)gba_draw(cx,cy,cw,ch);
+  if(w->type==T_GBA){ if(gpid>0)gba_draw(cx,cy,cw,ch); else gba_vazio(cx,cy,cw,ch); }
   else if(w->type==T_TERM){ Term*tt=&tm[w->ti]; fill(cx,cy,cw,ch,light?0xf4f4f0:0x101418); u32 pc=light?acc:((acc>>1)&0x7f7f7f)+0x7f7f7f; int rows=(ch-4)/16,cols=(cw-8)/8; if(cols>TC-1)cols=TC-1; if(rows<1)rows=1;
     int s=tt->n-rows;if(s<0)s=0; for(int r=0;s+r<tt->n&&r<rows;r++){ char ln[TC+1];memcpy(ln,tt->l[s+r],TC);ln[cols]=0; unsigned pl=tt->pl[s+r]; if(pl&&pl<=(unsigned)cols){ unsigned c=0; while(c<pl&&ln[c]!=':')c++;
       for(int k=0;ln[k];k++){u32 col=(unsigned)k<c?0x55ff55:(unsigned)k==c?0xffffff:(unsigned)k<pl-2?pc:0xffffff; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1);} }
     else for(int k=0;ln[k];k++){ int q=tt->co[s+r][k]; u32 col=q?pal256(q-1):0xd0d0d0; if(light&&q)col=(col>>1)&0x7f7f7f; gch(cx+4+k*8,cy+2+r*16,(u8)ln[k],col,-1,1); } }
     if(f&&bl){int r=tt->n-1-s; if(r<rows)fill(cx+4+tt->cx*8,cy+2+r*16+13,8,2,pc);} }
   else if(w->type==T_CLOCK){ fill(cx,cy,cw,ch,0x14202e); char b[12];clockstr(b,1); int tw=8*8*3; text(cx+(cw-tw)/2,cy+(ch-48)/2,b,0x7fd0ff,-1,3); }
+  else if(w->type==T_ERR){ fill(cx,cy,cw,ch,0x1c2530); fill(cx+10,cy+12,28,28,0xc04040); text(cx+19,cy+18,"!",0xffffff,-1,2); text(cx+48,cy+10,"O programa travou",0xffffff,-1,1); text(cx+48,cy+30,err_nm,0xffd070,-1,1); char eb[40]; errsig(eb,err_sg); text(cx+48,cy+50,eb,0xb0c0d0,-1,1); text(cx+12,cy+74,"Detalhes gravados no FERRIX.LOG",0xb0c0d0,-1,1); abtn(cx+(cw-80)/2,cy+ch-34,80,24,"OK",0); }
   else if(w->type==T_INST)dinst(cx,cy,cw,ch);
   else if(w->type==T_NOTES)dnotes(w,cx,cy,cw,ch); else if(w->type==T_CALC)dcalc(w,cx,cy,cw,ch); else if(w->type==T_FILES)dfiles(w,cx,cy,cw,ch); else if(w->type==T_APPEAR)dappear(w,cx,cy,cw,ch); else if(w->type==T_TASKS)dtasks(w,cx,cy,cw,ch);
   else { fill(cx,cy,cw,ch,0x1c2530); text(cx+12,cy+12,"rx 0.6 - X para o Ferrix",0xffffff,-1,1); text(cx+12,cy+36,"Gerenciador estilo Openbox",0xb0c0d0,-1,1);

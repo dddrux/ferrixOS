@@ -42,3 +42,6 @@ tudo é testado no PC por `cargo test` (kcore/knet/kwifi/drivers) e `gcc` (userl
 ## P20b — Fechamento que só o hardware/CI faz
 - (P20 feito sem hardware: ver `docs/patches/20-fechamento.md`.) Falta: `make -s` e conferir o espaço livre do kernel (limite `KLIMIT`), `make test` completo (QEMU 16/128/1024/3800 MiB), medir fps no 2133 (GBA em tela cheia, 2D, F3D ≥ 30 fps a 800×480) e uso de RAM, gerar a imagem de release (`out/ferrix.img` + `tools/gravar-usb.sh`).
 - Aceite: `make test` sem warnings e sem falhas; números medidos anotados em `docs/05-ESTADO.md`; lista deste arquivo reduzida ao que o hardware reprovar.
+
+## Gerenciador de tarefas / travamentos
+Patches 39–50 entregues (45 = aviso de crash + log urgente; 46 = permissão no kill; 47 = correções de energia; 48 = S3 etapa 1, ver docs/PLANO-S3.md; 49 = #PF ACPI acima de 128 MiB; 50 = comandos do tty no rxterm) (docs/PLANO-GERENCIADOR.md). Falta rodar cargo/make/QEMU e (VIS) no 2133 (lista em docs/patches/43-fechamento-gerenciador.md). Pendentes: g04b (só se ainda travar; precisa do FERRIX.LOG) · g01b CPU % por processo (opcional).

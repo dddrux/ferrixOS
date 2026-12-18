@@ -93,7 +93,7 @@ pub fn write(fd: u32, p: u32, len: u32) -> i32 {
             Obj::Null | Obj::Zero => n as i32,
             Obj::Dsp => crate::som::write(&b),
             // controles em /proc: cada write e um comando; nao mesclar com o texto lido (senao "mute 0" vira "mute")
-            Obj::File if matches!(&o.path[..], "/proc/volume" | "/proc/wifi") => { if vfs::write_bytes(&o.path, &b, false).is_err() { return EACCES } n as i32 }
+            Obj::File if matches!(&o.path[..], "/proc/volume" | "/proc/wifi" | "/proc/power") => { if vfs::write_bytes(&o.path, &b, false).is_err() { return EACCES } n as i32 }
             Obj::File => {
                 // arquivo na RAM: escreve no lugar (sem reler/regravar o arquivo todo a cada bloco); senao, caminho lento abaixo
                 let app = o.flags & O_APPEND != 0;
