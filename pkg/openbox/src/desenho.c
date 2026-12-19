@@ -15,7 +15,7 @@ static void draw_win(int i){ Win*w=&ws[i]; int f=(i==focus); int x=w->x,y=w->y;
   if(f){ wbord(x,y,w->w,w->h,mix(acc,0,110),1,w->max); for(int r=0;r<TH-1;r++)rfill(x+1,y+1+r,w->w-2,1,mix(mix(acc,0xffffff,40),acc,r*256/(TH-2))); lf=acc; }
   else { wbord(x,y,w->w,w->h,0x14181e,0,w->max); fill(x+1,y+1,w->w-2,TH-1,0x3a404a); }
   char t[40]; tfit(t,w->title,w->w-24-66,40); icon(x+4,y+2,wicon(w->type)); text(x+24,y+2,t,0xffffff,-1,1);
-  for(int k=0;k<3;k++){ int bx=x+w->w-20*(3-k)-1; u32 g; if(k==2&&f){ rbox(bx,y+3,17,15,0xa84a4a); g=0xffffff; } else { lf=f?acc:0x3a404a; g=fcol(0xffffff); }
+  for(int k=0;k<3;k++){ int bx=x+w->w-20*(3-k)-1; u32 g; lf=f?acc:0x3a404a; g=fcol(0xffffff);
     if(k==0)rfill(bx+4,y+13,9,2,g); else if(k==1){ rfill(bx+4,y+6,9,2,g); rfill(bx+4,y+13,9,1,g); rfill(bx+4,y+6,1,8,g); rfill(bx+12,y+6,1,8,g); } else for(int d=0;d<8;d++){ rfill(bx+4+d,y+6+d,2,1,g); rfill(bx+11-d,y+6+d,2,1,g); } }
   int cx=x+2,cy=y+TH,cw=w->w-4,ch=w->h-TH-2;
   if(w->type==T_GBA){ if(gpid>0)gba_draw(cx,cy,cw,ch); else gba_vazio(cx,cy,cw,ch); }

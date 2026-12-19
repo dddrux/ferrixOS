@@ -32,6 +32,7 @@ pub fn init() {
         f.entry("/home/live/README".into()).or_insert(Node::File(b"Welcome to Ferrix.\nType 'help' to list the built-in commands.\n".to_vec()));   // nao sobrescreve o que veio do pendrive
         for c in crate::shell::COMMANDS { f.insert(format!("/bin/{}", c), Node::Dev); }
         for (n, d) in crate::uland::bins() { f.insert(format!("/bin/{}", n), Node::Bin(d)); }
+        if let Some(d) = crate::uland::arquivo("rdesk") { f.insert(format!("/bin/rdesk"), Node::Bin(d)); } // desktop em Rust (make rdesk antes do make)
     })
 }
 

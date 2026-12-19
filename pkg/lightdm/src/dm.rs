@@ -2,7 +2,7 @@
 //! Tab ou clique troca de campo, Enter entra, Esc limpa; Ctrl+Alt+F1..F6 vai para os terminais de texto, tambem com o desktop aberto.
 use crate::{console, fb, input, keyboard, rtc, task, tty};
 use alloc::{boxed::Box, format, string::String, vec::Vec};
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering::Relaxed};
 use kcore::scancode::Key;
 
 pub enum Out { Tty(usize), Login(usize) }
@@ -10,7 +10,12 @@ pub enum Out { Tty(usize), Login(usize) }
 // Mesmas cores e medidas do desktop (userland/rx.c): painel embaixo, janela com barra de titulo azul.
 const ACC: u32 = 0x4A6FA5; const PANEL: u32 = 0x262A31; const LINE: u32 = 0x4A5160;
 const WIN: u32 = 0x2B313A; const BORDER: u32 = 0x2F4468; const PH: usize = 28; const TH: usize = 20;
-const BOX_W: usize = 360; const BOX_H: usize = 190;
+const BOX_W: usize = 360; const BOX_H: usize = 206;
+/// Sessao escolhida no greeter: 0 = Openbox (rx, /bin/startx), 1 = RDesk (/bin/rdesk, Rust puro).
+static SESSAO: AtomicUsize = AtomicUsize::new(0);
+fn rdesk_ok() -> bool { crate::uland::arquivo("rdesk").is_some() }
+fn sessao() -> usize { if SESSAO.load(Relaxed) == 1 && rdesk_ok() { 1 } else { 0 } }
+fn escolher(n: usize) -> bool { if n == 1 && !rdesk_ok() { return false } SESSAO.store(n, Relaxed); true }
 
 // gerado por tools/mkicons.py: avatar 32px (paleta de 64) + usuario, senha e entrar 16px (paleta de 32).
 static ICONS: &[u8] = include_bytes!("../../../userland/dm_icons.bin");
@@ -80,9 +85,12 @@ fn form(user: &str, pass: &str, focus: usize, msg: &str) {
     let mask: String = pass.chars().map(|_| '*').collect();
     field(x + 108, y + 72, &mask, "senha", focus == 1);
     fb::text(x + 108, y + 110, msg, 0xE07A6A, 1);
-    fb::rect(x + 108, y + 144, 232, 30, ACC);
-    fb::text(x + 196, y + 151, "Entrar", 0xFFFFFF, 1);
-    icon(I_GO, x + 252, y + 151, 1, ACC);
+    fb::rect(x + 108, y + 128, 232, 22, LINE);
+    fb::rect(x + 109, y + 129, 230, 20, 0x1B2027);
+    fb::text(x + 116, y + 131, if sessao() == 1 { "< Sessao: RDesk (F2) >" } else { "< Sessao: Openbox (F1) >" }, 0xFFFFFF, 1);
+    fb::rect(x + 108, y + 160, 232, 30, ACC);
+    fb::text(x + 196, y + 167, "Entrar", 0xFFFFFF, 1);
+    icon(I_GO, x + 252, y + 167, 1, ACC);
 }
 
 const CW: usize = 10; const CH: usize = 16;
@@ -116,7 +124,8 @@ impl Mouse {
         let (_, _, x, y) = origin(); let (mx, my) = (self.x, self.y);
         let inside = |bx: usize, by: usize, bw: usize, bh: usize| mx >= x + bx && mx < x + bx + bw && my >= y + by && my < y + by + bh;
         if inside(108, 36, 232, 28) { *focus = 0 } else if inside(108, 72, 232, 28) { *focus = 1 }
-        else if inside(108, 144, 232, 30) { *focus = 1; return Some(Key::Char('\n')) }
+        else if inside(108, 128, 232, 22) { escolher(sessao() ^ 1); }
+        else if inside(108, 160, 232, 30) { *focus = 1; return Some(Key::Char('\n')) }
         None
     }
 }
@@ -140,6 +149,8 @@ pub fn greet(mut msg: &str) -> Out {
         match k {
             Key::CtrlAltF(n) | Key::AltF(n) if (1..=6).contains(&n) => return Out::Tty(n as usize - 1),
             Key::Char('\t') | Key::Up | Key::Down => focus ^= 1,
+            Key::F(1) => { escolher(0); msg = "" }
+            Key::F(2) => { msg = if escolher(1) { "" } else { "RDesk nao esta na imagem (make rdesk)" } }
             Key::Char('\x1b') => { user.clear(); pass.clear(); focus = 0; msg = "" }
             Key::Char('\x08') => { if focus == 0 { user.pop(); } else { pass.pop(); } }
             Key::Char('\n') if focus == 0 => focus = 1,
@@ -163,7 +174,8 @@ pub enum Front { Ended(String), Tty(usize) }
 
 pub fn start(i: usize) -> Result<Session, String> {
     let (uid, home) = tty::user(i);
-    task::spawn_as("/bin/startx", &[String::from("startx")], uid, String::from(home)).map(|pid| { OPEN.store(true, Relaxed); Session { pid, shot: None } }).map_err(|e| format!("Erro {}", e))
+    let (bin, nome) = if sessao() == 1 { ("/bin/rdesk", "rdesk") } else { ("/bin/startx", "startx") };
+    task::spawn_as(bin, &[String::from(nome)], uid, String::from(home)).map(|pid| { OPEN.store(true, Relaxed); Session { pid, shot: None } }).map_err(|e| format!("Erro {}", e))
 }
 
 impl Session {

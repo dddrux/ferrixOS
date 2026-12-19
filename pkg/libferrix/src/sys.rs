@@ -1,13 +1,65 @@
 use core::arch::global_asm;
 // ebx/esi são reservados pelo compilador: a chamada é feita em assembly puro.
 global_asm!(".globl ferrix_syscall3", "ferrix_syscall3:", "push ebx", "mov eax,[esp+8]", "mov ebx,[esp+12]", "mov ecx,[esp+16]", "mov edx,[esp+20]", "int 0x80", "pop ebx", "ret");
-extern "C" { fn ferrix_syscall3(n: u32, a: u32, b: u32, c: u32) -> i32; }
+global_asm!(".globl ferrix_syscall6", "ferrix_syscall6:", "push ebx", "push esi", "push edi", "push ebp", "mov eax,[esp+20]", "mov ebx,[esp+24]", "mov ecx,[esp+28]", "mov edx,[esp+32]", "mov esi,[esp+36]", "mov edi,[esp+40]", "mov ebp,[esp+44]", "int 0x80", "pop ebp", "pop edi", "pop esi", "pop ebx", "ret");
+extern "C" { fn ferrix_syscall3(n: u32, a: u32, b: u32, c: u32) -> i32; fn ferrix_syscall6(n: u32, a: u32, b: u32, c: u32, d: u32, e: u32, f: u32) -> i32; }
+pub fn close(fd: u32) { unsafe { ferrix_syscall3(6, fd, 0, 0); } }
+pub fn read(fd: u32, b: &mut [u8]) -> i32 { unsafe { ferrix_syscall3(3, fd, b.as_mut_ptr() as u32, b.len() as u32) } }
+/// `fds`: pares (fd, eventos) no formato pollfd do Linux; devolve quantos ficaram prontos.
+pub fn poll(fds: &mut [PollFd], ms: i32) -> i32 { unsafe { ferrix_syscall3(168, fds.as_mut_ptr() as u32, fds.len() as u32, ms as u32) } }
+#[repr(C)] #[derive(Clone, Copy)] pub struct PollFd { pub fd: i32, pub ev: i16, pub rev: i16 }
+pub fn ioctl_pub(fd: u32, req: u32, arg: u32) -> i32 { ioctl(fd, req, arg) }
+/// Memoria anonima (back buffer), zerada. None se falhar.
+pub fn mmap_anon(len: usize) -> Option<*mut u32> { let r = unsafe { ferrix_syscall6(192, 0, len as u32, 3, 0x22, u32::MAX, 0) }; if (-4095..0).contains(&r) { None } else { Some(r as u32 as *mut u32) } }
+/// mmap2 de um dispositivo (ex.: /dev/fb0), leitura+escrita, compartilhado. None se falhar.
+pub fn mmap_dev(fd: u32, len: usize) -> Option<*mut u32> { let r = unsafe { ferrix_syscall6(192, 0, len as u32, 3, 1, fd, 0) }; if (-4095..0).contains(&r) { None } else { Some(r as u32 as *mut u32) } }
 pub fn exit(code: u32) -> ! { loop { unsafe { ferrix_syscall3(1, code, 0, 0); } } }
 pub fn write(fd: u32, b: &[u8]) { unsafe { ferrix_syscall3(4, fd, b.as_ptr() as u32, b.len() as u32); } }
 /// `path` precisa terminar em 0.
 pub fn open(path: &[u8], flags: u32) -> i32 { unsafe { ferrix_syscall3(5, path.as_ptr() as u32, flags, 0) } }
 fn ioctl(fd: u32, req: u32, arg: u32) -> i32 { unsafe { ferrix_syscall3(54, fd, req, arg) } }
-pub struct Fb(u32);
+/// Segundos desde 1970 (hora do RTC, a mesma do comando `date`).
+pub fn time() -> u32 { unsafe { ferrix_syscall3(13, 0, 0, 0) as u32 } }
+/// reboot: 0x01234567 reinicia, 0x4321FEDC desliga.
+pub fn reboot(cmd: u32) { unsafe { ferrix_syscall3(88, 0xfee1_dead, 672_274_793, cmd); } }
+fn nul(p: &str, o: &mut [u8; 128]) -> bool { let b = p.as_bytes(); if b.len() > 126 { return false } o[..b.len()].copy_from_slice(b); o[b.len()] = 0; true }
+/// Troca a pasta atual do processo.
+pub fn chdir(p: &str) -> i32 { let mut o = [0u8; 128]; if !nul(p, &mut o) { return -1 } unsafe { ferrix_syscall3(12, o.as_ptr() as u32, 0, 0) } }
+/// Roda uma linha no shell do kernel (syscall 503) e copia a saida de texto para `out`; devolve quantos bytes.
+pub fn shell(linha: &[u8], out: &mut [u8]) -> usize {
+    let mut l = [0u8; 128]; let n = linha.len().min(127); l[..n].copy_from_slice(&linha[..n]);
+    let r = unsafe { ferrix_syscall3(503, l.as_ptr() as u32, out.as_mut_ptr() as u32, out.len() as u32) };
+    if r > 0 { (r as usize).min(out.len()) } else { 0 }
+}
+/// Le um arquivo inteiro (ate `buf.len()` bytes); `path` termina em 0. Devolve quantos bytes leu (0 se falhar).
+pub fn ler(path: &[u8], buf: &mut [u8]) -> usize {
+    let f = open(path, 0); if f < 0 { return 0 }
+    let mut n = 0;
+    while n < buf.len() { let r = read(f as u32, &mut buf[n..]); if r <= 0 { break } n += r as usize }
+    close(f as u32); n
+}
+/// Grava `dados` em `path` (termina em 0). `flags`: 0x241 = criar/truncar; 1 = so escrever (arquivos de /proc).
+pub fn gravar(path: &[u8], dados: &[u8], flags: u32) -> bool {
+    let f = open(path, flags); if f < 0 { return false }
+    write(f as u32, dados); close(f as u32); true
+}
+/// Chama `f(nome, e_pasta)` para cada entrada de uma pasta (`path` termina em 0; "." e ".." incluidos).
+pub fn listar(path: &[u8], mut f: impl FnMut(&[u8], bool)) {
+    let d = open(path, 0); if d < 0 { return }
+    let mut b = [0u8; 2048];
+    loop {
+        let n = unsafe { ferrix_syscall3(220, d as u32, b.as_mut_ptr() as u32, b.len() as u32) };
+        if n <= 0 { break }
+        let (n, mut o) = (n as usize, 0);
+        while o + 19 < n {
+            let rl = u16::from_le_bytes([b[o + 16], b[o + 17]]) as usize; if rl < 20 || o + rl > n { break }
+            let nome = &b[o + 19..o + rl]; let fim = nome.iter().position(|&c| c == 0).unwrap_or(nome.len());
+            f(&nome[..fim], b[o + 18] == 4); o += rl;
+        }
+    }
+    close(d as u32);
+}
+pub struct Fb(pub u32);
 impl Fb {
     pub fn abrir() -> Option<Fb> { let f = open(b"/dev/fb0\0", 2); if f < 0 { None } else { Some(Fb(f as u32)) } }
     pub fn atual(&self) -> Option<(u32, u32)> {

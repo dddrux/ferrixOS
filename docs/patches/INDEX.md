@@ -72,3 +72,4 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 | 65 | Build: linker script relativo + guarda de cache; syscalls Rust/musl (futex, getrandom, time64...) | `docs/patches/65-build-syscalls-rust.md` |
 | 66 (65b) | UHCI: enumeração LS/FS + hotplug no laço ocioso | `docs/patches/66-uhci-hotplug.md` |
 | 67 (65c) | Pendrive USB 1.1 sobre UHCI (Bulk-Only/SCSI), drives 0xC0+ | `docs/patches/67-uhci-pendrive.md` |
+| 68 | OpenGL 1.1 no Ferrix: libGL (TinyGL + fxgl + GLU), `make gl`, gldemo | `docs/patches/68-opengl-libgl.md` |

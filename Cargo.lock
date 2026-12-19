@@ -68,6 +68,13 @@ name = "mod-hello"
 version = "0.1.0"
 
 [[package]]
+name = "rdesk"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "tg3_eth"
 version = "0.1.0"
 

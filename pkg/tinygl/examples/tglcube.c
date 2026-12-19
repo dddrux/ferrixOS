@@ -27,7 +27,7 @@ int main(void) {
     glEnd();
     ZB_copyFrameBuffer(zb, buf, w * sizeof(unsigned));
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { unsigned p = buf[y * w + x]; /* ABGR -> XRGB */
-      p = (p & 0xFF00FF00) | ((p & 0xFF) << 16) | ((p >> 16) & 0xFF); int X = (W - w * 2) / 2 + x * 2, Y = (H - h * 2) / 2 + y * 2;
+      int X = (W - w * 2) / 2 + x * 2, Y = (H - h * 2) / 2 + y * 2;
       if (X >= 0 && Y >= 0 && X + 1 < W && Y + 1 < H) { unsigned *r0 = (unsigned *)((char *)fb + Y * pitch) + X, *r1 = (unsigned *)((char *)fb + (Y + 1) * pitch) + X; r0[0] = r0[1] = r1[0] = r1[1] = p; } }
     struct { long s, n; } ts = {0, 16000000}; fx_sys(162, (long)&ts, 0, 0);
   }

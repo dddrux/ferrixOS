@@ -1,0 +1,50 @@
+//! Tela de 32 bpp: /dev/fb0 mapeado + back buffer em memoria anonima. Desenha no back buffer; `mostrar` copia um retangulo para o fb.
+//! O cursor do mouse e desenhado direto no fb (por cima) e apagado recopiando o retangulo do back buffer.
+use crate::{cor::mistura, sys::{self, Fb}};
+pub const CW: usize = 10; pub const CH: usize = 16; // tamanho do cursor (igual ao do lightdm)
+pub struct Tela { pub w: usize, pub h: usize, pitch: usize, fb: *mut u32, buf: *mut u32, fonte: [u8; 4096], _fb: Fb, clip: [usize; 4] }
+impl Tela {
+    pub fn abrir() -> Option<Tela> {
+        let fb = Fb::abrir()?;
+        let (mut v, mut f) = ([0u32; 40], [0u32; 17]);
+        if sys::ioctl_pub(fb.0, 0x4600, v.as_mut_ptr() as u32) < 0 || sys::ioctl_pub(fb.0, 0x4602, f.as_mut_ptr() as u32) < 0 { return None }
+        let (w, h, bpp, pitch) = (v[0] as usize, v[1] as usize, v[6], f[11] as usize);
+        if bpp != 32 || w == 0 || h == 0 { return None }
+        let mut fonte = [0u8; 4096];
+        if sys::ioctl_pub(fb.0, 0x46F0, fonte.as_mut_ptr() as u32) < 0 { return None }
+        let (px, buf) = (sys::mmap_dev(fb.0, pitch * h)?, sys::mmap_anon(w * h * 4)?);
+        Some(Tela { w, h, pitch, fb: px, buf, fonte, _fb: fb, clip: [0, 0, w, h] })
+    }
+    #[inline] fn ponto(&mut self, x: usize, y: usize, c: u32) { unsafe { *self.buf.add(y * self.w + x) = c } }
+    /// Area onde o desenho vale: [x0, y0, x1, y1] (x1/y1 exclusivos), sempre dentro da tela. Fora dela nada e pintado.
+    pub fn recorte(&mut self, c: [usize; 4]) { self.clip = [c[0].min(self.w), c[1].min(self.h), c[2].min(self.w), c[3].min(self.h)] }
+    pub fn clip(&self) -> [usize; 4] { self.clip }
+    pub fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: u32) {
+        let [x0, y0, x1, y1] = self.clip;
+        for j in y.max(y0)..(y + h).min(y1) { for i in x.max(x0)..(x + w).min(x1) { self.ponto(i, j, c) } }
+    }
+    /// Degrade vertical de `a` (topo) para `b` (base).
+    pub fn degrade(&mut self, x: usize, y: usize, w: usize, h: usize, a: u32, b: u32) {
+        for r in 0..h { self.rect(x, y + r, w, 1, mistura(a, b, r * 256 / h.max(1))) }
+    }
+    pub fn texto(&mut self, x: usize, y: usize, s: &str, c: u32) {
+        let [x0, y0, x1, y1] = self.clip;
+        for (k, ch) in s.bytes().enumerate() {
+            let px = x + k * 8; if px >= x1 { break } if px + 8 <= x0 { continue }
+            for r in 0..16 { if y + r < y0 || y + r >= y1 { continue } let b = self.fonte[ch as usize * 16 + r]; for i in 0..8 { if b & (0x80 >> i) != 0 && px + i >= x0 && px + i < x1 { self.ponto(px + i, y + r, c) } } }
+        }
+    }
+    /// Copia o retangulo do back buffer para o fb (apaga o cursor que estiver ali).
+    pub fn mostrar(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        let (x1, y1) = ((x + w).min(self.w), (y + h).min(self.h));
+        for j in y..y1 { for i in x..x1 { unsafe { *self.fb.add(j * (self.pitch / 4) + i) = *self.buf.add(j * self.w + i) } } }
+    }
+    pub fn mostrar_tudo(&mut self) { self.mostrar(0, 0, self.w, self.h) }
+    /// Seta preta com miolo branco, direto no fb.
+    pub fn cursor(&mut self, x: usize, y: usize) {
+        for i in 0..CH {
+            let l = if i < 10 { i + 1 } else { 3 };
+            for k in 0..l { if x + k < self.w && y + i < self.h { unsafe { *self.fb.add((y + i) * (self.pitch / 4) + x + k) = if k >= 1 && k + 1 < l { 0xffffff } else { 0 } } } }
+        }
+    }
+}
