@@ -22,7 +22,7 @@ pub fn icone_idx(n: &[u8]) -> u8 {
 }
 /// Tipo de app embutido (0..=4) de um `Exec=rdesk:NOME`.
 pub fn app_de_exec(e: &[u8]) -> Option<usize> {
-    match e { b"rdesk:terminal" => Some(0), b"rdesk:arquivos" => Some(1), b"rdesk:notas" => Some(2), b"rdesk:calculadora" => Some(3), b"rdesk:ajustes" => Some(4), b"rdesk:fotos" => Some(6), _ => None }
+    match e { b"rdesk:terminal" => Some(0), b"rdesk:arquivos" => Some(1), b"rdesk:notas" => Some(2), b"rdesk:calculadora" => Some(3), b"rdesk:ajustes" => Some(4), b"rdesk:fotos" => Some(6), b"rdesk:instalador" => Some(7), _ => None }
 }
 fn copia(o: &mut [u8], v: &[u8]) -> u8 { let n = v.len().min(o.len()); o[..n].copy_from_slice(&v[..n]); n as u8 }
 fn corta(mut v: &[u8]) -> &[u8] { while let [r @ .., b' ' | b'\r' | b'\t'] = v { v = r } while let [b' ' | b'\t', r @ ..] = v { v = r } v }
@@ -54,6 +54,7 @@ pub fn caminho<'a>(dir: &[u8], nome: &[u8], o: &'a mut [u8; 128]) -> &'a [u8] {
 pub fn termina_desktop(n: &[u8]) -> bool { n.len() > 8 && &n[n.len() - 8..] == b".desktop" }
 /// Atalhos criados na primeira vez: (arquivo, conteudo).
 pub const FOTOS: (&str, &str) = ("Fotos.desktop", "[Desktop Entry]\nType=Application\nName=Fotos\nExec=rdesk:fotos\nIcon=image\n");
+pub const INSTALADOR: (&str, &str) = ("Instalar Ferrix.desktop", "[Desktop Entry]\nType=Application\nName=Instalar Ferrix\nExec=rdesk:instalador\nIcon=system-software-install\n");
 pub const PADRAO: [(&str, &str); 5] = [
     ("Terminal.desktop", "[Desktop Entry]\nType=Application\nName=Terminal\nExec=rdesk:terminal\nIcon=terminal\n"),
     ("Arquivos.desktop", "[Desktop Entry]\nType=Application\nName=Arquivos\nExec=rdesk:arquivos\nIcon=folder\n"),

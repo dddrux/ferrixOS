@@ -21,8 +21,9 @@ fn panico(_: &core::panic::PanicInfo) -> ! { sys::exit(101) }
 
 const PH: usize = 40; // altura da barra de tarefas (igual ao Windows 7)
 const TEMAS: [(&str, u32); 5] = [("Azul", 0x4a6fa5), ("Verde", 0x3f8f5f), ("Roxo", 0x7a5aa6), ("Laranja", 0xc0763a), ("Grafite", 0x5a6270)];
-const ITENS: [&str; 11] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes", "Fotos", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar", "Instalar Ferrix"];
-const IH: i32 = 22; const MW: i32 = 184;
+const LH: i32 = 38; const BH: i32 = 52; const MWL: i32 = 250; const MWR: i32 = 190; // menu Iniciar: altura da linha, barra de baixo, largura das colunas
+const MENU_DIR: &[u8] = b"/home/live/.apps\0"; // atalhos .desktop do menu Iniciar
+const NM: usize = 12;
 const TEMA_ARQ: &[u8] = b"/home/live/.rdesk-tema\0";
 const NADA: usize = 99;
 // Papeis de parede: lista em app-ajustes. Salvo em PAPEL_ARQ: [indice, estilo] em ASCII (0..); estilo 1 = cor solida.
@@ -44,12 +45,14 @@ fn marca(s: &mut Option<Rect>, r: Rect) { if r.w > 0 && r.h > 0 { *s = Some(matc
 fn cheia(t: &Tela) -> Rect { rr(0, 0, t.w as i32, t.h as i32) }
 fn inter(a: [usize; 4], b: [usize; 4]) -> [usize; 4] { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]).max(a[0].max(b[0])), a[3].min(b[3]).max(a[1].max(b[1]))] }
 
-struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, sel: u32, ult: usize, dt: u32, rb: Option<(i32, i32, i32, i32)>, dr: Option<(usize, i32, i32, bool)>, gh: (i32, i32), pap: usize, solido: bool, inst: bool }
+struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, sel: u32, ult: usize, dt: u32, rb: Option<(i32, i32, i32, i32)>, dr: Option<(usize, i32, i32, bool)>, gh: (i32, i32), pap: usize, solido: bool, inst: bool, sub: bool }
 fn set_tema(e: &mut Est, n: usize) { e.tema = n % TEMAS.len(); e.acc = TEMAS[e.tema].1; e.claro = mistura(e.acc, 0xffffff, 90) }
 
 // ---------------------------------------------------------------- geometria do painel e dos menus
 fn ty(t: &Tela) -> i32 { (t.h - PH) as i32 }
 fn r_iniciar(t: &Tela) -> Rect { rr(2, ty(t), 50, PH as i32) }
+/// Area de clique do Iniciar igual a do Windows 7: vai ate a borda esquerda e a borda de baixo da tela (o canto extremo tambem abre o menu).
+fn iniciar_em(t: &Tela, x: i32, y: i32) -> bool { x < 52 && y >= ty(t) }
 fn r_mostrar(t: &Tela) -> Rect { rr(t.w as i32 - 15, ty(t), 15, PH as i32) } // "mostrar area de trabalho"
 fn r_relogio(t: &Tela) -> Rect { rr(t.w as i32 - 15 - 88, ty(t), 88, PH as i32) }
 fn r_vol(t: &Tela) -> Rect { rr(r_relogio(t).x - 28, ty(t), 28, PH as i32) }
@@ -173,9 +176,38 @@ fn carregar_fundo(t: &Tela, k: usize) {
         sys::munmap(m, mapa);
     }
 }
-fn r_menu(t: &Tela) -> Rect { let h = ITENS.len() as i32 * IH + 8; rr(4, (t.h - PH) as i32 - h - 2, MW, h) }
-fn r_item(t: &Tela, k: usize) -> Rect { let m = r_menu(t); rr(m.x + 4, m.y + 4 + IH * k as i32, m.w - 8, IH) }
-fn item_em(t: &Tela, x: i32, y: i32) -> Option<usize> { (0..ITENS.len()).find(|&k| r_item(t, k).tem(x, y)) }
+static mut MENU: [Entrada; NM] = [Entrada::VAZIA; NM]; static mut NMENU: usize = 0;
+fn menu_n() -> usize { unsafe { NMENU } }
+fn menu_ap() -> &'static [Entrada] { unsafe { &*core::ptr::addr_of!(MENU) }.split_at(menu_n()).0 }
+/// Itens do Iniciar em ordem: apps (.desktop) | 5 atalhos da direita | Desligar | seta | (se aberto) Reiniciar, Sair do rdesk.
+fn nitens(est: &Est) -> usize { menu_n() + 7 + if est.sub { 2 } else { 0 } }
+fn r_menu(t: &Tela) -> Rect { let h = 8 + menu_n().max(8) as i32 * LH + BH; rr(0, (t.h - PH) as i32 - h, MWL + MWR, h) }
+fn r_item(t: &Tela, k: usize) -> Rect {
+    let (m, n) = (r_menu(t), menu_n()); let (x0, py) = (m.x + MWL, m.y + m.h - BH + 12);
+    if k < n { rr(m.x + 6, m.y + 6 + LH * k as i32, MWL - 12, LH) }
+    else if k < n + 5 { let j = (k - n) as i32; rr(x0 + 8, m.y + 62 + 30 * j + if j >= 3 { 10 } else { 0 }, MWR - 16, 28) }
+    else if k == n + 5 { rr(x0 + 12, py, 104, 28) } else if k == n + 6 { rr(x0 + 118, py, 30, 28) }
+    else { rr(x0 + 12, py - 64 + 30 * (k - n - 7) as i32, 136, 28) }
+}
+fn item_em(t: &Tela, est: &Est, x: i32, y: i32) -> Option<usize> { (0..nitens(est)).find(|&k| r_item(t, k).tem(x, y)) }
+/// Le os .desktop de /home/live/.apps (cria os apps embutidos na 1a vez) e ordena por nome.
+fn carregar_menu() {
+    sys::mkdir(b"/home/live\0"); sys::mkdir(MENU_DIR);
+    let (mut nomes, mut ln, mut n) = ([[0u8; 48]; NM], [0usize; NM], 0usize);
+    for volta in 0..2 {
+        n = 0; sys::listar(MENU_DIR, |nm, dir| if !dir && n < NM && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
+        if n > 0 || volta == 1 { break }
+        let mut o = [0u8; 128]; for (nm, c) in dk::PADRAO.iter().copied().chain([dk::FOTOS, dk::INSTALADOR]) { let p = dk::caminho(MENU_DIR, nm.as_bytes(), &mut o); sys::gravar(p, c.as_bytes(), 0x241); }
+    }
+    let mut buf = [0u8; 512]; let mut c = 0;
+    for k in 0..n {
+        let mut o = [0u8; 128]; let cam = dk::caminho(MENU_DIR, &nomes[k][..ln[k]], &mut o);
+        let l = sys::ler(cam, &mut buf); if let Some(e) = dk::parse(&buf[..l], &nomes[k][..ln[k]]) { unsafe { (*core::ptr::addr_of_mut!(MENU))[c] = e }; c += 1 }
+    }
+    let m = unsafe { &mut *core::ptr::addr_of_mut!(MENU) };
+    for a in 1..c { let mut b = a; while b > 0 && m[b].nome().as_bytes() < m[b - 1].nome().as_bytes() { m.swap(b, b - 1); b -= 1 } }
+    unsafe { NMENU = c }
+}
 fn r_alvo(wm: &Wm, a: Alvo) -> Rect { match a { Alvo::Min(i) => botao(&wm.w[i].r, 0), Alvo::Max(i) => botao(&wm.w[i].r, 1), Alvo::Fechar(i) => botao(&wm.w[i].r, 2), Alvo::Corpo(i) | Alvo::Titulo(i) | Alvo::Borda(i, _) => wm.w[i].r, Alvo::Nada => Rect::default() } }
 fn hov(a: Alvo) -> Alvo { match a { Alvo::Min(_) | Alvo::Max(_) | Alvo::Fechar(_) => a, _ => Alvo::Nada } } // so os botoes de legenda mudam o desenho no hover
 
@@ -253,14 +285,27 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     t.degrade_alfa(u(rm.x), y0 + 1, 15, PH - 1, 0xffffff, 0xffffff, 40); t.rect(u(rm.x), y0 + 4, 1, PH - 8, mistura(acc, 0xffffff, 90));
 }
 
+fn realce(t: &mut Tela, r: Rect, acc: u32) { let (x, y, w, h) = (u(r.x), u(r.y), u(r.w), u(r.h)); t.degrade(x, y, w, h, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60)); let c = mistura(acc, 0xffffff, 150); t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
+/// Menu Iniciar (layout do Windows 7: apps a esquerda, atalhos e Desligar a direita) no estilo do rdesk.
 fn menu(t: &mut Tela, est: &Est) {
-    let m = r_menu(t); t.rect(u(m.x), u(m.y), u(m.w), u(m.h), est.acc); t.rect(u(m.x) + 1, u(m.y) + 1, u(m.w) - 2, u(m.h) - 2, 0x222c3a); // borda de 1 px por dentro (o recorte do redesenho e r_menu)
-    for k in 0..ITENS.len() {
-        let r = r_item(t, k); let (x, y) = (u(r.x), u(r.y));
-        if est.msel == k { t.rect(x, y, u(r.w), u(r.h), est.acc) }
-        t.texto(x + 10, y + 3, ITENS[k], 0xffffff);
-        if k == 6 { t.texto(x + 10 + 8 * 6, y + 3, TEMAS[est.tema].0, 0xffffff) }
-        if k == 7 { t.rect(x, y - 1, u(r.w), 1, 0x3a404a) }
+    let (m, n, acc) = (r_menu(t), menu_n(), est.acc); let (mx, my, mw, mh) = (u(m.x), u(m.y), u(m.w), u(m.h)); let x0 = mx + u(MWL);
+    t.rect(mx, my, mw, mh, acc); t.rect(mx + 1, my + 1, mw - 2, mh - 2, 0x222c3a);
+    t.degrade(mx + 1, my + 1, u(MWL) - 1, mh - 2, 0x2a3544, 0x1c2530);
+    t.degrade(x0, my + 1, u(MWR) - 1, mh - 2, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200)); t.rect(x0, my + 1, 1, mh - 2, mistura(acc, 0xffffff, 60));
+    t.texto(x0 + 16, my + 16, "live", 0xffffff); t.texto(x0 + 17, my + 16, "live", 0xffffff); t.rect(x0 + 12, my + 44, u(MWR) - 24, 1, 0x4a5260);
+    let rs = r_item(t, n + 3); t.rect(x0 + 12, u(rs.y) - 6, u(MWR) - 24, 1, 0x4a5260);
+    if est.sub { let r = r_item(t, n + 7); t.rect(u(r.x) - 4, u(r.y) - 4, 144, 66, acc); t.rect(u(r.x) - 3, u(r.y) - 3, 142, 64, 0x1c2530) }
+    for k in 0..nitens(est) {
+        let r = r_item(t, k); let (x, y, w, h) = (u(r.x), u(r.y), u(r.w), u(r.h)); let sel = est.msel == k;
+        if k < n { if sel { realce(t, r, acc) } let e = menu_ap()[k]; t.icone(e.icone, 32, x + 6, y + (h - 32) / 2); t.texto(x + 48, y + (h - 16) / 2, e.nome(), 0xffffff) }
+        else if k < n + 5 {
+            if sel { realce(t, r, acc) } let j = k - n; t.texto(x + 8, y + 6, ["Pasta pessoal", "Imagens", "Lixeira", "Ajustes", "Tema:"][j], 0xffffff);
+            if j == 4 { t.texto(x + 8 + 8 * 6, y + 6, TEMAS[est.tema].0, mistura(acc, 0xffffff, 170)) }
+        } else {
+            if sel { realce(t, r, acc) } else { t.degrade(x, y, w, h, 0x4a5260, 0x2e343e); let c = 0x6a7280; t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
+            let s = if k == n + 5 { "Desligar" } else if k == n + 6 { ">" } else { ["Reiniciar", "Sair do rdesk"][k - n - 7] };
+            t.texto(x + (w - s.len() * 8) / 2, y + (h - 16) / 2, s, 0xffffff);
+        }
     }
 }
 
@@ -360,16 +405,22 @@ fn bandeja(bj: &mut Bandeja) -> bool {
 }
 
 fn acao(k: usize, wm: &mut Wm, est: &mut Est, t: &Tela, suj: &mut Option<Rect>) {
-    match k {
-        0..=4 => { abrir_app(wm, est, k, None); }
-        5 => { abrir_app(wm, est, 6, None); }
-        6 => { let n = est.tema + 1; set_tema(est, n); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
-        7 => sys::exit(0),
-        8 => sys::reboot(0x0123_4567),
-        9 => sys::reboot(0x4321_FEDC),
-        10 => entrar_inst(wm, est, t),
+    let (n, ant) = (menu_n(), est.sub); est.sub = false;
+    if k < n {
+        let e = menu_ap()[k];
+        match dk::app_de_exec(e.exec()) { Some(7) => entrar_inst(wm, est, t), Some(ti) => { abrir_app(wm, est, ti, None); } None => { let mut o = [0u8; 64]; sys::shell(e.exec(), &mut o); } }
+    } else { match k - n {
+        0 => { abrir_app(wm, est, 1, None); }
+        1 => { abrir_app(wm, est, 6, None); }
+        2 => { abrir_app(wm, est, 5, None); }
+        3 => { abrir_app(wm, est, 4, None); }
+        4 => { let q = est.tema + 1; set_tema(est, q); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
+        5 => sys::reboot(0x4321_FEDC),
+        6 => { est.sub = !ant; est.menu = true } // seta: abre/fecha Reiniciar e Sair
+        7 => sys::reboot(0x0123_4567),
+        8 => sys::exit(0),
         _ => {}
-    }
+    } }
     marca(suj, cheia(t));
 }
 
@@ -382,10 +433,10 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
     let (ke, me) = (sys::open(b"/dev/input/event0\0", 0), sys::open(b"/dev/input/event1\0", 0));
     let mut p = [PollFd { fd: ke, ev: 1, rev: 0 }, PollFd { fd: me, ev: 1, rev: 0 }];
     let mut wm = Wm::novo(Rect { x: 0, y: 0, w: t.w as i32, h: (t.h - PH) as i32 });
-    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, sel: 0, ult: NADA, dt: 0, rb: None, dr: None, gh: (0, 0), pap: 0, solido: false, inst: false };
+    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, sel: 0, ult: NADA, dt: 0, rb: None, dr: None, gh: (0, 0), pap: 0, solido: false, inst: false, sub: false };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 4 });
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
-    carregar_fundo(&t, est.pap); carregar_desktop();
+    carregar_fundo(&t, est.pap); carregar_desktop(); carregar_menu();
     bandeja(&mut est.bj); est.ult_bj = est.agora;
     abrir_app(&mut wm, &est, 0, None);
     if inst_arg { entrar_inst(&mut wm, &mut est, &t) }
@@ -423,10 +474,10 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                 let nova = v == 1; // v == 2 e repeticao (so vale para digitar)
                 if cd == 14 && ctrl && alt { sys::exit(0) } // Ctrl+Alt+Backspace
                 if est.inst { if nova { if let Some(f) = wm.foco() { let ef = evento_app(f, |a| a.tecla(cd, shift, ctrl)); aplicar(ef, &mut wm, &mut est, &t, f, &mut suj) } } continue } // modo instalador: sem atalhos do desktop
-                if nova && (cd == 125 || cd == 126 || (cd == 59 && alt)) { est.menu = !est.menu; est.msel = 0; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)); continue }
+                if nova && (cd == 125 || cd == 126 || (cd == 59 && alt)) { est.menu = !est.menu; est.msel = 0; est.sub = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)); continue }
                 if est.menu {
                     if !nova { continue }
-                    let n = ITENS.len();
+                    let n = nitens(&est);
                     match cd {
                         1 => { est.menu = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)) }
                         103 => { est.msel = if est.msel >= n { n - 1 } else { (est.msel + n - 1) % n }; marca(&mut suj, r_menu(&t)) }
@@ -502,9 +553,9 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                         },
                     }
                 } else if est.menu {
-                    let k = item_em(&t, cx, cy); est.menu = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t));
+                    let k = item_em(&t, &est, cx, cy); est.menu = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t));
                     if let Some(k) = k { acao(k, &mut wm, &mut est, &t, &mut suj) }
-                } else if r_iniciar(&t).tem(cx, cy) { est.menu = true; est.msel = NADA; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)) }
+                } else if iniciar_em(&t, cx, cy) { est.menu = true; est.msel = NADA; est.sub = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)) }
                 else if let Some(i) = tarefa_em(&t, &wm, cx, cy) { // lista do painel: foca; clicar na que ja tem foco minimiza
                     if wm.foco() == Some(i) { wm.minimizar(i) } else { wm.focar(i) } marca(&mut suj, cheia(&t))
                 }
@@ -556,9 +607,9 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                 }
             }
             // realces: botao Iniciar, item do menu, botao fechar
-            let ni = r_iniciar(&t).tem(cx, cy);
+            let ni = iniciar_em(&t, cx, cy);
             if ni != est.hi { est.hi = ni; marca(&mut suj, r_iniciar(&t)) }
-            if est.menu && (mx, my) != (ox, oy) { let k = item_em(&t, cx, cy).unwrap_or(NADA); if k != est.msel { est.msel = k; marca(&mut suj, r_menu(&t)) } }
+            if est.menu && (mx, my) != (ox, oy) { let k = item_em(&t, &est, cx, cy).unwrap_or(NADA); if k != est.msel { est.msel = k; marca(&mut suj, r_menu(&t)) } }
             let nh = if cy < area_y && !est.menu { hov(wm.alvo(cx, cy)) } else { Alvo::Nada };
             if nh != est.hover { marca(&mut suj, r_alvo(&wm, est.hover)); marca(&mut suj, r_alvo(&wm, nh)); est.hover = nh }
         }
