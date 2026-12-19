@@ -130,7 +130,7 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
             if !crate::fb::active() { tprintln!("startx: sem framebuffer (modo texto). Boote sem 'nofb' em uma placa com VBE 32 bpp.") }
             else {
                 console::set_quiet(true);
-                let r = crate::task::run_wait_as("/bin/startx", &[alloc::string::String::from("startx")], s.uid, s.home.clone());
+                let r = crate::task::run_wait_as(if crate::uland::arquivo("rdesk").is_some() { "/bin/rdesk" } else { "/bin/startx" }, &[alloc::string::String::from("startx")], s.uid, s.home.clone());
                 console::set_quiet(false); keyboard::drain(); crate::fb::redraw();
                 match r { Ok(0) => {} Ok(st) => tprintln!("startx: terminou com status {}", st >> 8), Err(e) => tprintln!("startx: erro {}", e) }
             }

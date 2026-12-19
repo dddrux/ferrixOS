@@ -33,7 +33,7 @@ fn marca(s: &mut Option<Rect>, r: Rect) { if r.w > 0 && r.h > 0 { *s = Some(matc
 fn cheia(t: &Tela) -> Rect { rr(0, 0, t.w as i32, t.h as i32) }
 fn inter(a: [usize; 4], b: [usize; 4]) -> [usize; 4] { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]).max(a[0].max(b[0])), a[3].min(b[3]).max(a[1].max(b[1]))] }
 
-struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32 }
+struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, dsel: usize, dt: u32 }
 fn set_tema(e: &mut Est, n: usize) { e.tema = n % TEMAS.len(); e.acc = TEMAS[e.tema].1; e.claro = mistura(e.acc, 0xffffff, 90) }
 
 // ---------------------------------------------------------------- geometria do painel e dos menus
@@ -48,6 +48,25 @@ fn r_painel(t: &Tela) -> Rect { rr(0, (t.h - PH) as i32, t.w as i32, PH as i32) 
 fn r_tarefa(t: &Tela, k: usize, n: usize) -> Rect { let bw = ((x_bandeja(t) - 184) / n.max(1) as i32).clamp(30, 108); rr(180 + (bw + 4) * k as i32, ty(t), bw, (PH - 8) as i32) }
 fn tarefas(wm: &Wm, o: &mut [usize; MAX]) -> usize { let mut n = 0; for i in 0..MAX { if wm.w[i].vivo && wm.w[i].ws == wm.atual { o[n] = i; n += 1 } } n }
 fn tarefa_em(t: &Tela, wm: &Wm, x: i32, y: i32) -> Option<usize> { let mut l = [0; MAX]; let n = tarefas(wm, &mut l); (0..n).find(|&k| r_tarefa(t, k, n).tem(x, y)).map(|k| l[k]) }
+// ---- area de trabalho: icones (estilo Windows 7, sem Aero). Clique seleciona; duplo clique (<=1 s) abre o app.
+const NI: usize = 4; const ICW: i32 = 92; const ICH: i32 = 80;
+const ICONES: [&str; NI] = ["Terminal", "Arquivos", "Notas", "Calculadora"];
+fn r_ic(k: usize) -> Rect { rr(12, 12 + ICH * k as i32, ICW, ICH) }
+fn icones(t: &mut Tela, est: &Est) {
+    for k in 0..NI {
+        let r = r_ic(k); let (x, y) = (u(r.x), u(r.y));
+        if est.dsel == k { t.rect(x + 2, y + 2, u(r.w) - 4, u(r.h) - 4, 0x8fb8ea); t.rect(x + 3, y + 3, u(r.w) - 6, u(r.h) - 6, 0x2f5f9e) }
+        let (a, b) = (x + 26, y + 6);
+        match k {
+            0 => { t.rect(a, b + 4, 40, 32, 0x8a96a6); t.rect(a + 1, b + 5, 38, 6, 0x3b6fb6); t.rect(a + 1, b + 11, 38, 24, 0x10141a); t.texto(a + 4, b + 13, ">_", 0x7cfc7c) }
+            1 => { t.rect(a + 2, b + 8, 16, 6, 0xd9a53a); t.rect(a + 2, b + 12, 36, 24, 0xe6b94a); t.degrade(a + 2, b + 16, 36, 20, 0xf8dc82, 0xe0a73c); t.rect(a + 2, b + 16, 36, 1, 0xb47f1e) }
+            2 => { t.rect(a + 6, b + 1, 28, 38, 0x7a8594); t.rect(a + 7, b + 2, 26, 36, 0xfafafa); t.rect(a + 7, b + 2, 26, 6, 0x4a8ad0); for l in 0..5 { t.rect(a + 11, b + 13 + l * 5, 18, 1, 0x9aa6b4) } }
+            _ => { t.rect(a + 5, b + 1, 30, 38, 0x3a4150); t.rect(a + 6, b + 2, 28, 36, 0x6b7380); t.rect(a + 9, b + 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { t.rect(a + 9 + c * 8, b + 16 + rw * 6, 6, 4, 0xdde3ea) } } }
+        }
+        let n = ICONES[k]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 52;
+        t.texto(lx + 1, ly + 1, n, 0x000000); t.texto(lx, ly, n, 0xffffff);
+    }
+}
 fn r_menu(t: &Tela) -> Rect { let h = ITENS.len() as i32 * IH + 8; rr(4, (t.h - PH) as i32 - h - 2, MW, h) }
 fn r_item(t: &Tela, k: usize) -> Rect { let m = r_menu(t); rr(m.x + 4, m.y + 4 + IH * k as i32, m.w - 8, IH) }
 fn item_em(t: &Tela, x: i32, y: i32) -> Option<usize> { (0..ITENS.len()).find(|&k| r_item(t, k).tem(x, y)) }
@@ -167,7 +186,8 @@ fn seletor(t: &mut Tela, wm: &Wm, sel: usize, est: &Est) { // Alt+Tab
 
 fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h) = (t.w, t.h);
-    t.degrade(0, 0, w, h - PH, 0x16202c, 0x0b1017);
+    t.degrade(0, 0, w, h - PH, 0x2f86d6, 0x0a3b78);
+    icones(t, est);
     for &i in wm.ordem() { if wm.visivel(i) { janela(t, i, wm, est) } }
     painel(t, wm, est);
     if est.menu { menu(t, est) }
@@ -293,7 +313,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
     let (ke, me) = (sys::open(b"/dev/input/event0\0", 0), sys::open(b"/dev/input/event1\0", 0));
     let mut p = [PollFd { fd: ke, ev: 1, rev: 0 }, PollFd { fd: me, ev: 1, rev: 0 }];
     let mut wm = Wm::novo(Rect { x: 0, y: 0, w: t.w as i32, h: (t.h - PH) as i32 });
-    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0 };
+    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, dsel: NADA, dt: 0 };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 0 });
     bandeja(&mut est.bj); est.ult_bj = est.agora;
     abrir_app(&mut wm, 0, None);
@@ -400,7 +420,11 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                 else if r_vol(&t).tem(cx, cy) { sys::gravar(b"/proc/volume\0", b"toggle\n", 1); if bandeja(&mut est.bj) { marca(&mut suj, r_painel(&t)) } }
                 else if cy < area_y {
                     match wm.apertar(cx, cy) {
-                        Alvo::Nada => {}
+                        Alvo::Nada => {
+                            let k = (0..NI).find(|&k| r_ic(k).tem(cx, cy)).unwrap_or(NADA); let ag = sys::time();
+                            if k != NADA && k == est.dsel && ag.wrapping_sub(est.dt) <= 1 { est.dt = 0; abrir_app(&mut wm, k, None); marca(&mut suj, cheia(&t)) }
+                            else { if est.dsel != NADA { marca(&mut suj, r_ic(est.dsel)) } est.dsel = k; est.dt = ag; if k != NADA { marca(&mut suj, r_ic(k)) } }
+                        }
                         Alvo::Fechar(i) => { apps()[i] = App::Nada; marca(&mut suj, cheia(&t)) }
                         Alvo::Corpo(i) => {
                             let r = wm.w[i].r; let (cw, ch) = (r.w - 4, r.h - TH - 2);
