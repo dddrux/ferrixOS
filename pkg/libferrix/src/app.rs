@@ -2,7 +2,7 @@
 use crate::tela::Tela;
 
 /// Cores do tema atual, repassadas pelo desktop a cada desenho.
-pub struct Ctx { pub acc: u32, pub claro: u32 }
+pub struct Ctx { pub acc: u32, pub claro: u32, /** wallpaper da tela inteira (w*h da Tela) ou nulo se for cor solida/degrade */ pub fundo: *const u32 }
 /// Area cliente (dentro da moldura da janela), em pixels da tela.
 #[derive(Clone, Copy)]
 pub struct Area { pub x: usize, pub y: usize, pub w: usize, pub h: usize }
@@ -19,6 +19,10 @@ pub enum Efeito {
     Papel(usize),
     /// Ajustes: alterna cor solida / degrade
     Solido(bool),
+    /// Instalador: reiniciar o computador
+    Reiniciar,
+    /// Instalador: fechar o instalador e voltar ao desktop normal
+    Sair,
 }
 pub trait Aplicativo {
     fn titulo(&self) -> &'static str;
@@ -31,4 +35,8 @@ pub trait Aplicativo {
     fn clique(&mut self, _rx: i32, _ry: i32, _cw: i32, _ch: i32) -> Efeito { Efeito::Nada }
     /// roda do mouse: `sobe` = para cima
     fn roda(&mut self, _sobe: bool) -> Efeito { Efeito::Nada }
+    /// chamado a cada volta do laco do desktop (trabalho em segundo plano, ex.: instalador)
+    fn tick(&mut self) -> Efeito { Efeito::Nada }
+    /// `true` enquanto o app precisa de tick rapido (o desktop deixa de dormir 250 ms)
+    fn ativo(&self) -> bool { false }
 }

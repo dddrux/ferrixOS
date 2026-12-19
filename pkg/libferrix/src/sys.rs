@@ -102,3 +102,5 @@ pub fn ler_tudo(path: &[u8], max: usize) -> Option<(*mut u32, usize, usize)> {
     while n < sz { let r = read(f as u32, &mut b[n..]); if r <= 0 { break } n += r as usize }
     close(f as u32); Some((m, n, mapa))
 }
+/// Instalador do kernel (syscall 500): op 0 = MiB do disco `disco`, op 1 = copia um bloco (0..100, <0 erro), op 2 = 1 se sessao live.
+pub fn instalador(op: u32, disco: u32, arg: u32) -> i32 { unsafe { ferrix_syscall3(500, op, disco, arg) } }
