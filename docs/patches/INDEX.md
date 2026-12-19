@@ -79,3 +79,5 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 | 77 | rdesk: visualizador de fotos (JPEG baseline, BMP, PPM) | `docs/patches/77-rdesk-fotos.md` |
 | 78 | rdesk: moldura de vidro mais transparente e leve | `docs/patches/78-rdesk-vidro-leve.md` |
 | 79 | rdesk: botoes de legenda estilo Win7 (vidro, icones novos) | `docs/patches/79-rdesk-botoes-win7.md` |
+| 80 | rdesk: wallpaper e fotos bem mais rapidos (leitura unica + cache; JPEG rapido + decodificacao reduzida de fotos grandes) | `docs/patches/80-rapido-wallpaper-fotos.md` |
+| 81 | rdesk: terminal com editor de linha (setas, historico, Tab, Ctrl+*), rolagem, prompt/cd reais | `docs/patches/81-terminal-editor-linha.md` |

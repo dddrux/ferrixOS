@@ -147,33 +147,43 @@ fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
     for k in 0..n { if alguma { if !wm.w[l[k]].min { wm.minimizar(l[k]) } } else { wm.focar(l[k]) } }
 }
-// ---- fundo de tela a partir de imagem P6 (os wallpapers .ppm de /home/live): cobre a tela, vizinho mais proximo, lido em fluxo
+// ---- fundo de tela a partir de imagem P6 (os wallpapers .ppm de /home/live): cobre a tela, vizinho mais proximo.
+// Le o arquivo INTEIRO numa leitura so (antes: ~1 leitura de disco por linha) e guarda o resultado pronto de cada papel (troca repetida = so trocar o ponteiro).
 static mut FUNDO: *mut u32 = core::ptr::null_mut(); static mut FUNDO_OK: bool = false;
-fn carregar_fundo(t: &Tela, caminho: &[u8]) {
+static mut FCACHE: [*mut u32; PAPEIS.len()] = [core::ptr::null_mut(); PAPEIS.len()]; static mut FCACHE_DIM: (usize, usize) = (0, 0);
+/// Cabecalho P6 (aceita comentarios '#'): (largura, altura, deslocamento dos pixels).
+fn ppm_cab(d: &[u8]) -> Option<(usize, usize, usize)> {
+    if d.len() < 10 || &d[..2] != b"P6" { return None }
+    let (mut p, mut v, mut k) = (2usize, [0usize; 3], 0usize);
+    while k < 3 {
+        while p < d.len() && (d[p].is_ascii_whitespace() || d[p] == b'#') { if d[p] == b'#' { while p < d.len() && d[p] != b'\n' { p += 1 } } else { p += 1 } }
+        let ini = p; let mut x = 0usize; while p < d.len() && d[p].is_ascii_digit() { x = x.saturating_mul(10).saturating_add((d[p] - b'0') as usize); p += 1 }
+        if p == ini { return None } v[k] = x; k += 1;
+    }
+    p += 1; // um unico espaco depois do maxval
+    if v[2] != 255 || v[0] == 0 || v[1] == 0 || v[0] > 4096 || v[1] > 4096 || d.len() < p + v[0] * v[1] * 3 { return None }
+    Some((v[0], v[1], p))
+}
+/// Cobre `sw`x`sh` com a imagem (recorte central, vizinho mais proximo) em `dst`. Sem divisao por pixel (mapa de colunas).
+unsafe fn pintar_fundo(d: &[u8], iw: usize, ih: usize, off: usize, sw: usize, sh: usize, dst: *mut u32) {
+    let f = core::cmp::max((sw << 16) / iw, (sh << 16) / ih).max(1);
+    let (ow, oh) = (((iw * f) >> 16).saturating_sub(sw) / 2, ((ih * f) >> 16).saturating_sub(sh) / 2);
+    let mut mx = [0u16; 4096]; for dx in 0..sw { mx[dx] = ((((dx + ow) << 16) / f).min(iw - 1)) as u16 }
+    for dy in 0..sh {
+        let sy = (((dy + oh) << 16) / f).min(ih - 1); let lin = &d[off + sy * iw * 3..off + (sy + 1) * iw * 3]; let o = dst.add(dy * sw);
+        for dx in 0..sw { let p = mx[dx] as usize * 3; *o.add(dx) = (lin[p] as u32) << 16 | (lin[p + 1] as u32) << 8 | lin[p + 2] as u32 }
+    }
+}
+fn carregar_fundo(t: &Tela, k: usize) {
     unsafe {
-        FUNDO_OK = false; if caminho.is_empty() { return }
-        if FUNDO.is_null() { match sys::mmap_anon(t.w * t.h * 4) { Some(p) => FUNDO = p, None => return } }
-        let fd = sys::open(caminho, 0); if fd < 0 { return } let fd = fd as u32;
-        let (mut mg, mut b, mut num, mut tok, mut cur, mut em) = ([0u8; 2], [0u8; 1], [0usize; 3], 0, 0usize, false);
-        if sys::read(fd, &mut mg) != 2 || mg != *b"P6" { sys::close(fd); return }
-        while tok < 3 {
-            if sys::read(fd, &mut b) != 1 { sys::close(fd); return }
-            if b[0].is_ascii_digit() { cur = cur * 10 + (b[0] - b'0') as usize; em = true } else if em { num[tok] = cur; tok += 1; cur = 0; em = false }
-        }
-        let (iw, ih, sw, sh) = (num[0], num[1], t.w, t.h);
-        if num[2] != 255 || iw == 0 || ih == 0 || iw > 2048 { sys::close(fd); return }
-        let f = core::cmp::max((sw << 16) / iw, (sh << 16) / ih).max(1);
-        let (ow, oh) = (((iw * f) >> 16).saturating_sub(sw) / 2, ((ih * f) >> 16).saturating_sub(sh) / 2);
-        let (mut linha, mut atual) = ([0u8; 2048 * 3], usize::MAX);
-        for dy in 0..sh {
-            let sy = (((dy + oh) << 16) / f).min(ih - 1);
-            while atual == usize::MAX || atual < sy {
-                let mut n = 0; while n < iw * 3 { let r = sys::read(fd, &mut linha[n..iw * 3]); if r <= 0 { sys::close(fd); return } n += r as usize }
-                atual = if atual == usize::MAX { 0 } else { atual + 1 };
-            }
-            for dx in 0..sw { let p = ((((dx + ow) << 16) / f).min(iw - 1)) * 3; *FUNDO.add(dy * sw + dx) = (linha[p] as u32) << 16 | (linha[p + 1] as u32) << 8 | linha[p + 2] as u32 }
-        }
-        sys::close(fd); FUNDO_OK = true;
+        FUNDO_OK = false; let caminho = PAPEIS[k].3; if caminho.is_empty() { return }
+        let (sw, sh) = (t.w, t.h); if sw == 0 || sh == 0 || sw > 4096 { return }
+        if FCACHE_DIM != (sw, sh) { for i in 0..PAPEIS.len() { if !FCACHE[i].is_null() { sys::munmap(FCACHE[i], FCACHE_DIM.0 * FCACHE_DIM.1 * 4); FCACHE[i] = core::ptr::null_mut() } } FCACHE_DIM = (sw, sh) }
+        if !FCACHE[k].is_null() { FUNDO = FCACHE[k]; FUNDO_OK = true; return }
+        let Some((m, n, mapa)) = sys::ler_tudo(caminho, 16 << 20) else { return };
+        let d = core::slice::from_raw_parts(m as *const u8, n);
+        if let Some((iw, ih, off)) = ppm_cab(d) { if let Some(dst) = sys::mmap_anon(sw * sh * 4) { pintar_fundo(d, iw, ih, off, sw, sh, dst); FCACHE[k] = dst; FUNDO = dst; FUNDO_OK = true } }
+        sys::munmap(m, mapa);
     }
 }
 fn r_menu(t: &Tela) -> Rect { let h = ITENS.len() as i32 * IH + 8; rr(4, (t.h - PH) as i32 - h - 2, MW, h) }
@@ -340,7 +350,7 @@ fn aplicar(ef: Efeito, wm: &mut Wm, est: &mut Est, t: &Tela, i: usize, suj: &mut
         Efeito::Mudou => marca(suj, wm.w[i].r),
         Efeito::AbrirNotas(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 2, Some(&p[..n])); marca(suj, cheia(t)) }
         Efeito::AbrirFoto(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 6, Some(&p[..n])); marca(suj, cheia(t)) }
-        Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, PAPEIS[k].3); gravar_papel(est); marca(suj, cheia(t)) }
+        Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, k); gravar_papel(est); marca(suj, cheia(t)) }
         Efeito::Solido(v) => { est.solido = v; gravar_papel(est); marca(suj, cheia(t)) }
     }
 }
@@ -376,7 +386,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
     let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, sel: 0, ult: NADA, dt: 0, rb: None, dr: None, gh: (0, 0), pap: 0, solido: false };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 4 });
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
-    carregar_fundo(&t, PAPEIS[est.pap].3); carregar_desktop();
+    carregar_fundo(&t, est.pap); carregar_desktop();
     bandeja(&mut est.bj); est.ult_bj = est.agora;
     abrir_app(&mut wm, &est, 0, None);
     let (mut mx, mut my) = (t.w / 2, t.h * 3 / 4);

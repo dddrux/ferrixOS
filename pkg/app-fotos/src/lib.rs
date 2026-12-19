@@ -14,10 +14,10 @@ const ZOOMS: [usize; 4] = [0, 100, 200, 400];
 #[cfg(target_arch = "x86")]
 const BARRA: usize = 20;
 #[cfg(target_arch = "x86")]
-pub struct Fotos { dir: [u8; 96], dl: usize, nomes: [[u8; NL]; NMAX], nl: [u8; NMAX], n: usize, i: usize, mem: *mut u32, mlen: usize, w: usize, h: usize, zoom: usize, ox: i32, oy: i32, erro: &'static str }
+pub struct Fotos { dir: [u8; 96], dl: usize, nomes: [[u8; NL]; NMAX], nl: [u8; NMAX], n: usize, i: usize, mem: *mut u32, mlen: usize, w: usize, h: usize, ow: usize, oh: usize, den: usize, zoom: usize, ox: i32, oy: i32, erro: &'static str }
 #[cfg(target_arch = "x86")]
 impl Fotos {
-    fn vazio() -> Self { Fotos { dir: [0; 96], dl: 0, nomes: [[0; NL]; NMAX], nl: [0; NMAX], n: 0, i: 0, mem: core::ptr::null_mut(), mlen: 0, w: 0, h: 0, zoom: 0, ox: 0, oy: 0, erro: "Nenhuma imagem na pasta" } }
+    fn vazio() -> Self { Fotos { dir: [0; 96], dl: 0, nomes: [[0; NL]; NMAX], nl: [0; NMAX], n: 0, i: 0, mem: core::ptr::null_mut(), mlen: 0, w: 0, h: 0, ow: 0, oh: 0, den: 1, zoom: 0, ox: 0, oy: 0, erro: "Nenhuma imagem na pasta" } }
     /// Abre a imagem `caminho` (terminado em 0) e deixa as outras fotos da mesma pasta a um passo.
     pub fn abrir(caminho: &[u8]) -> Self {
         let c = if let [r @ .., 0] = caminho { r } else { caminho }; let p = c.iter().rposition(|&x| x == b'/').unwrap_or(0);
@@ -33,25 +33,40 @@ impl Fotos {
         for a in 1..s.n { let mut b = a; while b > 0 && s.nomes[b - 1][..s.nl[b - 1] as usize] > s.nomes[b][..s.nl[b] as usize] { s.nomes.swap(b - 1, b); s.nl.swap(b - 1, b); b -= 1 } }
         s.carregar(); s
     }
-    fn liberar(&mut self) { if !self.mem.is_null() { sys::munmap(self.mem, self.mlen); self.mem = core::ptr::null_mut() } self.w = 0; self.h = 0 }
-    fn carregar(&mut self) {
+    fn liberar(&mut self) { if !self.mem.is_null() { sys::munmap(self.mem, self.mlen); self.mem = core::ptr::null_mut() } self.w = 0; self.h = 0; self.den = 1 }
+    fn carregar(&mut self) { self.carregar_den(false) }
+    /// JPEG grande demais para a tela e decodificado a 1/2, 1/4 ou 1/8 (bem mais rapido); `cheia` = tamanho real (ao ampliar).
+    fn carregar_den(&mut self, cheia: bool) {
         self.liberar(); self.zoom = 0; self.ox = 0; self.oy = 0; if self.n == 0 { self.erro = "Nenhuma imagem na pasta"; return }
         let mut o = [0u8; 128]; let cam = caminho(&self.dir[..self.dl], &self.nomes[self.i][..self.nl[self.i] as usize], &mut o);
         let Some((m, n, mapa)) = sys::ler_tudo(cam, 24 << 20) else { self.erro = "Nao consegui ler o arquivo (ou passa de 24 MB)"; return };
         let d = unsafe { core::slice::from_raw_parts(m as *const u8, n) };
         match imagem::info(d) {
             None => self.erro = "Formato nao suportado (use JPEG baseline, BMP, PPM)",
-            Some((w, h)) if w * h > MAXPIX => { let _ = h; self.erro = "Imagem grande demais" }
-            Some((w, h)) => match sys::mmap_anon(w * h * 4) {
-                None => self.erro = "Sem memoria para a imagem",
-                Some(px) => { let out = unsafe { core::slice::from_raw_parts_mut(px, w * h) };
-                    if imagem::decodificar(d, out) { self.mem = px; self.mlen = w * h * 4; self.w = w; self.h = h } else { sys::munmap(px, w * h * 4); self.erro = "Arquivo corrompido ou JPEG progressivo (nao suportado)" } }
-            },
+            Some((w, h)) => {
+                let mut den = 1usize;
+                if d.starts_with(&[0xFF, 0xD8]) {
+                    if !cheia { while den < 8 && w / (den * 2) >= 1280 && h / (den * 2) >= 720 { den *= 2 } } // so reduz quando sobra resolucao para a tela
+                    while den < 8 && { let (a, b) = imagem::dim_esc(w, h, den); a * b > MAXPIX } { den *= 2 }
+                }
+                let (dw, dh) = imagem::dim_esc(w, h, den);
+                if dw * dh > MAXPIX { self.erro = "Imagem grande demais" }
+                else { match sys::mmap_anon(dw * dh * 4) {
+                    None => self.erro = "Sem memoria para a imagem",
+                    Some(px) => { let out = unsafe { core::slice::from_raw_parts_mut(px, dw * dh) };
+                        let ok = if den == 1 { imagem::decodificar(d, out) } else { imagem::decodificar_esc(d, out, den).is_some() };
+                        if ok { self.mem = px; self.mlen = dw * dh * 4; self.w = dw; self.h = dh; self.ow = w; self.oh = h; self.den = den } else { sys::munmap(px, dw * dh * 4); self.erro = "Arquivo corrompido ou JPEG progressivo (nao suportado)" } }
+                } }
+            }
         }
         sys::munmap(m, mapa);
     }
+    /// Antes de ampliar: se a foto esta reduzida, decodifica de novo no tamanho real (mantendo zoom/posicao).
+    fn quer_cheia(&mut self) {
+        if self.den > 1 && self.ow * self.oh <= MAXPIX { let (z, x, y) = (self.zoom, self.ox, self.oy); self.carregar_den(true); self.zoom = z; self.ox = x; self.oy = y }
+    }
     fn ir(&mut self, d: i32) { if self.n < 2 { return } self.i = (self.i as i32 + d).rem_euclid(self.n as i32) as usize; self.carregar() }
-    fn zoom_passo(&mut self, d: i32) { let k = ZOOMS.iter().position(|&z| z == self.zoom).unwrap_or(0) as i32; self.zoom = ZOOMS[(k + d).clamp(0, 3) as usize]; self.ox = 0; self.oy = 0 }
+    fn zoom_passo(&mut self, d: i32) { if d > 0 { self.quer_cheia() } let k = ZOOMS.iter().position(|&z| z == self.zoom).unwrap_or(0) as i32; self.zoom = ZOOMS[(k + d).clamp(0, 3) as usize]; self.ox = 0; self.oy = 0 }
 }
 #[cfg(target_arch = "x86")]
 impl Drop for Fotos { fn drop(&mut self) { self.liberar() } }
@@ -85,8 +100,8 @@ impl Aplicativo for Fotos {
         let yb = y + rh; t.rect(x, yb, w, BARRA, 0x1c2530); t.rect(x, yb, w, 1, c.acc);
         let (mut b, mut p) = ([0u8; 96], 0usize);
         if self.n > 0 { txt(&mut b, &mut p, &self.nomes[self.i][..self.nl[self.i] as usize]); }
-        if !self.mem.is_null() { txt(&mut b, &mut p, b"  "); num(&mut b, &mut p, self.w); txt(&mut b, &mut p, b"x"); num(&mut b, &mut p, self.h);
-            txt(&mut b, &mut p, b"  "); num(&mut b, &mut p, if self.zoom == 0 { ajustar(self.w, self.h, rw, rh) } else { self.zoom }); txt(&mut b, &mut p, b"%") }
+        if !self.mem.is_null() { txt(&mut b, &mut p, b"  "); num(&mut b, &mut p, self.ow); txt(&mut b, &mut p, b"x"); num(&mut b, &mut p, self.oh);
+            txt(&mut b, &mut p, b"  "); num(&mut b, &mut p, (if self.zoom == 0 { ajustar(self.w, self.h, rw, rh) } else { self.zoom }) / self.den.max(1)); txt(&mut b, &mut p, b"%") }
         if self.n > 0 { txt(&mut b, &mut p, b"  "); num(&mut b, &mut p, self.i + 1); txt(&mut b, &mut p, b"/"); num(&mut b, &mut p, self.n) }
         let s = core::str::from_utf8(&b[..p]).unwrap_or("?"); let s = &s[..s.len().min(w.saturating_sub(8) / 8)]; t.texto(x + 6, yb + 2, s, 0xdde3ea);
     }
@@ -94,7 +109,7 @@ impl Aplicativo for Fotos {
         match cd {
             106 if !shift => self.ir(1), 109 | 57 => self.ir(1), 105 if !shift => self.ir(-1), 104 | 14 => self.ir(-1),
             102 => { self.i = 0; self.carregar() } 107 => { if self.n > 0 { self.i = self.n - 1; self.carregar() } }
-            13 | 78 => self.zoom_passo(1), 12 | 74 => self.zoom_passo(-1), 11 => { self.zoom = 0; self.ox = 0; self.oy = 0 } 2 => { self.zoom = 100; self.ox = 0; self.oy = 0 }
+            13 | 78 => self.zoom_passo(1), 12 | 74 => self.zoom_passo(-1), 11 => { self.zoom = 0; self.ox = 0; self.oy = 0 } 2 => { self.quer_cheia(); self.zoom = 100; self.ox = 0; self.oy = 0 }
             103 => self.oy -= 64, 108 => self.oy += 64, 105 => self.ox -= 64, 106 => self.ox += 64,
             _ => return Efeito::Nada,
         }
@@ -102,7 +117,7 @@ impl Aplicativo for Fotos {
     }
     fn clique(&mut self, rx: i32, ry: i32, cw: i32, ch: i32) -> Efeito {
         if ry >= ch - BARRA as i32 { return Efeito::Nada }
-        if rx < cw / 3 { self.ir(-1) } else if rx > cw * 2 / 3 { self.ir(1) } else { self.zoom = if self.zoom == 0 { 100 } else { 0 }; self.ox = 0; self.oy = 0 }
+        if rx < cw / 3 { self.ir(-1) } else if rx > cw * 2 / 3 { self.ir(1) } else { if self.zoom == 0 { self.quer_cheia() } self.zoom = if self.zoom == 0 { 100 } else { 0 }; self.ox = 0; self.oy = 0 }
         Efeito::Mudou
     }
     fn roda(&mut self, sobe: bool) -> Efeito { self.zoom_passo(if sobe { 1 } else { -1 }); Efeito::Mudou }

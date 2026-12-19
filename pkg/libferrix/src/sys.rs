@@ -25,6 +25,10 @@ pub fn reboot(cmd: u32) { unsafe { ferrix_syscall3(88, 0xfee1_dead, 672_274_793,
 fn nul(p: &str, o: &mut [u8; 128]) -> bool { let b = p.as_bytes(); if b.len() > 126 { return false } o[..b.len()].copy_from_slice(b); o[b.len()] = 0; true }
 /// Troca a pasta atual do processo.
 pub fn chdir(p: &str) -> i32 { let mut o = [0u8; 128]; if !nul(p, &mut o) { return -1 } unsafe { ferrix_syscall3(12, o.as_ptr() as u32, 0, 0) } }
+/// Pasta atual do processo (syscall 183); devolve o tamanho do caminho (sem o 0 final), 0 se falhar.
+pub fn getcwd(o: &mut [u8]) -> usize { let r = unsafe { ferrix_syscall3(183, o.as_mut_ptr() as u32, o.len() as u32, 0) }; if r > 1 { r as usize - 1 } else { 0 } }
+/// uid do processo (syscall 24).
+pub fn getuid() -> u32 { unsafe { ferrix_syscall3(24, 0, 0, 0) as u32 } }
 /// Roda uma linha no shell do kernel (syscall 503) e copia a saida de texto para `out`; devolve quantos bytes.
 pub fn shell(linha: &[u8], out: &mut [u8]) -> usize {
     let mut l = [0u8; 128]; let n = linha.len().min(127); l[..n].copy_from_slice(&linha[..n]);
