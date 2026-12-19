@@ -13,6 +13,8 @@ pub fn ioctl_pub(fd: u32, req: u32, arg: u32) -> i32 { ioctl(fd, req, arg) }
 pub fn mmap_anon(len: usize) -> Option<*mut u32> { let r = unsafe { ferrix_syscall6(192, 0, len as u32, 3, 0x22, u32::MAX, 0) }; if (-4095..0).contains(&r) { None } else { Some(r as u32 as *mut u32) } }
 /// mmap2 de um dispositivo (ex.: /dev/fb0), leitura+escrita, compartilhado. None se falhar.
 pub fn mmap_dev(fd: u32, len: usize) -> Option<*mut u32> { let r = unsafe { ferrix_syscall6(192, 0, len as u32, 3, 1, fd, 0) }; if (-4095..0).contains(&r) { None } else { Some(r as u32 as *mut u32) } }
+/// execve(path, [path], []): o processo se recarrega (mesmo pid). `path` termina em 0.
+pub fn reexec(path: &[u8]) -> ! { let argv = [path.as_ptr() as u32, 0]; let envp = [0u32]; unsafe { ferrix_syscall3(11, path.as_ptr() as u32, argv.as_ptr() as u32, envp.as_ptr() as u32); } exit(1) }
 pub fn exit(code: u32) -> ! { loop { unsafe { ferrix_syscall3(1, code, 0, 0); } } }
 pub fn write(fd: u32, b: &[u8]) { unsafe { ferrix_syscall3(4, fd, b.as_ptr() as u32, b.len() as u32); } }
 /// `path` precisa terminar em 0.
@@ -101,6 +103,20 @@ pub fn ler_tudo(path: &[u8], max: usize) -> Option<(*mut u32, usize, usize)> {
     let b = unsafe { core::slice::from_raw_parts_mut(m as *mut u8, sz) }; let mut n = 0;
     while n < sz { let r = read(f as u32, &mut b[n..]); if r <= 0 { break } n += r as usize }
     close(f as u32); Some((m, n, mapa))
+}
+/// Carga aos poucos (para o desktop nao travar): abre `path`, aloca o mapa e devolve (fd, mapa, tamanho do arquivo, tamanho do mapa).
+pub fn ler_ini(path: &[u8], max: usize) -> Option<(i32, *mut u32, usize, usize)> {
+    let f = open(path, 0); if f < 0 { return None }
+    let sz = unsafe { ferrix_syscall3(19, f as u32, 0, 2) }; unsafe { ferrix_syscall3(19, f as u32, 0, 0); }
+    if sz <= 0 || sz as usize > max { close(f as u32); return None }
+    let (sz, mapa) = (sz as usize, (sz as usize + 4095) & !4095);
+    let Some(m) = mmap_anon(mapa) else { close(f as u32); return None };
+    Some((f, m, sz, mapa))
+}
+/// Le ate `max` bytes a partir de `n` (arquivo de `sz` bytes em `m`); devolve o total lido, ou `None` em erro/fim antes da hora.
+pub fn ler_pedaco(f: i32, m: *mut u32, n: usize, sz: usize, max: usize) -> Option<usize> {
+    let b = unsafe { core::slice::from_raw_parts_mut(m as *mut u8, sz) }; let fim = (n + max).min(sz);
+    let r = read(f as u32, &mut b[n..fim]); if r <= 0 { None } else { Some(n + r as usize) }
 }
 /// Instalador do kernel (syscall 500): op 0 = MiB do disco `disco`, op 1 = copia um bloco (0..100, <0 erro), op 2 = 1 se sessao live.
 pub fn instalador(op: u32, disco: u32, arg: u32) -> i32 { unsafe { ferrix_syscall3(500, op, disco, arg) } }

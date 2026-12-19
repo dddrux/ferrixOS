@@ -1,0 +1,13 @@
+[package]
+name = "neofetch"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libferrix = { path = "../libferrix" }
+
+[[bin]]
+name = "neofetch"
+path = "src/main.rs"
+test = false
+bench = false

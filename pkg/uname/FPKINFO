@@ -1,0 +1,3 @@
+name: uname
+version: 0.1.0
+desc: Mostra informacoes do sistema (-a -r -m -n) (programa de terminal separado do kernel)

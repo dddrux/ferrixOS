@@ -1,0 +1,13 @@
+[package]
+name = "lspci"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libferrix = { path = "../libferrix" }
+
+[[bin]]
+name = "lspci"
+path = "src/main.rs"
+test = false
+bench = false

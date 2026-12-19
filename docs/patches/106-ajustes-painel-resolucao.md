@@ -1,0 +1,7 @@
+# 106 - Ajustes no layout do Painel de Controle (Windows 7) + troca de resolucao da tela
+**Mudou:** `app-ajustes` refeito como Painel de Controle por categoria (menu Arquivo/Editar/..., titulo, "Exibir por: Categoria", 8 categorias em 2 colunas com icone + titulo verde + links azuis). Janela 760x410.
+Links ativos: Informacoes do sistema (/proc/version, cpuinfo, meminfo), Status da rede (/proc/net), Dispositivos PCI (/proc/pci), Plano de fundo (grade de papeis + estilo), **Resolucao da tela** e Alternar degrade/solido. Os demais links ficam em azul claro e mostram "Ainda nao disponivel no Ferrix" na barra de status.
+Paginas internas: barra de endereco "Painel de Controle > pagina" com seta voltar (Esc/Backspace tambem voltam).
+**Resolucao:** lista os modos da BIOS (`Fb::modos`, ate 8) com "(recomendada)" (EDID) e "(atual)"; escolher + Aplicar envia `Efeito::Resolucao(w,h)`. O rdesk faz `Fb::trocar` e se recarrega por `execve /bin/rdesk` (`sys::reexec`) para remapear a tela. Papel e estilo ja ficam gravados; **janelas abertas se perdem** e nao ha confirmacao de 15 s (se o modo nao exibir, reinicie).
+**Textos sem acento** (fonte 8x16 por byte; o resto do desktop tambem e assim).
+**Testado:** `cargo test -p app-ajustes` (hit-test das categorias/links, modos, botoes) e o codigo da interface compilado/exercitado no PC com stubs. **Nao testado:** i686, rdesk/kernel, troca real de modo e o `execve`.

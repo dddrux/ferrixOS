@@ -97,3 +97,10 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 | 98 | Iniciar: brilho amarelo no hover no lugar do quadrado translucido | `docs/patches/98-iniciar-brilho-amarelo.md` |
 | 99 | GBA: janela no rdesk (Abrir ROM...) e duplo clique numa .gba roda o emulador | `docs/patches/99-gba-janela-rom.md` |
 | 100 | Desktop so com a Lixeira por padrao; Iniciar > botao direito > Enviar para a area de trabalho | `docs/patches/100-desktop-so-lixeira-enviar.md` |
+| 101 | sem "Instalar Ferrix" no sistema instalado; GBA sem textos | `docs/patches/101-sem-instalar-gba-limpo.md` |
+| 102 | patch 5: programas de terminal em pkgs separados (neofetch primeiro) | `docs/patches/102-neofetch-pkg.md` |
+| 103 | patch 6: instalador como pkg separado | `docs/patches/103-instalador-pkg.md` |
+| 104 | patch 5 (cont.): uptime, free, lscpu, whoami, hostname em pkgs separados | `docs/patches/104-comandos-pkgs.md` |
+| 105 | patch 5 (cont.): id, version, uname, lsmod, lspci em pkgs separados | `docs/patches/105-comandos-pkgs-2.md` |
+| 106 | Ajustes no layout do Painel de Controle (Win7) + troca de resolucao | `docs/patches/106-ajustes-painel-resolucao.md` |
+| 107 | Ajustes: Personalizacao (temas) no layout do Windows 7 | `docs/patches/107-ajustes-personalizacao-temas.md` |

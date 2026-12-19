@@ -1,0 +1,3 @@
+name: free
+version: 0.1.0
+desc: Mostra o uso de memoria (programa de terminal separado do kernel)

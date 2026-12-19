@@ -19,3 +19,10 @@ name = "rdesk"
 path = "src/main.rs"
 test = false
 bench = false
+
+# patch 6: mesmo codigo, binario proprio (pkg instalador); argv[0] = instalador liga o modo instalador
+[[bin]]
+name = "instalador"
+path = "src/main.rs"
+test = false
+bench = false

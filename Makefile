@@ -53,12 +53,23 @@ test-image: $(OUT)/ferrix.img
 test:
 	@sh tests/run.sh
 
-run: all gba-bin xrandr
+run: all gba-bin xrandr neofetch cmds
 	truncate -s 96M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/neofetch
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uptime
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/free
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lscpu
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/whoami
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/hostname
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/id
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/version
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lsmod
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lspci
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uname
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
@@ -75,6 +86,28 @@ xrandr:
 	cargo test -q -p libferrix
 	cargo rustc -q --release -p xrandr --target $(TARGET) $(BUILDSTD)
 	cp $(REL)/xrandr $(OUT)/xrandr
+
+# patch 5: programas de terminal em pkgs separados (um crate + um .fpk por programa). `make neofetch` -> out/neofetch e out/pkg/neofetch.fpk
+neofetch:
+	@mkdir -p $(OUT)
+	cargo rustc -q --release -p neofetch --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/neofetch $(OUT)/neofetch
+	cp $(OUT)/neofetch pkg/neofetch/rootfs/usr/bin/neofetch
+	python3 tools/mkfpk.py pkg/neofetch $(OUT)/pkg/neofetch.fpk
+
+# patch 5 (cont.): demais comandos de terminal, um pkg cada -> out/<cmd> e out/pkg/<cmd>.fpk
+CMDS := uptime free lscpu whoami hostname id version lsmod lspci uname
+cmds:
+	@mkdir -p $(OUT)
+	@for c in $(CMDS); do cargo rustc -q --release -p $$c --target $(TARGET) $(BUILDSTD) || exit 1; cp $(REL)/$$c $(OUT)/$$c; cp $(OUT)/$$c pkg/$$c/rootfs/usr/bin/$$c; python3 tools/mkfpk.py pkg/$$c $(OUT)/pkg/$$c.fpk; done
+
+# patch 6: instalador como pkg separado (binario `instalador` do crate rdesk) -> out/pkg/instalador.fpk
+pkg-instalador:
+	@mkdir -p $(OUT)
+	cargo rustc -q --release -p rdesk --bin instalador --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/instalador $(OUT)/instalador
+	cp $(OUT)/instalador pkg/instalador/rootfs/usr/bin/instalador
+	python3 tools/mkfpk.py pkg/instalador $(OUT)/pkg/instalador.fpk
 
 # pacote gba (Rust: nucleo pkg/gba + frontend pkg/gba/frontend): testa o nucleo no PC e gera out/gba
 gba-bin:
@@ -103,4 +136,4 @@ rdesk:
 tamanho:
 	@sh tools/tamanho.sh
 
-.PHONY: tamanho rdesk xrandr gba-bin pkg-gba all test test-image run clean FORCE
+.PHONY: tamanho rdesk xrandr neofetch cmds pkg-instalador gba-bin pkg-gba all test test-image run clean FORCE

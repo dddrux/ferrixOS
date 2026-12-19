@@ -122,3 +122,8 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P83: icones = Oxygen (userland/oxygen.dat, libferrix::icones, Tela::icone); arte() por retangulos e icons*.bin removidos. NAO compilado i686 (so check no host).
 - P84: terminal sem mensagem inicial. P85: botao Iniciar = logo radioativo (tools/iniciar-ferrix.png).
 - P86: cursor = userland/cursor.dat (capitaine, tools/mkcursor.py) em rdesk e login; login redesenhado; botao nao focado com vidro. NAO compilado i686.
+- P101-103: sem "Instalar Ferrix" no sistema instalado e GBA sem textos (101); neofetch em pkg proprio (102, patch 5); binario/pkg `instalador` (103, patch 6). Nao compilado/testado em i686.
+- P104: uptime/free/lscpu/whoami/hostname em pkgs (`make cmds`). Nao compilado em i686.
+- P105: id/version/uname/lsmod/lspci em pkgs (`make cmds`). Nao compilado em i686.
+- P106: Ajustes = Painel de Controle por categoria + resolucao (Efeito::Resolucao -> Fb::trocar + execve rdesk). Nao compilado em i686.
+- P107: Ajustes > Personalizacao: temas (cor + papel) em `app_ajustes::TEMAS`; Efeito::Tema/Cor. Nao compilado em i686.

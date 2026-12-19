@@ -82,6 +82,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "free"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "gba"
 version = "0.1.0"
 
@@ -95,6 +102,20 @@ dependencies = [
 [[package]]
 name = "hda2133"
 version = "0.1.0"
+
+[[package]]
+name = "hostname"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "id"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
 
 [[package]]
 name = "kcore"
@@ -113,6 +134,27 @@ name = "libferrix"
 version = "0.1.0"
 
 [[package]]
+name = "lscpu"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "lsmod"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "lspci"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "mkimage"
 version = "0.1.0"
 dependencies = [
@@ -122,6 +164,13 @@ dependencies = [
 [[package]]
 name = "mod-hello"
 version = "0.1.0"
+
+[[package]]
+name = "neofetch"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
 
 [[package]]
 name = "rdesk"
@@ -147,8 +196,36 @@ name = "tplink_wifi"
 version = "0.1.0"
 
 [[package]]
+name = "uname"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "uptime"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "version"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "viachrome9"
 version = "0.1.0"
+
+[[package]]
+name = "whoami"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
 
 [[package]]
 name = "xrandr"

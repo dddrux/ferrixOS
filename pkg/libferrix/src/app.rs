@@ -23,6 +23,12 @@ pub enum Efeito {
     Papel(usize),
     /// Ajustes: alterna cor solida / degrade
     Solido(bool),
+    /// Ajustes: aplica um tema inteiro (cor do sistema + papel de parede); indice em `app_ajustes::TEMAS`
+    Tema(usize),
+    /// Ajustes: so a cor das janelas/painel (indice do tema)
+    Cor(usize),
+    /// Ajustes: trocar a resolucao da tela (largura, altura); o desktop troca o modo e reinicia a si mesmo
+    Resolucao(u32, u32),
     /// Instalador: reiniciar o computador
     Reiniciar,
     /// Instalador: fechar o instalador e voltar ao desktop normal

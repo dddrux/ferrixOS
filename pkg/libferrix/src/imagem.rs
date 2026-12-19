@@ -22,7 +22,7 @@ pub fn dim_esc(w: usize, h: usize, den: usize) -> (usize, usize) { ((w + den - 1
 pub fn decodificar_esc(d: &[u8], out: &mut [u32], den: usize) -> Option<(usize, usize)> {
     if !d.starts_with(&[0xFF, 0xD8]) || !(den == 2 || den == 4 || den == 8) { return None }
     let (w, h) = jpeg(d, None)?; let (ow, oh) = dim_esc(w, h, den); if out.len() < ow * oh { return None }
-    jpeg_n(d, Some(out), 8 / den)?; Some((ow, oh))
+    jpeg_n(d, Some(out), 8 / den, None)?; Some((ow, oh))
 }
 /// Decodifica para `out` (precisa de w*h pixels). Devolve false se o formato/arquivo nao serve.
 pub fn decodificar(d: &[u8], out: &mut [u32]) -> bool {
@@ -113,9 +113,9 @@ fn idct(f: &[i32; 64], o: &mut [u8; 64]) {
 #[derive(Clone, Copy)]
 struct Comp { id: u8, h: usize, v: usize, tq: usize, td: usize, ta: usize, pred: i32 }
 /// Le o JPEG. Sem `out` so devolve (w, h); com `out` decodifica (so baseline).
-fn jpeg(d: &[u8], out: Option<&mut [u32]>) -> Option<(usize, usize)> { jpeg_n(d, out, 8) }
+fn jpeg(d: &[u8], out: Option<&mut [u32]>) -> Option<(usize, usize)> { jpeg_n(d, out, 8, None) }
 /// `esc` = tamanho do bloco de saida por bloco 8x8 (8 = tamanho real, 4 = 1/2, 2 = 1/4, 1 = 1/8). Devolve sempre a largura/altura ORIGINAIS.
-fn jpeg_n(d: &[u8], mut out: Option<&mut [u32]>, esc: usize) -> Option<(usize, usize)> {
+fn jpeg_n(d: &[u8], mut out: Option<&mut [u32]>, esc: usize, mut sai: Option<&mut Option<Prog>>) -> Option<(usize, usize)> {
     let (mut p, mut q, mut hu, mut ri) = (2usize, [[1u16; 64]; 4], [Huff::V; 4], 0usize);
     let (mut cs, mut nc, mut w, mut h) = ([Comp { id: 0, h: 1, v: 1, tq: 0, td: 0, ta: 0, pred: 0 }; 3], 0usize, 0usize, 0usize);
     loop {
@@ -130,29 +130,43 @@ fn jpeg_n(d: &[u8], mut out: Option<&mut [u32]>, esc: usize) -> Option<(usize, u
                 let tot: usize = t.cnt.iter().map(|&c| c as usize).sum(); i += 17; if tot > 256 || i + tot > sg.len() { return None } t.sim[..tot].copy_from_slice(&sg[i..i + tot]); i += tot; t.montar() },
             0xDD => ri = be16(sg, 0),
             0xC0 | 0xC1 | 0xC2 => {
-                if m == 0xC2 && out.is_some() { return None }
+                if m == 0xC2 && (out.is_some() || sai.is_some()) { return None }
                 if sg.len() < 6 || sg[0] != 8 { return None } h = be16(sg, 1); w = be16(sg, 3); nc = sg[5] as usize;
                 if !(w > 0 && h > 0 && w <= 16384 && h <= 16384 && w * h <= MAXJPEG) || !(nc == 1 || nc == 3) || sg.len() < 6 + nc * 3 { return None }
                 for c in 0..nc { let (hv, tq) = (sg[7 + c * 3], (sg[8 + c * 3] & 3) as usize); cs[c] = Comp { id: sg[6 + c * 3], h: (hv >> 4) as usize, v: (hv & 15) as usize, tq, td: 0, ta: 0, pred: 0 };
                     if !(1..=2).contains(&cs[c].h) || !(1..=2).contains(&cs[c].v) { return None } if nc == 1 { cs[c].h = 1; cs[c].v = 1 } }
-                if out.is_none() { return Some((w, h)) }
+                if out.is_none() && sai.is_none() { return Some((w, h)) }
             }
             0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return None,
             0xDA => {
-                let o = out.take()?; if nc == 0 || sg.len() < 1 + nc * 2 || sg[0] as usize != nc { return None }
+                if nc == 0 || sg.len() < 1 + nc * 2 || sg[0] as usize != nc { return None }
                 for c in 0..nc { let k = cs[..nc].iter().position(|x| x.id == sg[1 + c * 2])?; cs[k].td = (sg[2 + c * 2] >> 4) as usize & 1; cs[k].ta = (sg[2 + c * 2] & 15) as usize & 1 }
-                scan(d, p + l, o, w, h, &mut cs[..nc], &q, &hu, ri, esc); return Some((w, h));
+                let mut pr = Prog { w, h, esc, nc, ri, cs, q, hu, p: p + l, acc: 0, n: 0, cont: 0, my: 0 };
+                if let Some(s) = sai.take() { *s = Some(pr); return Some((w, h)) }
+                pr.passo(d, out.take()?, usize::MAX); return Some((w, h));
             }
             _ => {}
         }
         p += l;
     }
 }
-fn scan(d: &[u8], ini: usize, out: &mut [u32], w: usize, h: usize, cs: &mut [Comp], q: &[[u16; 64]; 4], hu: &[Huff; 4], ri: usize, n: usize) {
-    let nc = cs.len(); let (hm, vm) = (cs.iter().map(|c| c.h).max().unwrap_or(1), cs.iter().map(|c| c.v).max().unwrap_or(1));
-    let (mw, mh) = (8 * hm, 8 * vm); let (ow, oh, mwn, mhn) = ((w * n + 7) / 8, (h * n + 7) / 8, hm * n, vm * n); if out.len() < ow * oh { return } let (mut sx, mut sy) = ([0usize; 3], [0usize; 3]); for (i, c) in cs.iter().enumerate() { sx[i] = (hm / c.h.max(1)).saturating_sub(1); sy[i] = (vm / c.v.max(1)).saturating_sub(1) } let (nx, ny) = ((w + mw - 1) / mw, (h + mh - 1) / mh);
-    let mut b = Bits { d, p: ini, acc: 0, n: 0 }; let (mut f, mut s8, mut buf) = ([0i32; 64], [0u8; 64], [[0u8; 256]; 3]); let mut cont = 0usize;
-    for my in 0..ny { for mx in 0..nx {
+/// Decodificacao do JPEG que continua de onde parou: `passo` faz algumas linhas de MCU por chamada (a foto aparece de cima para baixo).
+pub struct Prog { w: usize, h: usize, esc: usize, nc: usize, ri: usize, cs: [Comp; 3], q: [[u16; 64]; 4], hu: [Huff; 4], p: usize, acc: u32, n: u32, cont: usize, my: usize }
+impl Prog {
+    /// Le os cabecalhos (baseline) e deixa tudo pronto; `den` = 1, 2, 4 ou 8 (reducao, como `decodificar_esc`).
+    pub fn novo(d: &[u8], den: usize) -> Option<Prog> {
+        if !d.starts_with(&[0xFF, 0xD8]) || !matches!(den, 1 | 2 | 4 | 8) { return None }
+        let mut s = None; jpeg_n(d, None, 8 / den, Some(&mut s))?; s
+    }
+    /// Largura e altura da saida (ja reduzida).
+    pub fn dim(&self) -> (usize, usize) { ((self.w * self.esc + 7) / 8, (self.h * self.esc + 7) / 8) }
+    /// Decodifica ate `linhas` fileiras de MCU para `out` e devolve quantas linhas da saida ja estao prontas (== altura quando acabou).
+    pub fn passo(&mut self, d: &[u8], out: &mut [u32], mut linhas: usize) -> usize {
+    let (w, h, n, ri, q, hu, nc) = (self.w, self.h, self.esc, self.ri, &self.q, &self.hu, self.nc); let cs = &mut self.cs[..nc];
+    let (hm, vm) = (cs.iter().map(|c| c.h).max().unwrap_or(1), cs.iter().map(|c| c.v).max().unwrap_or(1));
+    let (mw, mh) = (8 * hm, 8 * vm); let (ow, oh, mwn, mhn) = ((w * n + 7) / 8, (h * n + 7) / 8, hm * n, vm * n); if out.len() < ow * oh { return oh } let (mut sx, mut sy) = ([0usize; 3], [0usize; 3]); for (i, c) in cs.iter().enumerate() { sx[i] = (hm / c.h.max(1)).saturating_sub(1); sy[i] = (vm / c.v.max(1)).saturating_sub(1) } let (nx, ny) = ((w + mw - 1) / mw, (h + mh - 1) / mh);
+    let mut b = Bits { d, p: self.p, acc: self.acc, n: self.n }; let (mut f, mut s8, mut buf) = ([0i32; 64], [0u8; 64], [[0u8; 256]; 3]); let mut cont = self.cont;
+    while self.my < ny && linhas > 0 { let my = self.my; for mx in 0..nx {
         if ri > 0 && cont > 0 && cont % ri == 0 { b.reiniciar(); for c in cs.iter_mut() { c.pred = 0 } } cont += 1;
         for (ci, c) in cs.iter_mut().enumerate() { for by in 0..c.v { for bx in 0..c.h {
             bloco(&mut b, &hu[c.td], &hu[2 + c.ta], &q[c.tq], &mut c.pred, &mut f); if n == 8 { idct(&f, &mut s8) } else { idct_n(&f, n, &mut s8) }
@@ -162,7 +176,10 @@ fn scan(d: &[u8], ini: usize, out: &mut [u32], w: usize, h: usize, cs: &mut [Com
             out[y * ow + x] = if nc == 1 { g(0) as u32 * 0x010101 } else { let (yy, cb, cr) = (g(0), g(1) - 128, g(2) - 128);
                 let r = (yy + ((91881 * cr) >> 16)).clamp(0, 255); let gg = (yy - ((22554 * cb + 46802 * cr) >> 16)).clamp(0, 255); let bl = (yy + ((116130 * cb) >> 16)).clamp(0, 255);
                 (r as u32) << 16 | (gg as u32) << 8 | bl as u32 }; } }
-    } }
+    } self.my += 1; linhas -= 1; }
+    self.p = b.p; self.acc = b.acc; self.n = b.n; self.cont = cont;
+    if self.my >= ny { oh } else { (self.my * mhn).min(oh) }
+    }
 }
 
 #[cfg(test)] mod t { use super::*;
@@ -171,6 +188,13 @@ fn scan(d: &[u8], ini: usize, out: &mut [u32], w: usize, h: usize, cs: &mut [Com
         let mut o = std::vec![0u32; 1280 * 720]; assert!(decodificar(d, &mut o));
         for ((x, y), r) in [((0, 0), (11, 0, 4)), ((640, 360), (245, 251, 213)), ((1279, 719), (50, 64, 73)), ((100, 500), (13, 11, 16)), ((900, 100), (65, 141, 216)), ((333, 222), (17, 50, 23))] {
             assert!(perto(o[y * 1280 + x], r, 14), "({x},{y}) = {:06x} esperado {:?}", o[y * 1280 + x], r) } }
+    #[test] fn jpeg_aos_poucos_igual_ao_inteiro() { let d = include_bytes!("../../../userland/wall.jpg"); let (w, h) = info(d).unwrap();
+        for den in [1usize, 2, 4, 8] { let (ow, oh) = dim_esc(w, h, den); let mut a = std::vec![0u32; ow * oh];
+            if den == 1 { assert!(decodificar(d, &mut a)) } else { decodificar_esc(d, &mut a, den).unwrap(); }
+            let mut b = std::vec![0u32; ow * oh]; let mut p = Prog::novo(d, den).unwrap(); assert_eq!(p.dim(), (ow, oh)); let mut ult = 0;
+            loop { let l = p.passo(d, &mut b, 3); assert!(l >= ult); ult = l; if l >= oh { break } }
+            assert_eq!(a, b, "den {den}") }
+        assert!(Prog::novo(b"P6\n1 1\n255\nabc", 1).is_none() && Prog::novo(d, 3).is_none()) }
     #[test] fn jpeg_reduzido() { let d = include_bytes!("../../../userland/wall.jpg"); let (w, h) = info(d).unwrap(); let mut cheio = std::vec![0u32; w * h]; assert!(decodificar(d, &mut cheio));
         for den in [2usize, 4, 8] { let (ow, oh) = dim_esc(w, h, den); let mut o = std::vec![0u32; ow * oh]; assert_eq!(decodificar_esc(d, &mut o, den), Some((ow, oh)));
             let (mut soma, mut n) = (0u64, 0u64);

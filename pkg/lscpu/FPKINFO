@@ -1,0 +1,3 @@
+name: lscpu
+version: 0.1.0
+desc: Mostra as informacoes da CPU (programa de terminal separado do kernel)

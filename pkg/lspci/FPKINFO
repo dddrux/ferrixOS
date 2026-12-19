@@ -1,0 +1,3 @@
+name: lspci
+version: 0.1.0
+desc: Lista os dispositivos PCI (programa de terminal separado do kernel)

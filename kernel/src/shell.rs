@@ -1,42 +1,17 @@
 //! Shell do kernel (ainda sem processos): comandos internos, aspas, `>` e `>>`. Cada TTY tem a sua `Session`.
-use crate::{arch, console, diag, keyboard, klog, kmod, mem, pci, pit, rtc, sync::IrqLock, tprint, tprintln, vfs};
+use crate::{arch, console, diag, keyboard, klog, mem, pit, rtc, sync::IrqLock, tprint, tprintln, vfs};
 use alloc::{format, string::{String, ToString}, vec::Vec};
 use core::fmt::Write;
 macro_rules! w { ($($t:tt)*) => {{ let _ = write!($($t)*); }} }
 macro_rules! wl { ($($t:tt)*) => {{ let _ = writeln!($($t)*); }} }
 
-const NEOFETCH_LOGO: [&str; 21] = [
-    r"             /===========\",
-    r"            ==+$HM####@H%;=",
-    r"          /H###############M\",
-    r"          ,@################+",
-    r"           .H##############+",
-    r"             X############/",
-    r"              $##########/",
-    r"               %########/",
-    r"                /X/;;+X/",
-    r"",
-    r"                 -XHHX-",
-    r"                ,######,",
-    r"#############X  .M####M.  X#############",
-    r"##############-   -//-   -##############",
-    r"X##############%,      ,+##############X",
-    r"-##############X        X##############-",
-    r" %############%          %############%",
-    r"  %##########;            ;##########%",
-    r"   ;#######M=              =M#######;",
-    r"    .+M###@,                ,@###M+.",
-    r"       :XH.                  .HX:",
-];
 
 #[derive(Clone)] pub struct BootInfo { pub cmdline: String, pub st: (u32, u32), pub ram_kib: u32, pub heap_kib: u32 }
 static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(), st: (0, 0), ram_kib: 0, heap_kib: 0 });
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-/// KiB -> "100 MiB" ou "1.00 GiB" (estilo neofetch).
-fn fmt_kib(k: u32) -> String { if k >= 1 << 20 { format!("{}.{:02} GiB", k >> 20, (k & ((1 << 20) - 1)) as u64 * 100 >> 20) } else { format!("{} MiB", k >> 10) } }
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "somteste", "echo", "exit", "fpk", "pkg", "epe", "lshw", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "somteste", "echo", "exit", "fpk", "pkg", "epe", "lshw", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "halt", "help", "history", "ifconfig", "loadkeys", "log", "logout", "ls", "mkdir", "mv", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "usertest", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -92,11 +67,6 @@ pub fn exec(s: &mut Session, line: &str) -> Flow {
     }
     crate::home::save_quiet();
     flow
-}
-
-fn class_name(c: u16) -> String {
-    match c { 0x0600 => "Host bridge", 0x0601 => "ISA bridge", 0x0604 => "PCI bridge", 0x0680 => "Bridge", 0x0101 => "IDE interface", 0x0106 => "SATA controller", 0x0200 => "Ethernet controller", 0x0280 => "Network controller",
-        0x0300 => "VGA compatible controller", 0x0401 => "Multimedia audio controller", 0x0403 => "Audio device", 0x0c03 => "USB controller", 0x0c05 => "SMBus", 0x0805 => "SD Host controller", _ => return format!("Class {:04x}", c) }.to_string()
 }
 
 /// `/etc/sudoers` (um usuario por linha); root sempre pode.
@@ -195,12 +165,6 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
                 }
             }
         }
-        "uname" => {
-            let v = crate::VERSION;
-            if has('a') { wl!(o, "Ferrix ferrix {} #1 Live i686 Ferrix", v) } else if has('r') { wl!(o, "{}", v) } else if has('m') { wl!(o, "i686") } else if has('n') { wl!(o, "ferrix") } else { wl!(o, "Ferrix") }
-        }
-        "whoami" => { wl!(o, "{}", s.user) }
-        "id" => { wl!(o, "uid={0}({1}) gid={0}({1}) groups={0}({1})", s.uid, s.user) }
         "ifconfig" => { w!(o, "{}", crate::net::info()) }
         "dhcp" => { w!(o, "{}", crate::net::cmd_dhcp()) }
         "ping" => { w!(o, "{}", crate::net::cmd_ping(args.first().copied().unwrap_or(""))) }
@@ -209,53 +173,12 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         "get" | "curl" => { w!(o, "{}", crate::net::cmd_get(args.first().copied().unwrap_or(""))) }
         "route" => { w!(o, "{}", crate::net::cmd_route()) }
         "browse" => { w!(o, "{}", crate::net::cmd_browse(args.first().copied().unwrap_or(""))) }
-        "neofetch" => {
-            let b = boot();
-            let t = pit::ticks() / pit::HZ;
-            let used_kib = b.ram_kib.saturating_sub((mem::heap_free() / 1024) as u32 + mem::free_frames() * 4); // RAM util - (heap livre + quadros livres)
-            let cpu = vfs::cpu_brand();
-            let cpu = if cpu.trim().is_empty() { vfs::cpu_vendor() } else { cpu.trim().to_string() };
-            let (y, r) = ("\x1b[1;33m", "\x1b[0m");
-            let user = format!("{}@ferrix", s.user);
-            let sep = "-".repeat(user.len());
-            let mut pal = String::new();
-            for c in [90u8, 31, 32, 33, 34, 35, 36, 37] { pal.push_str(&format!("\x1b[{}m\u{2588}\u{2588}\u{2588}", c)) }
-            pal.push_str(r);
-            let info: Vec<String> = alloc::vec![
-                format!("{}{}{}", y, user, r), sep,
-                format!("{y}OS{r}: Ferrix {} i686", crate::VERSION, y = y, r = r),
-                format!("{y}Kernel{r}: Ferrix {}", crate::VERSION, y = y, r = r),
-                format!("{y}Uptime{r}: {} min {} s", t / 60, t % 60, y = y, r = r),
-                format!("{y}Shell{r}: ferrix-sh", y = y, r = r),
-                format!("{y}Terminal{r}: /dev/tty{}", s.tty + 1, y = y, r = r),
-                format!("{y}CPU{r}: {}", cpu, y = y, r = r),
-                format!("{y}Memory{r}: {} / {} ({}%)", fmt_kib(used_kib), fmt_kib(b.ram_kib), used_kib as u64 * 100 / (b.ram_kib as u64).max(1), y = y, r = r),
-                String::new(), pal,
-            ];
-            for (i, l) in NEOFETCH_LOGO.iter().enumerate() {
-                let mut ln = String::new();
-                let mut cur = 0u8;
-                for ch in l.chars() {
-                    if ch != ' ' {
-                        let k = if ch == '#' { 2 } else { 1 };
-                        if k != cur { cur = k; ln.push_str(if k == 2 { "\x1b[1;33m" } else { "\x1b[22;33m" }) }
-                    }
-                    ln.push(ch);
-                }
-                ln.push_str("\x1b[0m");
-                if let Some(x) = info.get(i) { for _ in l.chars().count()..42 { ln.push(' ') } ln.push_str("  "); ln.push_str(x) }
-                wl!(o, "{}", ln);
-            }
-        }
-        "hostname" => { wl!(o, "ferrix") }
         "tty" => { wl!(o, "/dev/tty{}", s.tty + 1) }
-        "version" => { wl!(o, "Ferrix {} (i686, live)", crate::VERSION) }
         "date" => { wl!(o, "{}", rtc::now().fmt()) }
         "ntp" => {
             if s.uid != 0 { wl!(o, "ntp: ajustar o relogio exige root (use sudo ntp)") }
             else { match crate::net::ntp(args.first().copied().unwrap_or("")) { Ok(t) => { rtc::set(t); wl!(o, "relogio ajustado: {}", rtc::now().fmt()) } Err(e) => wl!(o, "{}", e) } }
         }
-        "uptime" => { let t = pit::ticks() / pit::HZ; wl!(o, "up {} min {} s", t / 60, t % 60) }
         "ps" | "top" => {
             let rows = crate::task::snapshot();
             wl!(o, "{:<6} {:<6} {:<6} {:<5} {:<5} {:<6} {:<16} CWD", "TID", "TGID", "PPID", "UID", "GID", "STATE", "NAME");
@@ -265,20 +188,6 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
             }
         }
         "sleep" => { let n: u32 = args.first().and_then(|x| x.parse().ok()).unwrap_or(1); keyboard::sleep_ms(n.min(600) * 1000) }
-        "free" => {
-            let b = boot();
-            wl!(o, "{:<8}{:>10}{:>10}{:>10}", "", "total", "used", "free");
-            let hf = (mem::heap_free() / 1024) as u32;
-            wl!(o, "{:<8}{:>10}{:>10}{:>10}", "Heap:", b.heap_kib, b.heap_kib.saturating_sub(hf), hf);
-            wl!(o, "{:<8}{:>10}{:>10}{:>10}", "RAM:", b.ram_kib, "-", "-");
-            wl!(o, "{:<8}{:>10}{:>10}{:>10}   (kB, free frames x 4 kB)", "Frames:", "-", "-", mem::free_frames() * 4);
-        }
-        "lscpu" => { w!(o, "{}", vfs::read("/proc/cpuinfo").unwrap_or_default()) }
-        "lspci" => for d in pci::all() { wl!(o, "{:02x}:{:02x}.{} {}: {:04x}:{:04x}", d.bus, d.dev, d.func, class_name((d.class >> 8) as u16), d.vendor, d.device) },
-        "lsmod" => {
-            wl!(o, "{:<12}{:<7}{}", "Module", "Type", "Status");
-            kmod::rows(|rows| for r in rows { wl!(o, "{:<12}{:<7}{}", r.name, r.kind, match r.st { kmod::St::Ok => "Live", kmod::St::Absent => "No hardware", kmod::St::Fail => "Error" }); })
-        }
         "dmesg" => {
             let n: usize = args.first().and_then(|x| x.parse().ok()).unwrap_or(20);
             let txt = klog::text(); let lines: Vec<&str> = txt.lines().collect();
