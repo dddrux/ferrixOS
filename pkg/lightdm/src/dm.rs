@@ -124,7 +124,7 @@ impl Mouse {
         let (_, _, x, y) = origin(); let (mx, my) = (self.x, self.y);
         let inside = |bx: usize, by: usize, bw: usize, bh: usize| mx >= x + bx && mx < x + bx + bw && my >= y + by && my < y + by + bh;
         if inside(108, 36, 232, 28) { *focus = 0 } else if inside(108, 72, 232, 28) { *focus = 1 }
-        else if inside(108, 128, 232, 22) { escolher(sessao() ^ 1); }
+        else if inside(108, 128, 232, 22) { return Some(Key::F(if sessao() == 1 { 1 } else { 2 })) }
         else if inside(108, 160, 232, 30) { *focus = 1; return Some(Key::Char('\n')) }
         None
     }
