@@ -18,6 +18,13 @@ pub fn tecla(cd: u16, shift: bool) -> Option<u8> {
 }
 
 /// (hora, minuto, segundo) de um instante em segundos desde 1970 (a hora que o RTC do Ferrix informa).
+/// (dia, mes, ano) de um instante em segundos desde 1970 (algoritmo civil_from_days).
+pub fn data(epoch: u32) -> (u32, u32, u32) {
+    let z = (epoch / 86400) as i64 + 719468; let era = z / 146097; let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153; let d = doy - (153 * mp + 2) / 5 + 1; let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (d as u32, m as u32, (yoe + era * 400 + if m <= 2 { 1 } else { 0 }) as u32)
+}
 pub fn hora(epoch: u32) -> (u32, u32, u32) { let s = epoch % 86400; (s / 3600, s % 3600 / 60, s % 60) }
 pub fn hhmm(epoch: u32, o: &mut [u8; 5]) {
     let (h, m, _) = hora(epoch);

@@ -6,14 +6,13 @@
 #![no_std]
 #![no_main]
 use core::arch::global_asm;
-use libferrix::{apps::{calc_cell, hhmm, tecla, Arq, Bandeja, Calc, Editor, Term, CALC, PROMPT}, cor::mistura, janelas::{Alvo, Rect, Wm, AREAS, MAX, TH}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
+use libferrix::{apps::{calc_cell, data, hhmm, tecla, Arq, Bandeja, Calc, Editor, Term, CALC, PROMPT}, cor::mistura, janelas::{Alvo, Rect, Wm, AREAS, MAX, TH}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
 
 global_asm!(".globl _start", "_start:", "xor ebp,ebp", "mov eax,esp", "and esp,-16", "sub esp,12", "push eax", "call inicio");
 #[panic_handler]
 fn panico(_: &core::panic::PanicInfo) -> ! { sys::exit(101) }
 
-const PAINEL: u32 = 0x1c2530;
-const PH: usize = 32; // altura do painel
+const PH: usize = 40; // altura da barra de tarefas (igual ao Windows 7)
 const TEMAS: [(&str, u32); 5] = [("Azul", 0x4a6fa5), ("Verde", 0x3f8f5f), ("Roxo", 0x7a5aa6), ("Laranja", 0xc0763a), ("Grafite", 0x5a6270)];
 const ITENS: [&str; 9] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar"];
 const IH: i32 = 22; const MW: i32 = 184;
@@ -21,7 +20,11 @@ const TEMA_ARQ: &[u8] = b"/home/live/.rdesk-tema\0";
 const NOTAS_ARQ: &[u8] = b"/home/live/notas.txt\0";
 const NADA: usize = 99;
 // Papeis de parede: (nome, cor do topo, cor da base). Salvo em PAPEL_ARQ: [indice, estilo] em ASCII ('0'..); estilo 1 = cor solida.
-const PAPEIS: [(&str, u32, u32); 8] = [("Janelas", 0x2f86d6, 0x0a3b78), ("Oceano", 0x1f9fb0, 0x063a4a), ("Floresta", 0x4fa56a, 0x10382a), ("Entardecer", 0xe8935a, 0x5a2347), ("Ameixa", 0x8b5fc0, 0x2a1450), ("Grafite", 0x6a7380, 0x15181d), ("Rosa", 0xe07aa0, 0x5a1d3c), ("Noite", 0x16202c, 0x0b1017)];
+const PAPEIS: [(&str, u32, u32, &[u8]); 12] = [
+    ("Padrao", 0x4a8fb5, 0x15384f, b"/home/live/wallpaper.ppm\0"), ("Montanha", 0x7d8da3, 0x2a3442, b"/home/live/wallpaper-montanha.ppm\0"),
+    ("Nebulosa", 0x9a5fc0, 0x25103f, b"/home/live/wallpaper-nebulosa.ppm\0"), ("Via Lactea", 0x2a3a66, 0x06091a, b"/home/live/wallpaper-via-lactea.ppm\0"),
+    ("Janelas", 0x2f86d6, 0x0a3b78, b""), ("Oceano", 0x1f9fb0, 0x063a4a, b""), ("Floresta", 0x4fa56a, 0x10382a, b""), ("Entardecer", 0xe8935a, 0x5a2347, b""),
+    ("Ameixa", 0x8b5fc0, 0x2a1450, b""), ("Grafite", 0x6a7380, 0x15181d, b""), ("Rosa", 0xe07aa0, 0x5a1d3c, b""), ("Noite", 0x16202c, 0x0b1017, b"")];
 const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
@@ -40,15 +43,16 @@ struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: boo
 fn set_tema(e: &mut Est, n: usize) { e.tema = n % TEMAS.len(); e.acc = TEMAS[e.tema].1; e.claro = mistura(e.acc, 0xffffff, 90) }
 
 // ---------------------------------------------------------------- geometria do painel e dos menus
-fn ty(t: &Tela) -> i32 { (t.h - PH + 4) as i32 }
-fn r_iniciar(t: &Tela) -> Rect { rr(4, ty(t), 76, (PH - 8) as i32) }
-fn r_ws(t: &Tela, k: usize) -> Rect { rr(86 + 22 * k as i32, ty(t) + 1, 20, (PH - 10) as i32) }
-fn x_bandeja(t: &Tela) -> i32 { t.w as i32 - 56 - 84 - 124 }
-fn r_wifi(t: &Tela) -> Rect { rr(x_bandeja(t), ty(t), 120, (PH - 8) as i32) }
-fn r_vol(t: &Tela) -> Rect { rr(x_bandeja(t) + 124, ty(t), 80, (PH - 8) as i32) }
-fn r_relogio(t: &Tela) -> Rect { rr(t.w as i32 - 56, ty(t), 52, (PH - 8) as i32) }
+fn ty(t: &Tela) -> i32 { (t.h - PH) as i32 }
+fn r_iniciar(t: &Tela) -> Rect { rr(2, ty(t), 50, PH as i32) }
+fn r_mostrar(t: &Tela) -> Rect { rr(t.w as i32 - 15, ty(t), 15, PH as i32) } // "mostrar area de trabalho"
+fn r_relogio(t: &Tela) -> Rect { rr(t.w as i32 - 15 - 88, ty(t), 88, PH as i32) }
+fn r_vol(t: &Tela) -> Rect { rr(r_relogio(t).x - 28, ty(t), 28, PH as i32) }
+fn r_wifi(t: &Tela) -> Rect { rr(r_vol(t).x - 28, ty(t), 28, PH as i32) }
+fn r_ws(t: &Tela, k: usize) -> Rect { rr(r_wifi(t).x - 86 + 20 * k as i32, ty(t) + 7, 18, 26) }
+fn x_lim(t: &Tela) -> i32 { r_ws(t, 0).x - 6 }
 fn r_painel(t: &Tela) -> Rect { rr(0, (t.h - PH) as i32, t.w as i32, PH as i32) }
-fn r_tarefa(t: &Tela, k: usize, n: usize) -> Rect { let bw = ((x_bandeja(t) - 184) / n.max(1) as i32).clamp(30, 108); rr(180 + (bw + 4) * k as i32, ty(t), bw, (PH - 8) as i32) }
+fn r_tarefa(t: &Tela, k: usize, n: usize) -> Rect { let bw = ((x_lim(t) - 58) / n.max(1) as i32 - 2).clamp(36, 54); rr(58 + (bw + 2) * k as i32, ty(t) + 2, bw, PH as i32 - 4) }
 fn tarefas(wm: &Wm, o: &mut [usize; MAX]) -> usize { let mut n = 0; for i in 0..MAX { if wm.w[i].vivo && wm.w[i].ws == wm.atual { o[n] = i; n += 1 } } n }
 fn tarefa_em(t: &Tela, wm: &Wm, x: i32, y: i32) -> Option<usize> { let mut l = [0; MAX]; let n = tarefas(wm, &mut l); (0..n).find(|&k| r_tarefa(t, k, n).tem(x, y)).map(|k| l[k]) }
 // ---- area de trabalho: icones (estilo Windows 7, sem Aero). Clique seleciona; duplo clique (<=1 s) abre o app.
@@ -59,16 +63,66 @@ fn icones(t: &mut Tela, est: &Est) {
     for k in 0..NI {
         let r = r_ic(k); let (x, y) = (u(r.x), u(r.y));
         if est.dsel == k { t.rect(x + 2, y + 2, u(r.w) - 4, u(r.h) - 4, 0x8fb8ea); t.rect(x + 3, y + 3, u(r.w) - 6, u(r.h) - 6, 0x2f5f9e) }
-        let (a, b) = (x + 26, y + 6);
-        match k {
-            0 => { t.rect(a, b + 4, 40, 32, 0x8a96a6); t.rect(a + 1, b + 5, 38, 6, 0x3b6fb6); t.rect(a + 1, b + 11, 38, 24, 0x10141a); t.texto(a + 4, b + 13, ">_", 0x7cfc7c) }
-            1 => { t.rect(a + 2, b + 8, 16, 6, 0xd9a53a); t.rect(a + 2, b + 12, 36, 24, 0xe6b94a); t.degrade(a + 2, b + 16, 36, 20, 0xf8dc82, 0xe0a73c); t.rect(a + 2, b + 16, 36, 1, 0xb47f1e) }
-            2 => { t.rect(a + 6, b + 1, 28, 38, 0x7a8594); t.rect(a + 7, b + 2, 26, 36, 0xfafafa); t.rect(a + 7, b + 2, 26, 6, 0x4a8ad0); for l in 0..5 { t.rect(a + 11, b + 13 + l * 5, 18, 1, 0x9aa6b4) } }
-            4 => { t.rect(a + 2, b + 4, 36, 32, 0x7a8594); t.rect(a + 3, b + 5, 34, 30, 0xe9eef5); t.rect(a + 3, b + 5, 34, 6, 0x4a8ad0); for l in 0..3 { t.rect(a + 7, b + 17 + l * 7, 26, 2, 0x9aa6b4); t.rect(a + 10 + l * 8, b + 15 + l * 7, 5, 6, 0x2f6fb8) } }
-            _ => { t.rect(a + 5, b + 1, 30, 38, 0x3a4150); t.rect(a + 6, b + 2, 28, 36, 0x6b7380); t.rect(a + 9, b + 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { t.rect(a + 9 + c * 8, b + 16 + rw * 6, 6, 4, 0xdde3ea) } } }
-        }
+        arte(t, k, x + 26, y + 6, 40);
         let n = ICONES[k]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 52;
         t.texto(lx + 1, ly + 1, n, 0x000000); t.texto(lx, ly, n, 0xffffff);
+    }
+}
+/// Arte dos icones desenhada por retangulos, numa caixa de `n` px (projetada em 40): 0 terminal, 1 pasta, 2 notas, 3 calculadora, 4 ajustes, resto janela.
+fn arte(t: &mut Tela, k: usize, a: usize, b: usize, n: usize) {
+    let s = |v: usize| v * n / 40;
+    let r = |t: &mut Tela, x: usize, y: usize, w: usize, h: usize, c: u32| t.rect(a + s(x), b + s(y), s(w).max(1), s(h).max(1), c);
+    match k {
+        0 => { r(t, 0, 4, 40, 32, 0x8a96a6); r(t, 1, 5, 38, 6, 0x3b6fb6); r(t, 1, 11, 38, 24, 0x10141a); r(t, 4, 14, 3, 3, 0x7cfc7c); r(t, 7, 17, 3, 3, 0x7cfc7c); r(t, 4, 20, 3, 3, 0x7cfc7c); r(t, 13, 22, 8, 2, 0x7cfc7c) }
+        1 => { r(t, 2, 8, 16, 6, 0xd9a53a); r(t, 2, 12, 36, 24, 0xe6b94a); t.degrade(a + s(2), b + s(16), s(36), s(20), 0xf8dc82, 0xe0a73c); r(t, 2, 16, 36, 1, 0xb47f1e) }
+        2 => { r(t, 6, 1, 28, 38, 0x7a8594); r(t, 7, 2, 26, 36, 0xfafafa); r(t, 7, 2, 26, 6, 0x4a8ad0); for l in 0..5 { r(t, 11, 13 + l * 5, 18, 1, 0x9aa6b4) } }
+        3 => { r(t, 5, 1, 30, 38, 0x3a4150); r(t, 6, 2, 28, 36, 0x6b7380); r(t, 9, 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { r(t, 9 + c * 8, 16 + rw * 6, 6, 4, 0xdde3ea) } } }
+        4 => { r(t, 2, 4, 36, 32, 0x7a8594); r(t, 3, 5, 34, 30, 0xe9eef5); r(t, 3, 5, 34, 6, 0x4a8ad0); for l in 0..3 { r(t, 7, 17 + l * 7, 26, 2, 0x9aa6b4); r(t, 10 + l * 8, 15 + l * 7, 5, 6, 0x2f6fb8) } }
+        _ => { r(t, 3, 5, 34, 30, 0x7a8594); r(t, 4, 6, 32, 28, 0xe9eef5); r(t, 4, 6, 32, 6, 0x4a8ad0) }
+    }
+}
+fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(..) => 2, App::Calc(_) => 3, App::Ajustes => 4, _ => 5 } }
+/// Botao Iniciar: esfera de 37 px com degrade da cor do tema e quatro paineis claros (sem vidro/Aero).
+fn orbe(t: &mut Tela, cx: usize, cy: usize, acc: u32, on: bool) {
+    let (topo, base) = (mistura(acc, 0xffffff, if on { 150 } else { 100 }), mistura(acc, 0, if on { 40 } else { 90 }));
+    for j in 0..37usize { for i in 0..37usize {
+        let (dx, dy) = (i as i32 - 18, j as i32 - 18); let d = dx * dx + dy * dy;
+        if d <= 324 { t.rect(cx + i - 18, cy + j - 18, 1, 1, if d >= 289 { mistura(acc, 0xffffff, 170) } else { mistura(topo, base, j * 256 / 37) }) }
+    } }
+    for (ox, oy) in [(-8i32, -8i32), (1, -8), (-8, 1), (1, 1)] { t.rect((cx as i32 + ox) as usize, (cy as i32 + oy) as usize, 7, 7, 0xf2f7fd) }
+}
+/// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
+fn mostrar_desktop(wm: &mut Wm) {
+    let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
+    for k in 0..n { if alguma { if !wm.w[l[k]].min { wm.minimizar(l[k]) } } else { wm.focar(l[k]) } }
+}
+// ---- fundo de tela a partir de imagem P6 (os wallpapers .ppm de /home/live): cobre a tela, vizinho mais proximo, lido em fluxo
+static mut FUNDO: *mut u32 = core::ptr::null_mut(); static mut FUNDO_OK: bool = false;
+fn carregar_fundo(t: &Tela, caminho: &[u8]) {
+    unsafe {
+        FUNDO_OK = false; if caminho.is_empty() { return }
+        if FUNDO.is_null() { match sys::mmap_anon(t.w * t.h * 4) { Some(p) => FUNDO = p, None => return } }
+        let fd = sys::open(caminho, 0); if fd < 0 { return } let fd = fd as u32;
+        let (mut mg, mut b, mut num, mut tok, mut cur, mut em) = ([0u8; 2], [0u8; 1], [0usize; 3], 0, 0usize, false);
+        if sys::read(fd, &mut mg) != 2 || mg != *b"P6" { sys::close(fd); return }
+        while tok < 3 {
+            if sys::read(fd, &mut b) != 1 { sys::close(fd); return }
+            if b[0].is_ascii_digit() { cur = cur * 10 + (b[0] - b'0') as usize; em = true } else if em { num[tok] = cur; tok += 1; cur = 0; em = false }
+        }
+        let (iw, ih, sw, sh) = (num[0], num[1], t.w, t.h);
+        if num[2] != 255 || iw == 0 || ih == 0 || iw > 2048 { sys::close(fd); return }
+        let f = core::cmp::max((sw << 16) / iw, (sh << 16) / ih).max(1);
+        let (ow, oh) = (((iw * f) >> 16).saturating_sub(sw) / 2, ((ih * f) >> 16).saturating_sub(sh) / 2);
+        let (mut linha, mut atual) = ([0u8; 2048 * 3], usize::MAX);
+        for dy in 0..sh {
+            let sy = (((dy + oh) << 16) / f).min(ih - 1);
+            while atual == usize::MAX || atual < sy {
+                let mut n = 0; while n < iw * 3 { let r = sys::read(fd, &mut linha[n..iw * 3]); if r <= 0 { sys::close(fd); return } n += r as usize }
+                atual = if atual == usize::MAX { 0 } else { atual + 1 };
+            }
+            for dx in 0..sw { let p = ((((dx + ow) << 16) / f).min(iw - 1)) * 3; *FUNDO.add(dy * sw + dx) = (linha[p] as u32) << 16 | (linha[p + 1] as u32) << 8 | linha[p + 2] as u32 }
+        }
+        sys::close(fd); FUNDO_OK = true;
     }
 }
 fn r_menu(t: &Tela) -> Rect { let h = ITENS.len() as i32 * IH + 8; rr(4, (t.h - PH) as i32 - h - 2, MW, h) }
@@ -90,7 +144,7 @@ fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
                 if est.pap == k { t.rect(x - 2, y - 2, 94, 56, 0xffffff) }
                 t.degrade(x, y, 90, 52, p.1, p.2); t.texto(x + 45 - p.0.len() * 4, y + 56, p.0, 0xdde3ea);
             }
-            t.rect(cx + 10, cy + 186, 200, 24, est.acc); t.texto(cx + 18, cy + 190, if est.solido { "Estilo: cor solida" } else { "Estilo: degrade" }, 0xffffff);
+            t.rect(cx + 10, cy + 262, 200, 24, est.acc); t.texto(cx + 18, cy + 266, if est.solido { "Estilo: cor solida" } else { "Estilo: degrade" }, 0xffffff);
         }
         App::Info => {
             t.texto(cx + 10, cy + 10, "Janela de teste do rdesk", 0xffffff);
@@ -159,24 +213,31 @@ fn janela(t: &mut Tela, i: usize, wm: &Wm, est: &Est) {
 }
 
 fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
-    let (w, h, acc) = (t.w, t.h, est.acc);
-    t.rect(0, h - PH, w, PH, PAINEL); // o painel fica por cima das janelas
-    let i = r_iniciar(t); t.rect(u(i.x), u(i.y), u(i.w), u(i.h), if est.hi || est.menu { mistura(acc, 0xffffff, 40) } else { acc });
-    t.texto(14, h - PH + 8, "Iniciar", 0xffffff);
-    for k in 0..AREAS { let b = r_ws(t, k); t.rect(u(b.x), u(b.y), u(b.w), u(b.h), if k == wm.atual as usize { acc } else { 0x2a3340 }); t.texto(u(b.x) + 6, u(b.y) + 3, ["1", "2", "3", "4"][k], 0xffffff) }
+    let (w, h, acc) = (t.w, t.h, est.acc); let y0 = h - PH;
+    t.degrade(0, y0, w, PH, mistura(acc, 0x10151c, 175), mistura(acc, 0x05080c, 215)); // barra lisa, sem vidro
+    t.rect(0, y0, w, 1, mistura(acc, 0xffffff, 70));
+    orbe(t, 26, y0 + 20, acc, est.hi || est.menu);
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let foco = wm.foco();
-    for k in 0..n { // lista de janelas da area atual
-        let i = l[k]; let b = r_tarefa(t, k, n);
-        let c = if foco == Some(i) { acc } else if wm.w[i].min { 0x2a3340 } else { 0x3a404a };
-        t.rect(u(b.x), u(b.y), u(b.w), u(b.h), c);
-        let tt = wm.w[i].titulo(); let m = tt.len().min((u(b.w) - 12) / 8); t.texto(u(b.x) + 6, u(b.y) + 3, &tt[..m], 0xffffff);
+    for k in 0..n { // um botao por janela da area atual: so o icone, como no Windows 7
+        let i = l[k]; let b = r_tarefa(t, k, n); let (bx, by, bw, bh) = (u(b.x), u(b.y), u(b.w), u(b.h));
+        let (ativo, min) = (foco == Some(i) && !wm.w[i].min, wm.w[i].min);
+        if ativo { t.degrade(bx, by, bw, bh, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60)) } else { t.rect(bx, by, bw, bh, mistura(acc, if min { 0x05080c } else { 0x10151c }, if min { 200 } else { 150 })) }
+        if !min { let c = if ativo { mistura(acc, 0xffffff, 150) } else { mistura(acc, 0x10151c, 110) }; t.rect(bx, by, bw, 1, c); t.rect(bx, by + bh - 1, bw, 1, c); t.rect(bx, by, 1, bh, c); t.rect(bx + bw - 1, by, 1, bh, c) }
+        arte(t, tipo_app(i), bx + (bw - 28) / 2, by + (bh - 28) / 2, 28);
     }
-    let (mut a, mut v, mut hm) = ([0u8; 20], [0u8; 10], [0u8; 5]);
-    let (na, nv) = (est.bj.wifi_txt(&mut a), est.bj.vol_txt(&mut v)); hhmm(est.agora, &mut hm);
-    let (rw, rv, rc) = (r_wifi(t), r_vol(t), r_relogio(t));
-    t.texto(u(rw.x) + 4, u(rw.y) + 3, txt(&a[..na]), if est.bj.wifi == 2 { 0xa0e0a0 } else { 0xb0c0d0 });
-    t.texto(u(rv.x) + 4, u(rv.y) + 3, txt(&v[..nv]), if est.bj.mudo { 0xe0b080 } else { 0xb0c0d0 });
-    t.texto(u(rc.x) + 6, u(rc.y) + 3, txt(&hm), 0xffffff);
+    for k in 0..AREAS { let b = r_ws(t, k); t.rect(u(b.x), u(b.y), u(b.w), u(b.h), if k == wm.atual as usize { acc } else { 0x2a3340 }); t.texto(u(b.x) + 5, u(b.y) + 5, ["1", "2", "3", "4"][k], 0xffffff) }
+    // bandeja: Wi-Fi (barras), volume (alto-falante) e relogio com data
+    let (rw, rv, rc, rm) = (r_wifi(t), r_vol(t), r_relogio(t), r_mostrar(t));
+    let lig = match est.bj.wifi { 2 => 4, 1 => 2, _ => 1 };
+    for bb in 0..4usize { let hh = 4 + bb * 3; t.rect(u(rw.x) + 6 + bb * 4, y0 + 26 - hh, 3, hh, if bb < lig { if est.bj.wifi == 2 { 0xe8f4ff } else { 0x8a97a8 } } else { 0x3a4658 }) }
+    let (vx, vc) = (u(rv.x), if est.bj.mudo { 0xe0b080 } else { 0xe8f4ff });
+    t.rect(vx + 5, y0 + 16, 5, 8, vc); t.rect(vx + 10, y0 + 12, 3, 16, vc);
+    if est.bj.mudo { for d in 0..8usize { t.rect(vx + 16 + d, y0 + 15 + d, 2, 2, 0xe05050) } }
+    else { for o in 0..(1 + (est.bj.vol as usize).min(99) / 34) { t.rect(vx + 16 + o * 3, y0 + 14 - o, 2, 12 + 2 * o, vc) } }
+    let mut hm = [0u8; 5]; hhmm(est.agora, &mut hm); let (d, m, a) = data(est.agora);
+    let ds = [b'0' + (d / 10) as u8, b'0' + (d % 10) as u8, b'/', b'0' + (m / 10) as u8, b'0' + (m % 10) as u8, b'/', b'0' + (a / 1000) as u8, b'0' + (a / 100 % 10) as u8, b'0' + (a / 10 % 10) as u8, b'0' + (a % 10) as u8];
+    t.texto(u(rc.x) + 24, y0 + 3, txt(&hm), 0xffffff); t.texto(u(rc.x) + 4, y0 + 20, txt(&ds), 0xdde3ea);
+    t.rect(u(rm.x), y0 + 1, 15, PH - 1, mistura(acc, 0x10151c, 130)); t.rect(u(rm.x), y0 + 4, 1, PH - 8, mistura(acc, 0xffffff, 90));
 }
 
 fn menu(t: &mut Tela, est: &Est) {
@@ -199,8 +260,8 @@ fn seletor(t: &mut Tela, wm: &Wm, sel: usize, est: &Est) { // Alt+Tab
 
 fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h) = (t.w, t.h);
-    let (pa, pb) = (PAPEIS[est.pap % PAPEIS.len()].1, PAPEIS[est.pap % PAPEIS.len()].2);
-    if est.solido { t.rect(0, 0, w, h - PH, mistura(pa, pb, 100)) } else { t.degrade(0, 0, w, h - PH, pa, pb) }
+    let pp = PAPEIS[est.pap % PAPEIS.len()]; let (pa, pb) = (pp.1, pp.2);
+    if unsafe { FUNDO_OK } && !pp.3.is_empty() { t.blit(0, 0, w, h - PH, unsafe { FUNDO }) } else if est.solido { t.rect(0, 0, w, h - PH, mistura(pa, pb, 100)) } else { t.degrade(0, 0, w, h - PH, pa, pb) }
     icones(t, est);
     for &i in wm.ordem() { if wm.visivel(i) { janela(t, i, wm, est) } }
     painel(t, wm, est);
@@ -240,7 +301,7 @@ fn notas(caminho: &[u8]) -> App {
 }
 /// 0 Terminal, 1 Arquivos, 2 Notas, 3 Calculadora, 4 janela de teste.
 fn abrir_app(wm: &mut Wm, tipo: usize, arquivo: Option<&[u8]>) {
-    let (tit, w, h) = [("Terminal", 540, 320), ("Arquivos", 420, 320), ("Notas", 480, 320), ("Calculadora", 240, 320), ("Ajustes", 440, 300), ("rdesk", 360, 220)][tipo];
+    let (tit, w, h) = [("Terminal", 540, 320), ("Arquivos", 420, 320), ("Notas", 480, 320), ("Calculadora", 240, 320), ("Ajustes", 440, 330), ("rdesk", 360, 220)][tipo];
     let n = (wm.ordem().len() % 8) as i32; let a = wm.area; let (w, h) = (w.min(a.w), h.min(a.h));
     let r = rr((40 + 28 * n).min(a.w - w).max(0), (30 + 24 * n).min(a.h - h).max(0), w, h);
     let Some(i) = wm.abrir(tit, r) else { return };
@@ -285,9 +346,9 @@ fn app_tecla(f: usize, cd: u16, shift: bool, ctrl: bool) -> bool {
 
 /// Clique no corpo da janela `i` em (rx, ry) relativo a area cliente `cw` x `ch`; `true` se mudou algo.
 /// Clique no app Ajustes (rx, ry relativos a area cliente): escolhe o papel de parede ou alterna degrade/solido; grava em PAPEL_ARQ.
-fn ajustes_clique(est: &mut Est, rx: i32, ry: i32) {
-    for k in 0..PAPEIS.len() { let (x, y) = (10 + (k % 4) as i32 * 100, 30 + (k / 4) as i32 * 76); if rx >= x && rx < x + 90 && ry >= y && ry < y + 52 { est.pap = k } }
-    if rx >= 10 && rx < 210 && ry >= 186 && ry < 210 { est.solido = !est.solido }
+fn ajustes_clique(est: &mut Est, t: &Tela, rx: i32, ry: i32) {
+    for k in 0..PAPEIS.len() { let (x, y) = (10 + (k % 4) as i32 * 100, 30 + (k / 4) as i32 * 76); if rx >= x && rx < x + 90 && ry >= y && ry < y + 52 { est.pap = k; carregar_fundo(t, PAPEIS[k].3) } }
+    if rx >= 10 && rx < 210 && ry >= 262 && ry < 286 { est.solido = !est.solido }
     sys::gravar(PAPEL_ARQ, &[b'0' + est.pap as u8, b'0' + est.solido as u8], 0x241);
 }
 fn app_clique(wm: &mut Wm, i: usize, rx: i32, ry: i32, cw: i32, ch: i32) -> bool {
@@ -337,6 +398,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
     let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, dsel: NADA, dt: 0, pap: 0, solido: false };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 0 });
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
+    carregar_fundo(&t, PAPEIS[est.pap].3);
     bandeja(&mut est.bj); est.ult_bj = est.agora;
     abrir_app(&mut wm, 0, None);
     let (mut mx, mut my) = (t.w / 2, t.h * 3 / 4);
@@ -439,6 +501,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                 else if let Some(i) = tarefa_em(&t, &wm, cx, cy) { // lista do painel: foca; clicar na que ja tem foco minimiza
                     if wm.foco() == Some(i) { wm.minimizar(i) } else { wm.focar(i) } marca(&mut suj, cheia(&t))
                 }
+                else if r_mostrar(&t).tem(cx, cy) { mostrar_desktop(&mut wm); marca(&mut suj, cheia(&t)) }
                 else if r_vol(&t).tem(cx, cy) { sys::gravar(b"/proc/volume\0", b"toggle\n", 1); if bandeja(&mut est.bj) { marca(&mut suj, r_painel(&t)) } }
                 else if cy < area_y {
                     match wm.apertar(cx, cy) {
@@ -450,7 +513,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                         Alvo::Fechar(i) => { apps()[i] = App::Nada; marca(&mut suj, cheia(&t)) }
                         Alvo::Corpo(i) => {
                             let r = wm.w[i].r; let (cw, ch) = (r.w - 4, r.h - TH - 2);
-                            if matches!(apps()[i], App::Ajustes) { ajustes_clique(&mut est, cx - r.x - 2, cy - r.y - TH) } else { app_clique(&mut wm, i, cx - r.x - 2, cy - r.y - TH, cw, ch); }
+                            if matches!(apps()[i], App::Ajustes) { ajustes_clique(&mut est, &t, cx - r.x - 2, cy - r.y - TH) } else { app_clique(&mut wm, i, cx - r.x - 2, cy - r.y - TH, cw, ch); }
                             marca(&mut suj, cheia(&t))
                         }
                         _ => marca(&mut suj, cheia(&t)),

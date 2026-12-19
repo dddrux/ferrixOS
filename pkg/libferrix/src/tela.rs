@@ -27,6 +27,11 @@ impl Tela {
     pub fn degrade(&mut self, x: usize, y: usize, w: usize, h: usize, a: u32, b: u32) {
         for r in 0..h { self.rect(x, y + r, w, 1, mistura(a, b, r * 256 / h.max(1))) }
     }
+    /// Copia (com recorte) o retangulo x,y,w,h de `src`, um buffer do tamanho da tela (w*h pixels).
+    pub fn blit(&mut self, x: usize, y: usize, w: usize, h: usize, src: *const u32) {
+        let [x0, y0, x1, y1] = self.clip; let (i0, i1) = (x.max(x0), (x + w).min(x1)); if i0 >= i1 { return }
+        for j in y.max(y0)..(y + h).min(y1) { unsafe { core::ptr::copy_nonoverlapping(src.add(j * self.w + i0), self.buf.add(j * self.w + i0), i1 - i0) } }
+    }
     pub fn texto(&mut self, x: usize, y: usize, s: &str, c: u32) {
         let [x0, y0, x1, y1] = self.clip;
         for (k, ch) in s.bytes().enumerate() {
