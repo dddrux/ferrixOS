@@ -29,7 +29,7 @@ static void power(int a){ pwr=a==A_OFF?1:2; damage(0,0,W,H); render();
   if(gpid>0){ gba_stop(); gba_wait(); gpid=0; gba_fin(); } /* o jogo para de verdade antes de desligar */
   if(paste_pid>0){ for(int n=0;n<100;n++){ int st; long wr=S3(114,paste_pid,&st,1); if(wr==paste_pid||wr==-10)break; long ts[2]={0,50000000}; S2(162,ts,0); } } /* espera copia no pendrive (ate ~5 s) */
   S0(36); long r=S3(88,0xfee1dead,672274793,a==A_OFF?0x4321FEDC:0x01234567); if(r<0){ pwr=0; damage(0,0,W,H); } /* se o kernel recusar, volta a tela */ }
-static void menu_act(int a){ if(a==A_GBA||a==A_F3D1||a==A_F3D2){ gba_load(a==A_GBA?0:a==A_F3D1?"cubo":"corredor"); return; } if((a>=150&&a<160)||(a>=180&&a<200)){fm_menu(a);damage(0,0,W,H);return;} if(a>=160&&a<180){ac_act(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?6:1; if(k>=0){cfg_load();wdamage(k);} } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_OFF||a==A_REBOOT)power(a); else if(a==A_SUSP){ pwr=3; damage(0,0,W,H); } else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
+static void menu_act(int a){ if(a==A_RC){ xreq="/home/live/apps/rustcraft/bin/rustcraft"; return; } if(a==A_GBA||a==A_F3D1||a==A_F3D2){ gba_load(a==A_GBA?0:a==A_F3D1?"cubo":"corredor"); return; } if((a>=150&&a<160)||(a>=180&&a<200)){fm_menu(a);damage(0,0,W,H);return;} if(a>=160&&a<180){ac_act(a);damage(0,0,W,H);return;} if(a>=200){wifi_act(a);damage(0,H-PH,W,PH);return;} if(a==A_TASKS)add_win(T_TASKS); else if(a==A_TERM)add_win(T_TERM); else if(a==A_CLOCK)add_win(T_CLOCK); else if(a==A_ABOUT||a==A_KBD){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=a==A_ABOUT?6:1; if(k>=0){cfg_load();wdamage(k);} } else if(a==A_THEME){light=!light;damage(0,0,W,H);} else if(a>=A_WP0&&a<A_WP0+5)setwp(a-A_WP0); else if(a==A_QUIT)quit_req=1; else if(a==A_OFF||a==A_REBOOT)power(a); else if(a==A_SUSP){ pwr=3; damage(0,0,W,H); } else if(a==A_APPEAR){ int k=add_win(T_APPEAR); if(k>=0)ws[k].ti=0; } else if(a==A_FILES)add_win(T_FILES); else if(a==A_NOTES)add_win(T_NOTES); else if(a==A_CALC)add_win(T_CALC);
   else if(a==A_WMAX){toggle_max(mwin);} else if(a==A_WMIN){ws[mwin].min=1;wdamage(mwin);focus_top();} else if(a==A_WCLOSE)close_win(mwin); damage(0,H-PH,W,PH); }
 static void menu_hover(void){ for(int L=menu_open-1;L>=0;L--){ Mn*m=&mn[L]; int k=mhit(m,mx,my); if(k==-2)continue; const MI*it=k>=0?m->it+k:0; if(it&&SEP(it)){it=0;k=-1;}
   if(k!=m->sel){m->sel=k;mdmg();} if(L==0){ if(it&&it->sub){ if(menu_open<2||mn[1].it!=(const MI*)it->sub)open_sub(k); } else if(menu_open==2){mdmg();menu_open=1;} } return; } }
@@ -120,6 +120,13 @@ int cmain(void){
   cfg_boot(); lastact=(int)ms(); mx=W/2;my=H/2; setwp(1); damage(0,0,W,H); focus=-1; render(); ox=mx;oy=my; abertura();
   int last=0;
   while(!quit_req){
+    if(xreq){ const char*pt=xreq; xreq=0; long ft=S2(5,pt,0); if(ft>=0&&!xpid){ S1(6,ft);
+      if(fon&&fpg){ S3(54,vfd,0x4621,0); fpg=0; }   // mostra a pagina 0, onde o jogo desenha
+      S1(6,ke); S1(6,me); ke=me=-1;                  // as filas evdev sao do jogo enquanto ele roda
+      { static char*ev0[]={0}; char*av[]={(char*)pt,0}; xpid=S0(2); if(xpid==0){ S3(11,pt,av,ev0); S1(1,127); } if(xpid<0)xpid=0; } } }
+    if(xpid>0){ int st; long wr=S3(114,xpid,&st,1);
+      if(wr==xpid||wr==-10){ xpid=0; ke=S2(5,"/dev/input/event0",0); me=S2(5,"/dev/input/event1",0); hkey=shift=ctrl=alt=altgr=drag=0; lastact=(int)ms(); px0=py0=0; px1=W; py1=H; damage(0,0,W,H); render(); ox=mx;oy=my; }
+      else { long ts[2]={0,50000000}; S2(162,ts,0); continue; } }
     struct{int fd;short ev,rev;}p[3]={{(int)ke,1,0},{(int)me,1,0},{gsk,1,0}}; int to=istep==4||(gpid>0&&gsk<0)?0:hkey?20:paste_pid>0?60:250; // gsk>=0: dorme no poll e o gba acorda o rx a cada quadro (antes: poll sem espera + 4 ms de sleep)
     if(istep==4){ int s=istep,q=iprog; itick(); // redesenha so quando a porcentagem muda, e so a janela
       if(istep!=s||iprog!=q)for(int i=0;i<MAXW;i++)if(ws[i].used&&ws[i].type==T_INST&&!ws[i].min)wdamage(i); }

@@ -50,3 +50,6 @@ static void gba_load(const char*r){ int k=-1; for(int i=0;i<MAXW;i++)if(ws[i].us
   if(k<0){ add_win(T_GBA); damage(0,H-PH,W,PH); return; } // add_win inicia a ROM, se houver
   Win*w=&ws[k]; w->min=0; if(r&&r[0]&&gba_start()<0)grom=0; scpy(w->title,(!grom||!grom[0]||grom[0]=='/')?"GBA":"Demo 3D",24); set_focus(k); wdamage(k); damage(0,H-PH,W,PH); }
 
+
+// app exclusivo (jogo em tela cheia, ex.: Rustcraft): o rx fecha o teclado/mouse e para de desenhar enquanto o filho roda, e redesenha tudo quando ele sai
+static long xpid; static const char*xreq;
