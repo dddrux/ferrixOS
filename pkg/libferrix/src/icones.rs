@@ -46,8 +46,8 @@ pub fn sobre(fundo: u32, c: u32) -> u32 {
         assert_eq!(achar(ids::PASTA, 48).unwrap().lado, 48); assert_eq!(achar(ids::PASTA, 32).unwrap().lado, 32); assert_eq!(achar(ids::PASTA, 16).unwrap().lado, 16);
         assert_eq!(achar(ids::TERMINAL, 40).unwrap().lado, 48); // sem 40: usa o maior mais proximo
         assert_eq!(achar(ids::TERMINAL, 16).unwrap().lado, 32); // sem 16: so ha 48 e 32 -> 32 (mais perto)
-        assert_eq!(achar(ids::WIFI_ON, 22).unwrap().lado, 22); assert_eq!(achar(ids::FECHAR, 16).unwrap().lado, 16);
-        for (id, l) in [(ids::TERMINAL, 48), (ids::LIXEIRA_CHEIA, 48), (ids::INICIAR, 32), (ids::VOL_MUDO, 22), (ids::ARQUIVO, 16)] { let i = achar(id, l).unwrap(); assert_eq!(i.lado, l); assert_eq!(i.cor(0, 0) >> 24, 0, "canto transparente") }
+        assert_eq!(achar(ids::WIFI_ON, 22).unwrap().lado, 22); assert_eq!(achar(ids::SUBIR, 16).unwrap().lado, 16);
+        for (id, l) in [(ids::TERMINAL, 48), (ids::LIXEIRA_CHEIA, 48), (ids::VOL_MUDO, 22), (ids::INICIAR, 32), (ids::ARQUIVO, 16)] { let i = achar(id, l).unwrap(); assert_eq!(i.lado, l); assert_eq!(i.cor(0, 0) >> 24, 0, "canto transparente") }
     }
     #[test] fn mistura_alfa() { assert_eq!(sobre(0x102030, 0xff112233), 0x112233); assert_eq!(sobre(0x102030, 0x00ffffff), 0x102030); assert_eq!(sobre(0x000000, 0x80ffffff), 0x808080); }
     #[test] fn dados_invalidos() { assert!(achar_em(b"", 0, 16).is_none()); assert!(achar_em(b"XXXX\0\0", 0, 16).is_none()); assert!(achar_em(b"OXY1\x01\x00\x00\x10\x00\x00\x00\x00\x00\x00", 0, 16).is_none()); }

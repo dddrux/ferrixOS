@@ -33,7 +33,7 @@ $(OUT)/ferrix.img: FORCE $(OUT)/rdesk
 	@for d in modules/*/; do n=$$(basename $$d); p=mod-$$n; \
 	  cargo build -q --release -p $$p --target $(TARGET) $(BUILDSTD) || exit 1; \
 	  ld -m elf_i386 -r -u ferrix_module_init -o $(OUT)/$$n.ko $(REL)/lib$$(echo $$p | tr - _).a || exit 1; done
-	FERRIX_ALTO=$(ALTO) FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $(if $(wildcard $(OUT)/rdesk),@rdesk=$(OUT)/rdesk) $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
+	FERRIX_ALTO=$(ALTO) FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $(if $(wildcard $(OUT)/rdesk),@rdesk=$(OUT)/rdesk) $(if $(wildcard userland/wall.jpg),@wall.jpg=userland/wall.jpg) $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 # janela do QEMU: a resolucao do guest segue o tamanho da janela (EDID, 800x600..1280x720). zoom-to-fit=on e o que deixa ENCOLHER a janela

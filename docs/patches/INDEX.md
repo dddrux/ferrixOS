@@ -83,3 +83,10 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 | 81 | rdesk: terminal com editor de linha (setas, historico, Tab, Ctrl+*), rolagem, prompt/cd reais | `docs/patches/81-terminal-editor-linha.md` |
 | 82 | rdesk terminal: cores ANSI, blocos Unicode e janela larga (neofetch) | `docs/patches/82-terminal-cores-neofetch.md` |
 | 83 | rdesk/login: todos os icones trocados pelo tema Oxygen (KDE), embutidos via tools/mkoxygen.py | `docs/patches/83-icones-oxygen.md` |
+| 86 | cursor capitaine-cursors (seta sem bandeira), login novo, botoes nao focados com vidro | `docs/patches/86-cursor-capitaine-login.md` |
+| 87 | login.dat comprimido no kernel (estourava o KLIMIT: 634656 > 585728) | `docs/patches/87-login-comprimido-klimit.md` |
+| 89 | login no estilo do rdesk: janela de vidro, barra inferior, sem avatar/relogio grande | `docs/patches/89-login-estilo-rdesk.md` |
+| 90 | login: papel de parede (wall.jpg no pacote de dados), moldura/botoes iguais aos do rdesk, sem barra inferior | `docs/patches/90-login-papel-de-parede-moldura.md` |
+| 91 | rdesk: botoes de apps nao focados na barra de tarefas sem degrade/borda (so o icone) | `docs/patches/91-barra-sem-degrade-nao-focado.md` |
+| 92 | login: mouse absoluto (vmmouse) no modo teste | `docs/patches/92-login-mouse-absoluto.md` |
+| 93 | boot padrao verbose: banner e unidades "Starting/Started" na tela | `docs/patches/93-boot-verbose-padrao.md` |

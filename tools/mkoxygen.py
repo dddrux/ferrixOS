@@ -15,15 +15,16 @@ ICONS = [
  ("TERMINAL", "utilities-terminal", (48, 32)), ("PASTA", "folder", (48, 32, 16)), ("NOTAS", "accessories-text-editor", (48, 32)),
  ("CALC", "accessories-calculator", (48, 32)), ("AJUSTES", "preferences-system", (48, 32)), ("APP", "application-x-executable", (48, 32)),
  ("FOTOS", "image-x-generic", (48, 32)), ("LIXEIRA", "user-trash", (48, 32)), ("LIXEIRA_CHEIA", "user-trash-full", (48, 32)),
- ("INICIAR", "start-here", (32,)),
  ("WIFI_ON", "network-wireless", (22,)), ("WIFI_BUSCA", "network-connect", (22,)), ("WIFI_OFF", "network-disconnect", (22,)),
  ("VOL_ALTO", "audio-volume-high", (22,)), ("VOL_MEDIO", "audio-volume-medium", (22,)), ("VOL_BAIXO", "audio-volume-low", (22,)), ("VOL_MUDO", "audio-volume-muted", (22,)),
- ("MINIMIZAR", "go-down", (16,)), ("MAXIMIZAR", "view-fullscreen", (16,)), ("RESTAURAR", "view-restore", (16,)), ("FECHAR", "window-close", (16,)),
+ ("INICIAR", "@iniciar-ferrix.png", (32,)),
  ("ARQUIVO", "text-x-generic", (16,)), ("SUBIR", "go-up", (16,)),
 ]
 DM = [("user-identity", 32, 64), ("user-identity", 16, 32), ("dialog-password", 16, 32), ("go-next", 16, 32)]
 DIRS = ("apps", "places", "categories", "devices", "mimetypes", "actions", "status", "emblems")
 def load(root, name, px):
+    if name.startswith("@"):  # icone proprio do Ferrix (tools/<arq>), reduzido para px
+        return Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name[1:])).convert("RGBA").resize((px, px), Image.LANCZOS)
     for d in DIRS:
         p = f"{root}/{px}x{px}/{d}/{name}.png"
         if os.path.exists(p): return Image.open(p).convert("RGBA")

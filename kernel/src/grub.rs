@@ -23,11 +23,11 @@ struct Entry { title: &'static str, act: Act }
 static ADV: [Entry; 4] = [
     Entry { title: "Ferrix Live (verbose boot)", act: Act::Boot("verbose") },
     Entry { title: "Ferrix Live (recovery mode)", act: Act::Boot("single verbose nofb") },
-    Entry { title: "Ferrix Live (US keyboard layout)", act: Act::Boot("quiet kbd=us") },
+    Entry { title: "Ferrix Live (US keyboard layout)", act: Act::Boot("verbose kbd=us") },
     Entry { title: "Ferrix Live (USB nativo - teste do adaptador Wi-Fi)", act: Act::Boot("verbose usbnativo") },
 ];
 static MAIN: [Entry; 3] = [
-    Entry { title: "Ferrix Live", act: Act::Boot("quiet") },
+    Entry { title: "Ferrix Live", act: Act::Boot("verbose") },
     Entry { title: "Advanced options for Ferrix Live", act: Act::Sub(&ADV) },
     Entry { title: "Hardware diagnostics (video, sound, PCI, ACPI)", act: Act::Boot("quiet init=diag nofb") },
 ];
@@ -152,7 +152,7 @@ pub fn run() -> Opts {
     loop {
         let k = next_key(&mut deadline);
         let e = &list[sel];
-        let base = if let Act::Boot(c) = e.act { c } else { "quiet" };
+        let base = if let Act::Boot(c) = e.act { c } else { "verbose" };
         match k {
             None | Some(Key::Char('\n')) | Some(Key::Right) => match e.act {
                 Act::Boot(c) => return finish(Opts::parse(c), e.title),

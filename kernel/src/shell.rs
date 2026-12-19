@@ -34,6 +34,8 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
+/// KiB -> "100 MiB" ou "1.00 GiB" (estilo neofetch).
+fn fmt_kib(k: u32) -> String { if k >= 1 << 20 { format!("{}.{:02} GiB", k >> 20, (k & ((1 << 20) - 1)) as u64 * 100 >> 20) } else { format!("{} MiB", k >> 10) } }
 pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "somteste", "echo", "exit", "fpk", "pkg", "epe", "lshw", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
@@ -210,7 +212,7 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         "neofetch" => {
             let b = boot();
             let t = pit::ticks() / pit::HZ;
-            let hf = (mem::heap_free() / 1024) as u32;
+            let used_kib = b.ram_kib.saturating_sub((mem::heap_free() / 1024) as u32 + mem::free_frames() * 4); // RAM util - (heap livre + quadros livres)
             let cpu = vfs::cpu_brand();
             let cpu = if cpu.trim().is_empty() { vfs::cpu_vendor() } else { cpu.trim().to_string() };
             let (y, r) = ("\x1b[1;33m", "\x1b[0m");
@@ -227,7 +229,7 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
                 format!("{y}Shell{r}: ferrix-sh", y = y, r = r),
                 format!("{y}Terminal{r}: /dev/tty{}", s.tty + 1, y = y, r = r),
                 format!("{y}CPU{r}: {}", cpu, y = y, r = r),
-                format!("{y}Memory{r}: {}M (heap {}K livre)", b.ram_kib / 1024, hf, y = y, r = r),
+                format!("{y}Memory{r}: {} / {} ({}%)", fmt_kib(used_kib), fmt_kib(b.ram_kib), used_kib as u64 * 100 / (b.ram_kib as u64).max(1), y = y, r = r),
                 String::new(), pal,
             ];
             for (i, l) in NEOFETCH_LOGO.iter().enumerate() {

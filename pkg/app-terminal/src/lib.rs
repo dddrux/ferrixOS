@@ -182,7 +182,7 @@ static mut SAIDA: [u8; 32768] = [0; 32768]; // saida do ultimo comando (o kernel
 pub struct Terminal { m: Term, ant: [u8; 128], al: usize }
 #[cfg(target_arch = "x86")]
 impl Terminal {
-    pub fn novo() -> Self { let mut t = Terminal { m: Term::novo(), ant: [0; 128], al: 0 }; t.m.escrever(b"Terminal do Ferrix - Tab completa, setas = historico, PgUp/PgDn rolam\n"); t.atualizar(); t }
+    pub fn novo() -> Self { let mut t = Terminal { m: Term::novo(), ant: [0; 128], al: 0 }; t.atualizar(); t }
     fn cwd() -> ([u8; 128], usize) { let mut b = [0u8; 128]; let n = sys::getcwd(&mut b); (b, n) }
     fn root() -> bool { sys::getuid() == 0 }
     fn atualizar(&mut self) { let (b, n) = Self::cwd(); self.m.def_prompt(Self::root(), &b[..n]) }

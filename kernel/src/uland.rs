@@ -29,5 +29,5 @@ pub fn load() -> Result<usize, &'static str> {
 }
 fn rx() -> &'static [u8] { let (p, l) = (RX_P.load(Relaxed), RX_L.load(Relaxed)); if l == 0 { &[] } else { unsafe { core::slice::from_raw_parts(p as *const u8, l) } } }
 pub fn bins() -> [(&'static str, &'static [u8]); 6] { let r = rx(); [("rx", r), ("startx", r), ("rxserver", r), ("rbox", r), ("rxterm", r), ("rxclock", r)] }
-/// Foto do fundo (o JPEG embutido no `rx.elf`), para o login.
-pub fn foto() -> Option<&'static [u8]> { kcore::image::find_jpeg(rx()) }
+/// Foto do fundo do login: `wall.jpg` do pacote de dados (userland/wall.jpg); senao o JPEG embutido no `rx` antigo, se houver.
+pub fn foto() -> Option<&'static [u8]> { arquivo("wall.jpg").or_else(|| kcore::image::find_jpeg(rx())) }

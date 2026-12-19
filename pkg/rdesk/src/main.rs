@@ -12,7 +12,7 @@ use app_calculadora::Calculadora;
 use app_fotos::Fotos;
 use app_notas::{Notas, ARQUIVO_PADRAO as NOTAS_ARQ};
 use app_terminal::Terminal;
-use libferrix::{icones::ids as ic, app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{botao, Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
+use libferrix::{icones::ids as ic, app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{botao, Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::Tela};
 
 global_asm!(".globl _start", "_start:", "xor ebp,ebp", "mov eax,esp", "and esp,-16", "sub esp,12", "push eax", "call inicio");
 #[panic_handler]
@@ -189,7 +189,7 @@ fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
 /// k: 0 minimizar, 1 maximizar/restaurar, 2 fechar (vermelho brilhante).
 fn botao_vidro(t: &mut Tela, b: Rect, k: usize, foco: bool, max: bool, hv: bool, acc: u32) {
     let (x, y, w, h) = (u(b.x), u(b.y), u(b.w), u(b.h));
-    let (c1, c2, al) = if k == 2 { match (foco, hv) { (_, true) => (0xf8b0a0, 0xe0402c, 235), (true, _) => (0xd8a098, 0xa04a40, 190), _ => (0xb08a84, 0x8a4a44, 150) } }
+    let (c1, c2, al) = if k == 2 { match (foco, hv) { (_, true) => (0xf8b0a0, 0xe0402c, 235), (true, _) => (0xe8907e, 0xc23a28, 215), _ => (0xb08a84, 0x8a4a44, 150) } }
         else { (mistura(acc, 0xffffff, if hv { 200 } else if foco { 150 } else { 100 }), mistura(acc, 0x10151c, if foco { 90 } else { 150 }), if hv { 215 } else if foco { 175 } else { 130 }) };
     let (il, ir) = (if k == 0 { 2 } else { 0 }, if k == 2 { 2 } else { 0 });
     for row in 0..h - 1 {
@@ -200,7 +200,15 @@ fn botao_vidro(t: &mut Tela, b: Rect, k: usize, foco: bool, max: bool, hv: bool,
     let bd = mistura(acc, 0x05080c, 200); t.rect(x + il, y + h - 1, w - il - ir, 1, bd);
     t.rect(x, y, 1, h - 1, bd); if k == 2 { t.rect(x + w - 1, y, 1, h - 1, bd) }
     let (cx, cy) = (x + w / 2, y + h / 2);
-    t.icone(match k { 0 => ic::MINIMIZAR, 1 if !max => ic::MAXIMIZAR, 1 => ic::RESTAURAR, _ => ic::FECHAR }, 16, cx - 8, cy - 8);
+    for pass in 0..2usize {
+        let (d, col) = if pass == 0 { (1, mistura(acc, 0, 210)) } else { (0, if foco || k == 2 { 0xffffff } else { 0xd8dee6 }) };
+        match k {
+            0 => t.rect(cx - 5 + d, cy + 2 + d, 10, 3, col),
+            1 if !max => { t.rect(cx - 5 + d, cy - 4 + d, 10, 3, col); t.rect(cx - 5 + d, cy - 1 + d, 1, 5, col); t.rect(cx + 4 + d, cy - 1 + d, 1, 5, col); t.rect(cx - 5 + d, cy + 3 + d, 10, 1, col) }
+            1 => { t.rect(cx - 2 + d, cy - 5 + d, 7, 1, col); t.rect(cx + 4 + d, cy - 5 + d, 1, 5, col); t.rect(cx - 5 + d, cy - 2 + d, 7, 2, col); t.rect(cx - 5 + d, cy + d, 1, 4, col); t.rect(cx + 1 + d, cy + d, 1, 4, col); t.rect(cx - 5 + d, cy + 3 + d, 7, 1, col) }
+            _ => for s in 0..8 { t.rect(cx - 4 + s + d, cy - 4 + s + d, 2, 2, col); t.rect(cx + 3 - s + d, cy - 4 + s + d, 2, 2, col) },
+        }
+    }
 }
 fn janela(t: &mut Tela, i: usize, wm: &Wm, est: &Est) {
     let w = &wm.w[i]; let r = w.r; let foco = wm.foco() == Some(i); let acc = est.acc;
@@ -225,13 +233,13 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     t.degrade_alfa(0, y0, w, PH, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200), 170); // meio transparente: mostra o fundo por tras
     t.rect(0, y0, w, 1, mistura(acc, 0xffffff, 70));
     if est.hi || est.menu { t.degrade_alfa(6, y0 + 2, 40, 36, 0xffffff, 0x9aa2ae, 90) }
-    t.icone(ic::INICIAR, 32, 10, y0 + 4);
+    t.icone(ic::INICIAR, 32, 10, y0 + 4); // logo radioativo do Ferrix (tools/iniciar-ferrix.png)
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let foco = wm.foco();
     for k in 0..n { // um botao por janela da area atual: so o icone, como no Windows 7
         let i = l[k]; let b = r_tarefa(t, k, n); let (bx, by, bw, bh) = (u(b.x), u(b.y), u(b.w), u(b.h));
         let (ativo, min) = (foco == Some(i) && !wm.w[i].min, wm.w[i].min);
-        if ativo { t.degrade(bx, by, bw, bh, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60)) } else { t.rect(bx, by, bw, bh, mistura(acc, if min { 0x05080c } else { 0x10151c }, if min { 200 } else { 150 })) }
-        if !min { let c = if ativo { mistura(acc, 0xffffff, 150) } else { mistura(acc, 0x10151c, 110) }; t.rect(bx, by, bw, 1, c); t.rect(bx, by + bh - 1, bw, 1, c); t.rect(bx, by, 1, bh, c); t.rect(bx + bw - 1, by, 1, bh, c) }
+        if ativo { t.degrade(bx, by, bw, bh, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60)) } else if min { t.rect(bx, by, bw, bh, mistura(acc, 0x05080c, 200)) } // nao focado (e nao minimizado): sem fundo nem borda, so o icone
+        if ativo { let c = mistura(acc, 0xffffff, 150); t.rect(bx, by, bw, 1, c); t.rect(bx, by + bh - 1, bw, 1, c); t.rect(bx, by, 1, bh, c); t.rect(bx + bw - 1, by, 1, bh, c) }
         t.icone(tipo_app(i), 32, bx + bw.saturating_sub(32) / 2, by + bh.saturating_sub(32) / 2);
     }
     // bandeja: Wi-Fi, volume (icones Oxygen) e relogio com data
@@ -277,7 +285,7 @@ fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
 fn refazer(t: &mut Tela, wm: &Wm, est: &Est, d: Rect, (ox, oy): (usize, usize), (mx, my): (usize, usize)) {
     let c = [u(d.x), u(d.y), u(d.x + d.w), u(d.y + d.h)]; t.recorte(c); desenhar(t, wm, est);
     let c = t.clip(); t.recorte([0, 0, t.w, t.h]); t.mostrar(c[0], c[1], c[2].saturating_sub(c[0]), c[3].saturating_sub(c[1]));
-    t.mostrar(ox, oy, CW, CH); t.cursor(mx, my);
+    t.apagar_cursor(ox, oy); t.cursor(mx, my);
 }
 
 // ---------------------------------------------------------------- entrada
@@ -526,6 +534,6 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
             if nh != est.hover { marca(&mut suj, r_alvo(&wm, est.hover)); marca(&mut suj, r_alvo(&wm, nh)); est.hover = nh }
         }
         if let Some(d) = suj.take() { refazer(&mut t, &wm, &est, d, (ox, oy), (mx, my)) }
-        else if (mx, my) != (ox, oy) { t.mostrar(ox, oy, CW, CH); t.cursor(mx, my) }
+        else if (mx, my) != (ox, oy) { t.apagar_cursor(ox, oy); t.cursor(mx, my) }
     }
 }

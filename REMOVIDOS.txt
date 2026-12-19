@@ -7,3 +7,7 @@ userland/icons.bin
 userland/icons32.bin
 userland/logo.bin
 userland/dm_icons.bin
+userland/login.dat
+userland/login.z
+tools/mklogin.py
+tools/zlogin.py

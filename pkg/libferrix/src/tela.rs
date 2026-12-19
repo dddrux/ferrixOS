@@ -1,7 +1,8 @@
 //! Tela de 32 bpp: /dev/fb0 mapeado + back buffer em memoria anonima. Desenha no back buffer; `mostrar` copia um retangulo para o fb.
 //! O cursor do mouse e desenhado direto no fb (por cima) e apagado recopiando o retangulo do back buffer.
 use crate::{cor::mistura, icones, sys::{self, Fb}};
-pub const CW: usize = 10; pub const CH: usize = 16; // tamanho do cursor (igual ao do lightdm)
+static CUR: &[u8] = include_bytes!("../../../userland/cursor.dat"); // seta do capitaine-cursors (tools/mkcursor.py): [w,h,hx,hy] + RGBA
+fn cur() -> (usize, usize, usize, usize) { (CUR[0] as usize, CUR[1] as usize, CUR[2] as usize, CUR[3] as usize) }
 pub struct Tela { pub w: usize, pub h: usize, pitch: usize, fb: *mut u32, buf: *mut u32, fonte: [u8; 4096], _fb: Fb, clip: [usize; 4] }
 impl Tela {
     pub fn abrir() -> Option<Tela> {
@@ -58,11 +59,17 @@ impl Tela {
         for j in y..y1 { for i in x..x1 { unsafe { *self.fb.add(j * (self.pitch / 4) + i) = *self.buf.add(j * self.w + i) } } }
     }
     pub fn mostrar_tudo(&mut self) { self.mostrar(0, 0, self.w, self.h) }
-    /// Seta preta com miolo branco, direto no fb.
+    /// Seta do capitaine-cursors direto no fb, misturada (alfa) com o back buffer; (x, y) = ponto ativo.
     pub fn cursor(&mut self, x: usize, y: usize) {
-        for i in 0..CH {
-            let l = if i < 10 { i + 1 } else { 3 };
-            for k in 0..l { if x + k < self.w && y + i < self.h { unsafe { *self.fb.add((y + i) * (self.pitch / 4) + x + k) = if k >= 1 && k + 1 < l { 0xffffff } else { 0 } } } }
-        }
+        let (cw, ch, hx, hy) = cur();
+        for j in 0..ch { for i in 0..cw {
+            let (px, py) = (x + i, y + j); if px < hx || py < hy { continue } let (px, py) = (px - hx, py - hy);
+            if px >= self.w || py >= self.h { continue }
+            let o = 4 + (j * cw + i) * 4; let a = CUR[o + 3] as usize; if a == 0 { continue }
+            let c = (CUR[o] as u32) << 16 | (CUR[o + 1] as u32) << 8 | CUR[o + 2] as u32;
+            unsafe { let bg = *self.buf.add(py * self.w + px); *self.fb.add(py * (self.pitch / 4) + px) = if a == 255 { c } else { mistura(bg, c, a) } }
+        } }
     }
+    /// Apaga a seta que estava em (x, y) recopiando o back buffer.
+    pub fn apagar_cursor(&mut self, x: usize, y: usize) { let (cw, ch, hx, hy) = cur(); self.mostrar(x.saturating_sub(hx), y.saturating_sub(hy), cw, ch) }
 }

@@ -120,3 +120,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P79: botoes minimizar/maximizar/fechar estilo Win7 (grupo colado, vermelho no fechar).
 - P82: terminal do rdesk entende cores ANSI SGR e blocos/caixas Unicode; janela 840x420 (neofetch correto). Gráfico NAO compilado i686.
 - P83: icones = Oxygen (userland/oxygen.dat, libferrix::icones, Tela::icone); arte() por retangulos e icons*.bin removidos. NAO compilado i686 (so check no host).
+- P84: terminal sem mensagem inicial. P85: botao Iniciar = logo radioativo (tools/iniciar-ferrix.png).
+- P86: cursor = userland/cursor.dat (capitaine, tools/mkcursor.py) em rdesk e login; login redesenhado; botao nao focado com vidro. NAO compilado i686.
