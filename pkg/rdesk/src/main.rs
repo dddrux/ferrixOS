@@ -6,7 +6,7 @@
 #![no_std]
 #![no_main]
 use core::arch::global_asm;
-use libferrix::{apps::{calc_cell, data, hhmm, tecla, Arq, Bandeja, Calc, Editor, Term, CALC, PROMPT}, cor::mistura, janelas::{Alvo, Rect, Wm, AREAS, MAX, TH}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
+use libferrix::{apps::{calc_cell, data, hhmm, tecla, Arq, Bandeja, Calc, Editor, Term, CALC, PROMPT}, cor::mistura, janelas::{Alvo, Rect, Wm, MAX, TH}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
 
 global_asm!(".globl _start", "_start:", "xor ebp,ebp", "mov eax,esp", "and esp,-16", "sub esp,12", "push eax", "call inicio");
 #[panic_handler]
@@ -49,8 +49,7 @@ fn r_mostrar(t: &Tela) -> Rect { rr(t.w as i32 - 15, ty(t), 15, PH as i32) } // 
 fn r_relogio(t: &Tela) -> Rect { rr(t.w as i32 - 15 - 88, ty(t), 88, PH as i32) }
 fn r_vol(t: &Tela) -> Rect { rr(r_relogio(t).x - 28, ty(t), 28, PH as i32) }
 fn r_wifi(t: &Tela) -> Rect { rr(r_vol(t).x - 28, ty(t), 28, PH as i32) }
-fn r_ws(t: &Tela, k: usize) -> Rect { rr(r_wifi(t).x - 86 + 20 * k as i32, ty(t) + 7, 18, 26) }
-fn x_lim(t: &Tela) -> i32 { r_ws(t, 0).x - 6 }
+fn x_lim(t: &Tela) -> i32 { r_wifi(t).x - 6 }
 fn r_painel(t: &Tela) -> Rect { rr(0, (t.h - PH) as i32, t.w as i32, PH as i32) }
 fn r_tarefa(t: &Tela, k: usize, n: usize) -> Rect { let bw = ((x_lim(t) - 58) / n.max(1) as i32 - 2).clamp(36, 54); rr(58 + (bw + 2) * k as i32, ty(t) + 2, bw, PH as i32 - 4) }
 fn tarefas(wm: &Wm, o: &mut [usize; MAX]) -> usize { let mut n = 0; for i in 0..MAX { if wm.w[i].vivo && wm.w[i].ws == wm.atual { o[n] = i; n += 1 } } n }
@@ -82,15 +81,6 @@ fn arte(t: &mut Tela, k: usize, a: usize, b: usize, n: usize) {
     }
 }
 fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(..) => 2, App::Calc(_) => 3, App::Ajustes => 4, _ => 5 } }
-/// Botao Iniciar: esfera de 37 px com degrade da cor do tema e quatro paineis claros (sem vidro/Aero).
-fn orbe(t: &mut Tela, cx: usize, cy: usize, acc: u32, on: bool) {
-    let (topo, base) = (mistura(acc, 0xffffff, if on { 150 } else { 100 }), mistura(acc, 0, if on { 40 } else { 90 }));
-    for j in 0..37usize { for i in 0..37usize {
-        let (dx, dy) = (i as i32 - 18, j as i32 - 18); let d = dx * dx + dy * dy;
-        if d <= 324 { t.rect(cx + i - 18, cy + j - 18, 1, 1, if d >= 289 { mistura(acc, 0xffffff, 170) } else { mistura(topo, base, j * 256 / 37) }) }
-    } }
-    for (ox, oy) in [(-8i32, -8i32), (1, -8), (-8, 1), (1, 1)] { t.rect((cx as i32 + ox) as usize, (cy as i32 + oy) as usize, 7, 7, 0xf2f7fd) }
-}
 /// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
 fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
@@ -214,9 +204,9 @@ fn janela(t: &mut Tela, i: usize, wm: &Wm, est: &Est) {
 
 fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h, acc) = (t.w, t.h, est.acc); let y0 = h - PH;
-    t.degrade(0, y0, w, PH, mistura(acc, 0x10151c, 175), mistura(acc, 0x05080c, 215)); // barra lisa, sem vidro
+    t.degrade_alfa(0, y0, w, PH, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200), 170); // meio transparente: mostra o fundo por tras
     t.rect(0, y0, w, 1, mistura(acc, 0xffffff, 70));
-    orbe(t, 26, y0 + 20, acc, est.hi || est.menu);
+    t.rect(8, y0 + 2, 36, 36, if est.hi || est.menu { 0x9aa2ae } else { 0x7c8490 });
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let foco = wm.foco();
     for k in 0..n { // um botao por janela da area atual: so o icone, como no Windows 7
         let i = l[k]; let b = r_tarefa(t, k, n); let (bx, by, bw, bh) = (u(b.x), u(b.y), u(b.w), u(b.h));
@@ -225,7 +215,6 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
         if !min { let c = if ativo { mistura(acc, 0xffffff, 150) } else { mistura(acc, 0x10151c, 110) }; t.rect(bx, by, bw, 1, c); t.rect(bx, by + bh - 1, bw, 1, c); t.rect(bx, by, 1, bh, c); t.rect(bx + bw - 1, by, 1, bh, c) }
         arte(t, tipo_app(i), bx + (bw - 28) / 2, by + (bh - 28) / 2, 28);
     }
-    for k in 0..AREAS { let b = r_ws(t, k); t.rect(u(b.x), u(b.y), u(b.w), u(b.h), if k == wm.atual as usize { acc } else { 0x2a3340 }); t.texto(u(b.x) + 5, u(b.y) + 5, ["1", "2", "3", "4"][k], 0xffffff) }
     // bandeja: Wi-Fi (barras), volume (alto-falante) e relogio com data
     let (rw, rv, rc, rm) = (r_wifi(t), r_vol(t), r_relogio(t), r_mostrar(t));
     let lig = match est.bj.wifi { 2 => 4, 1 => 2, _ => 1 };
@@ -237,7 +226,7 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     let mut hm = [0u8; 5]; hhmm(est.agora, &mut hm); let (d, m, a) = data(est.agora);
     let ds = [b'0' + (d / 10) as u8, b'0' + (d % 10) as u8, b'/', b'0' + (m / 10) as u8, b'0' + (m % 10) as u8, b'/', b'0' + (a / 1000) as u8, b'0' + (a / 100 % 10) as u8, b'0' + (a / 10 % 10) as u8, b'0' + (a % 10) as u8];
     t.texto(u(rc.x) + 24, y0 + 3, txt(&hm), 0xffffff); t.texto(u(rc.x) + 4, y0 + 20, txt(&ds), 0xdde3ea);
-    t.rect(u(rm.x), y0 + 1, 15, PH - 1, mistura(acc, 0x10151c, 130)); t.rect(u(rm.x), y0 + 4, 1, PH - 8, mistura(acc, 0xffffff, 90));
+    t.degrade_alfa(u(rm.x), y0 + 1, 15, PH - 1, 0xffffff, 0xffffff, 40); t.rect(u(rm.x), y0 + 4, 1, PH - 8, mistura(acc, 0xffffff, 90));
 }
 
 fn menu(t: &mut Tela, est: &Est) {
@@ -261,7 +250,7 @@ fn seletor(t: &mut Tela, wm: &Wm, sel: usize, est: &Est) { // Alt+Tab
 fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h) = (t.w, t.h);
     let pp = PAPEIS[est.pap % PAPEIS.len()]; let (pa, pb) = (pp.1, pp.2);
-    if unsafe { FUNDO_OK } && !pp.3.is_empty() { t.blit(0, 0, w, h - PH, unsafe { FUNDO }) } else if est.solido { t.rect(0, 0, w, h - PH, mistura(pa, pb, 100)) } else { t.degrade(0, 0, w, h - PH, pa, pb) }
+    if unsafe { FUNDO_OK } && !pp.3.is_empty() { t.blit(0, 0, w, h, unsafe { FUNDO }) } else if est.solido { t.rect(0, 0, w, h, mistura(pa, pb, 100)) } else { t.degrade(0, 0, w, h, pa, pb) }
     icones(t, est);
     for &i in wm.ordem() { if wm.visivel(i) { janela(t, i, wm, est) } }
     painel(t, wm, est);
@@ -396,7 +385,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
     let mut p = [PollFd { fd: ke, ev: 1, rev: 0 }, PollFd { fd: me, ev: 1, rev: 0 }];
     let mut wm = Wm::novo(Rect { x: 0, y: 0, w: t.w as i32, h: (t.h - PH) as i32 });
     let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, dsel: NADA, dt: 0, pap: 0, solido: false };
-    let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 0 });
+    let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 4 });
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
     carregar_fundo(&t, PAPEIS[est.pap].3);
     bandeja(&mut est.bj); est.ult_bj = est.agora;
@@ -497,7 +486,6 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                     let k = item_em(&t, cx, cy); est.menu = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t));
                     if let Some(k) = k { acao(k, &mut wm, &mut est, &t, &mut suj) }
                 } else if r_iniciar(&t).tem(cx, cy) { est.menu = true; est.msel = NADA; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)) }
-                else if let Some(k) = (0..AREAS).find(|&k| r_ws(&t, k).tem(cx, cy)) { wm.ir_para(k as u8); marca(&mut suj, cheia(&t)) }
                 else if let Some(i) = tarefa_em(&t, &wm, cx, cy) { // lista do painel: foca; clicar na que ja tem foco minimiza
                     if wm.foco() == Some(i) { wm.minimizar(i) } else { wm.focar(i) } marca(&mut suj, cheia(&t))
                 }
