@@ -12,7 +12,7 @@ use app_calculadora::Calculadora;
 use app_fotos::Fotos;
 use app_notas::{Notas, ARQUIVO_PADRAO as NOTAS_ARQ};
 use app_terminal::Terminal;
-use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{botao, Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
+use libferrix::{icones::ids as ic, app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{botao, Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
 
 global_asm!(".globl _start", "_start:", "xor ebp,ebp", "mov eax,esp", "and esp,-16", "sub esp,12", "push eax", "call inicio");
 #[panic_handler]
@@ -113,9 +113,9 @@ fn icones(t: &mut Tela, est: &Est) {
     for k in (0..desk().len()).chain(core::iter::once(LIX)) {
         let r = r_ic(t, k); let (x, y) = (u(r.x), u(r.y)); let sel = est.sel & bit(k) != 0;
         if sel { t.degrade_alfa(x + 2, y + 2, u(r.w) - 4, u(r.h) - 4, 0xc8e0ff, 0x6fa0e0, 80); let c = 0x8fb8ea; t.rect(x + 2, y + 2, u(r.w) - 4, 1, c); t.rect(x + 2, y + u(r.h) - 3, u(r.w) - 4, 1, c); t.rect(x + 2, y + 2, 1, u(r.h) - 4, c); t.rect(x + u(r.w) - 3, y + 2, 1, u(r.h) - 4, c) }
-        let ic = if k == LIX { if unsafe { LIX_CHEIA } { 7 } else { 6 } } else { desk()[k].icone as usize };
-        arte(t, ic, x + 26, y + 6, 40);
-        let n = if k == LIX { "Lixeira" } else { desk()[k].nome() }; let n = &n[..n.len().min(11)]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 52;
+        let id = if k == LIX { if unsafe { LIX_CHEIA } { ic::LIXEIRA_CHEIA } else { ic::LIXEIRA } } else { desk()[k].icone };
+        t.icone(id, 48, x + (u(r.w) - 48) / 2, y + 4);
+        let n = if k == LIX { "Lixeira" } else { desk()[k].nome() }; let n = &n[..n.len().min(11)]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 55;
         t.texto(lx + 1, ly + 1, n, 0x000000); t.texto(lx, ly, n, 0xffffff);
     }
 }
@@ -123,25 +123,11 @@ fn icones(t: &mut Tela, est: &Est) {
 fn selecao(t: &mut Tela, est: &Est) {
     if let Some((ax, ay, bx, by)) = est.rb { let (x, y, w, h) = dk::entre(ax, ay, bx, by); let (x, y, w, h) = (u(x), u(y), u(w), u(h));
         t.degrade_alfa(x, y, w, h, 0xb8d4f4, 0x5f95d8, 70); let c = 0xd8e8ff; t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
-    if let Some((k, _, _, true)) = est.dr { arte(t, desk()[k].icone as usize, u(est.gh.0 - 20), u(est.gh.1 - 20), 40) }
+    if let Some((k, _, _, true)) = est.dr { t.icone(desk()[k].icone, 48, u(est.gh.0 - 24), u(est.gh.1 - 24)) }
 }
-fn r_fantasma(c: (i32, i32)) -> Rect { rr(c.0 - 22, c.1 - 22, 44, 44) }
-/// Arte dos icones desenhada por retangulos, numa caixa de `n` px (projetada em 40): 0 terminal, 1 pasta, 2 notas, 3 calculadora, 4 ajustes, resto janela.
-fn arte(t: &mut Tela, k: usize, a: usize, b: usize, n: usize) {
-    let s = |v: usize| v * n / 40;
-    let r = |t: &mut Tela, x: usize, y: usize, w: usize, h: usize, c: u32| t.rect(a + s(x), b + s(y), s(w).max(1), s(h).max(1), c);
-    match k {
-        0 => { r(t, 0, 4, 40, 32, 0x8a96a6); r(t, 1, 5, 38, 6, 0x3b6fb6); r(t, 1, 11, 38, 24, 0x10141a); r(t, 4, 14, 3, 3, 0x7cfc7c); r(t, 7, 17, 3, 3, 0x7cfc7c); r(t, 4, 20, 3, 3, 0x7cfc7c); r(t, 13, 22, 8, 2, 0x7cfc7c) }
-        1 => { r(t, 2, 8, 16, 6, 0xd9a53a); r(t, 2, 12, 36, 24, 0xe6b94a); t.degrade(a + s(2), b + s(16), s(36), s(20), 0xf8dc82, 0xe0a73c); r(t, 2, 16, 36, 1, 0xb47f1e) }
-        2 => { r(t, 6, 1, 28, 38, 0x7a8594); r(t, 7, 2, 26, 36, 0xfafafa); r(t, 7, 2, 26, 6, 0x4a8ad0); for l in 0..5 { r(t, 11, 13 + l * 5, 18, 1, 0x9aa6b4) } }
-        3 => { r(t, 5, 1, 30, 38, 0x3a4150); r(t, 6, 2, 28, 36, 0x6b7380); r(t, 9, 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { r(t, 9 + c * 8, 16 + rw * 6, 6, 4, 0xdde3ea) } } }
-        4 => { r(t, 2, 4, 36, 32, 0x7a8594); r(t, 3, 5, 34, 30, 0xe9eef5); r(t, 3, 5, 34, 6, 0x4a8ad0); for l in 0..3 { r(t, 7, 17 + l * 7, 26, 2, 0x9aa6b4); r(t, 10 + l * 8, 15 + l * 7, 5, 6, 0x2f6fb8) } }
-        8 => { r(t, 2, 6, 36, 28, 0x7a8594); r(t, 4, 8, 32, 24, 0xdbe9f8); t.degrade(a + s(4), b + s(8), s(32), s(14), 0x7fb6ea, 0xcfe4f7); r(t, 27, 11, 5, 5, 0xffe27a); r(t, 4, 24, 14, 8, 0x4f8f5a); r(t, 14, 20, 16, 12, 0x3d7a4c); r(t, 24, 26, 12, 6, 0x5fa56a) }
-        6 | 7 => { r(t, 4, 6, 32, 4, 0x9aa6b4); r(t, 14, 3, 12, 4, 0x9aa6b4); r(t, 7, 10, 26, 28, 0x7a8594); t.degrade(a + s(8), b + s(11), s(24), s(26), 0xdde6f0, 0xaab6c6); for l in 0..4 { r(t, 12 + l * 6, 14, 2, 20, 0x7a8594) } if k == 7 { r(t, 9, 8, 8, 5, 0xfafafa); r(t, 20, 7, 10, 6, 0xe6b94a); r(t, 14, 6, 6, 4, 0x4a8ad0) } }
-        _ => { r(t, 3, 5, 34, 30, 0x7a8594); r(t, 4, 6, 32, 28, 0xe9eef5); r(t, 4, 6, 32, 6, 0x4a8ad0) }
-    }
-}
-fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, App::Foto(_) => 8, _ => 5 } }
+fn r_fantasma(c: (i32, i32)) -> Rect { rr(c.0 - 26, c.1 - 26, 52, 52) }
+/// Icone Oxygen do app da janela `i` (barra de tarefas).
+fn tipo_app(i: usize) -> u8 { match &apps()[i] { App::Term(_) => ic::TERMINAL, App::Arq(_) => ic::PASTA, App::Notas(_) => ic::NOTAS, App::Calc(_) => ic::CALC, App::Ajustes(_) => ic::AJUSTES, App::Foto(_) => ic::FOTOS, _ => ic::APP } }
 /// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
 fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
@@ -203,7 +189,7 @@ fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
 /// k: 0 minimizar, 1 maximizar/restaurar, 2 fechar (vermelho brilhante).
 fn botao_vidro(t: &mut Tela, b: Rect, k: usize, foco: bool, max: bool, hv: bool, acc: u32) {
     let (x, y, w, h) = (u(b.x), u(b.y), u(b.w), u(b.h));
-    let (c1, c2, al) = if k == 2 { match (foco, hv) { (_, true) => (0xf8b0a0, 0xe0402c, 235), (true, _) => (0xe8907e, 0xc23a28, 215), _ => (0xb08a84, 0x8a4a44, 150) } }
+    let (c1, c2, al) = if k == 2 { match (foco, hv) { (_, true) => (0xf8b0a0, 0xe0402c, 235), (true, _) => (0xd8a098, 0xa04a40, 190), _ => (0xb08a84, 0x8a4a44, 150) } }
         else { (mistura(acc, 0xffffff, if hv { 200 } else if foco { 150 } else { 100 }), mistura(acc, 0x10151c, if foco { 90 } else { 150 }), if hv { 215 } else if foco { 175 } else { 130 }) };
     let (il, ir) = (if k == 0 { 2 } else { 0 }, if k == 2 { 2 } else { 0 });
     for row in 0..h - 1 {
@@ -214,15 +200,7 @@ fn botao_vidro(t: &mut Tela, b: Rect, k: usize, foco: bool, max: bool, hv: bool,
     let bd = mistura(acc, 0x05080c, 200); t.rect(x + il, y + h - 1, w - il - ir, 1, bd);
     t.rect(x, y, 1, h - 1, bd); if k == 2 { t.rect(x + w - 1, y, 1, h - 1, bd) }
     let (cx, cy) = (x + w / 2, y + h / 2);
-    for pass in 0..2usize {
-        let (d, col) = if pass == 0 { (1, mistura(acc, 0, 210)) } else { (0, if foco || k == 2 { 0xffffff } else { 0xd8dee6 }) };
-        match k {
-            0 => t.rect(cx - 5 + d, cy + 2 + d, 10, 3, col),
-            1 if !max => { t.rect(cx - 5 + d, cy - 4 + d, 10, 3, col); t.rect(cx - 5 + d, cy - 1 + d, 1, 5, col); t.rect(cx + 4 + d, cy - 1 + d, 1, 5, col); t.rect(cx - 5 + d, cy + 3 + d, 10, 1, col) }
-            1 => { t.rect(cx - 2 + d, cy - 5 + d, 7, 1, col); t.rect(cx + 4 + d, cy - 5 + d, 1, 5, col); t.rect(cx - 5 + d, cy - 2 + d, 7, 2, col); t.rect(cx - 5 + d, cy + d, 1, 4, col); t.rect(cx + 1 + d, cy + d, 1, 4, col); t.rect(cx - 5 + d, cy + 3 + d, 7, 1, col) }
-            _ => for s in 0..8 { t.rect(cx - 4 + s + d, cy - 4 + s + d, 2, 2, col); t.rect(cx + 3 - s + d, cy - 4 + s + d, 2, 2, col) },
-        }
-    }
+    t.icone(match k { 0 => ic::MINIMIZAR, 1 if !max => ic::MAXIMIZAR, 1 => ic::RESTAURAR, _ => ic::FECHAR }, 16, cx - 8, cy - 8);
 }
 fn janela(t: &mut Tela, i: usize, wm: &Wm, est: &Est) {
     let w = &wm.w[i]; let r = w.r; let foco = wm.foco() == Some(i); let acc = est.acc;
@@ -246,23 +224,20 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h, acc) = (t.w, t.h, est.acc); let y0 = h - PH;
     t.degrade_alfa(0, y0, w, PH, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200), 170); // meio transparente: mostra o fundo por tras
     t.rect(0, y0, w, 1, mistura(acc, 0xffffff, 70));
-    t.rect(8, y0 + 2, 36, 36, if est.hi || est.menu { 0x9aa2ae } else { 0x7c8490 });
+    if est.hi || est.menu { t.degrade_alfa(6, y0 + 2, 40, 36, 0xffffff, 0x9aa2ae, 90) }
+    t.icone(ic::INICIAR, 32, 10, y0 + 4);
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let foco = wm.foco();
     for k in 0..n { // um botao por janela da area atual: so o icone, como no Windows 7
         let i = l[k]; let b = r_tarefa(t, k, n); let (bx, by, bw, bh) = (u(b.x), u(b.y), u(b.w), u(b.h));
         let (ativo, min) = (foco == Some(i) && !wm.w[i].min, wm.w[i].min);
         if ativo { t.degrade(bx, by, bw, bh, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60)) } else { t.rect(bx, by, bw, bh, mistura(acc, if min { 0x05080c } else { 0x10151c }, if min { 200 } else { 150 })) }
         if !min { let c = if ativo { mistura(acc, 0xffffff, 150) } else { mistura(acc, 0x10151c, 110) }; t.rect(bx, by, bw, 1, c); t.rect(bx, by + bh - 1, bw, 1, c); t.rect(bx, by, 1, bh, c); t.rect(bx + bw - 1, by, 1, bh, c) }
-        arte(t, tipo_app(i), bx + (bw - 28) / 2, by + (bh - 28) / 2, 28);
+        t.icone(tipo_app(i), 32, bx + bw.saturating_sub(32) / 2, by + bh.saturating_sub(32) / 2);
     }
-    // bandeja: Wi-Fi (barras), volume (alto-falante) e relogio com data
+    // bandeja: Wi-Fi, volume (icones Oxygen) e relogio com data
     let (rw, rv, rc, rm) = (r_wifi(t), r_vol(t), r_relogio(t), r_mostrar(t));
-    let lig = match est.bj.wifi { 2 => 4, 1 => 2, _ => 1 };
-    for bb in 0..4usize { let hh = 4 + bb * 3; t.rect(u(rw.x) + 6 + bb * 4, y0 + 26 - hh, 3, hh, if bb < lig { if est.bj.wifi == 2 { 0xe8f4ff } else { 0x8a97a8 } } else { 0x3a4658 }) }
-    let (vx, vc) = (u(rv.x), if est.bj.mudo { 0xe0b080 } else { 0xe8f4ff });
-    t.rect(vx + 5, y0 + 16, 5, 8, vc); t.rect(vx + 10, y0 + 12, 3, 16, vc);
-    if est.bj.mudo { for d in 0..8usize { t.rect(vx + 16 + d, y0 + 15 + d, 2, 2, 0xe05050) } }
-    else { for o in 0..(1 + (est.bj.vol as usize).min(99) / 34) { t.rect(vx + 16 + o * 3, y0 + 14 - o, 2, 12 + 2 * o, vc) } }
+    t.icone(match est.bj.wifi { 2 => ic::WIFI_ON, 1 => ic::WIFI_BUSCA, _ => ic::WIFI_OFF }, 22, u(rw.x) + 3, y0 + 9);
+    t.icone(if est.bj.mudo { ic::VOL_MUDO } else { match est.bj.vol { 0..=33 => ic::VOL_BAIXO, 34..=66 => ic::VOL_MEDIO, _ => ic::VOL_ALTO } }, 22, u(rv.x) + 3, y0 + 9);
     let mut hm = [0u8; 5]; hhmm(est.agora, &mut hm); let (d, m, a) = data(est.agora);
     let ds = [b'0' + (d / 10) as u8, b'0' + (d % 10) as u8, b'/', b'0' + (m / 10) as u8, b'0' + (m % 10) as u8, b'/', b'0' + (a / 1000) as u8, b'0' + (a / 100 % 10) as u8, b'0' + (a / 10 % 10) as u8, b'0' + (a % 10) as u8];
     t.texto(u(rc.x) + 24, y0 + 3, txt(&hm), 0xffffff); t.texto(u(rc.x) + 4, y0 + 20, txt(&ds), 0xdde3ea);

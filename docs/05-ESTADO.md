@@ -118,3 +118,5 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P77: app Fotos (pkg/app-fotos) + decodificador libferrix::imagem (JPEG baseline/BMP/PPM). NAO compilado i686 (so check no host).
 - P78: janelas do rdesk: vidro so nas faixas da moldura (mais leve), opacidade menor.
 - P79: botoes minimizar/maximizar/fechar estilo Win7 (grupo colado, vermelho no fechar).
+- P82: terminal do rdesk entende cores ANSI SGR e blocos/caixas Unicode; janela 840x420 (neofetch correto). Gráfico NAO compilado i686.
+- P83: icones = Oxygen (userland/oxygen.dat, libferrix::icones, Tela::icone); arte() por retangulos e icons*.bin removidos. NAO compilado i686 (so check no host).

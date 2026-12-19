@@ -13,10 +13,12 @@ impl Entrada {
     pub fn exec(&self) -> &[u8] { &self.exec[..self.el as usize] }
     pub fn arq(&self) -> &[u8] { &self.arq[..self.al as usize] }
 }
-/// Indice da arte (0 terminal, 1 pasta, 2 notas, 3 calculadora, 4 ajustes, 5 generico) a partir de `Icon=`.
+/// Id do icone Oxygen (`icones::ids`) a partir de `Icon=` (nomes curtos do Ferrix ou nomes do tema); desconhecido = generico.
 pub fn icone_idx(n: &[u8]) -> u8 {
-    match n { b"terminal" | b"utilities-terminal" => 0, b"folder" | b"system-file-manager" => 1, b"notes" | b"text-editor" | b"accessories-text-editor" => 2,
-        b"calculator" | b"accessories-calculator" => 3, b"settings" | b"preferences-system" => 4, b"image" | b"image-x-generic" | b"photos" => 8, _ => 5 }
+    use crate::icones::ids as i;
+    match n { b"terminal" | b"utilities-terminal" => i::TERMINAL, b"folder" | b"system-file-manager" => i::PASTA, b"notes" | b"text-editor" | b"accessories-text-editor" => i::NOTAS,
+        b"calculator" | b"accessories-calculator" => i::CALC, b"settings" | b"preferences-system" => i::AJUSTES, b"image" | b"image-x-generic" | b"photos" => i::FOTOS,
+        b"user-trash" | b"trash" => i::LIXEIRA, _ => i::APP }
 }
 /// Tipo de app embutido (0..=4) de um `Exec=rdesk:NOME`.
 pub fn app_de_exec(e: &[u8]) -> Option<usize> {

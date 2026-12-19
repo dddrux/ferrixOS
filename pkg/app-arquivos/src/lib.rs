@@ -33,7 +33,7 @@ impl Arq {
 
 // ---------------------------------------------------------------- interface grafica (so no Ferrix, nao entra nos testes do PC)
 #[cfg(target_arch = "x86")]
-use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, tela::Tela};
+use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, icones::ids as ic, tela::Tela};
 #[cfg(target_arch = "x86")]
 pub struct Arquivos { a: Arq }
 #[cfg(target_arch = "x86")]
@@ -53,12 +53,12 @@ impl Aplicativo for Arquivos {
     fn tamanho(&self) -> (i32, i32) { (420, 320) }
     fn desenhar(&self, t: &mut Tela, a: Area, c: &Ctx) {
         let Area { x, y, w, h } = a; let q = &self.a;
-        t.rect(x, y, w, 18, 0x14181e); t.texto(x + 6, y + 1, "[..]", c.claro); t.texto(x + 44, y + 1, q.caminho(), 0xe0e8f0);
+        t.rect(x, y, w, 18, 0x14181e); t.icone(ic::SUBIR, 16, x + 4, y + 1); t.texto(x + 26, y + 1, q.caminho(), 0xe0e8f0);
         for k in 0..(h - 20) / 16 {
             let j = q.topo + k; if j >= q.n { break }
             let (yy, d) = (y + 22 + 16 * k, q.dir[j]);
-            if d { t.texto(x + 6, yy, "/", c.claro) }
-            t.texto(x + 14, yy, q.nome(j), if d { c.claro } else { 0xe0e8f0 });
+            t.icone(if d { ic::PASTA } else { ic::ARQUIVO }, 16, x + 4, yy);
+            t.texto(x + 24, yy, q.nome(j), if d { c.claro } else { 0xe0e8f0 });
         }
     }
     fn tecla(&mut self, cd: u16, _shift: bool, _ctrl: bool) -> Efeito {

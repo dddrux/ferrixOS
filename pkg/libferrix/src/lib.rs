@@ -4,6 +4,8 @@ pub mod desktop;
 pub mod imagem;
 pub mod apps;
 pub mod cor;
+pub mod oxygen_ids;
+pub mod icones;
 pub mod janelas;
 pub mod modos;
 #[cfg(target_arch = "x86")]

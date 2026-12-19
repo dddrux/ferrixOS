@@ -14,8 +14,8 @@ const BOX_W: usize = 360; const BOX_H: usize = 206;
 /// Sessao: RDesk (/bin/rdesk, Rust puro). O rx (C, /bin/startx) esta DESCONTINUADO: so entra se o rdesk faltar na imagem.
 fn rdesk_ok() -> bool { crate::uland::arquivo("rdesk").is_some() }
 
-// gerado por tools/mkicons.py: avatar 32px (paleta de 64) + usuario, senha e entrar 16px (paleta de 32).
-static ICONS: &[u8] = include_bytes!("../../../userland/dm_icons.bin");
+// gerado por tools/mkoxygen.py (tema Oxygen): avatar 32px (paleta de 64) + usuario, senha e entrar 16px (paleta de 32).
+static ICONS: &[u8] = include_bytes!("../../../userland/dm_icons.dat");
 const AVATAR: (usize, usize, usize) = (0, 64, 32); // (posicao, cores, lado)
 const I_USER: (usize, usize, usize) = (1280, 32, 16); const I_LOCK: (usize, usize, usize) = (1664, 32, 16); const I_GO: (usize, usize, usize) = (2048, 32, 16);
 /// Desenha um icone com transparencia sobre a cor lisa `bg`.

@@ -81,3 +81,5 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 | 79 | rdesk: botoes de legenda estilo Win7 (vidro, icones novos) | `docs/patches/79-rdesk-botoes-win7.md` |
 | 80 | rdesk: wallpaper e fotos bem mais rapidos (leitura unica + cache; JPEG rapido + decodificacao reduzida de fotos grandes) | `docs/patches/80-rapido-wallpaper-fotos.md` |
 | 81 | rdesk: terminal com editor de linha (setas, historico, Tab, Ctrl+*), rolagem, prompt/cd reais | `docs/patches/81-terminal-editor-linha.md` |
+| 82 | rdesk terminal: cores ANSI, blocos Unicode e janela larga (neofetch) | `docs/patches/82-terminal-cores-neofetch.md` |
+| 83 | rdesk/login: todos os icones trocados pelo tema Oxygen (KDE), embutidos via tools/mkoxygen.py | `docs/patches/83-icones-oxygen.md` |

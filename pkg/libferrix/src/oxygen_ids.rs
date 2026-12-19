@@ -1,0 +1,26 @@
+// gerado por tools/mkoxygen.py. Nao edite.
+// id de cada icone em userland/oxygen.dat (ver icones.rs)
+pub const TERMINAL: u8 = 0;
+pub const PASTA: u8 = 1;
+pub const NOTAS: u8 = 2;
+pub const CALC: u8 = 3;
+pub const AJUSTES: u8 = 4;
+pub const APP: u8 = 5;
+pub const FOTOS: u8 = 6;
+pub const LIXEIRA: u8 = 7;
+pub const LIXEIRA_CHEIA: u8 = 8;
+pub const INICIAR: u8 = 9;
+pub const WIFI_ON: u8 = 10;
+pub const WIFI_BUSCA: u8 = 11;
+pub const WIFI_OFF: u8 = 12;
+pub const VOL_ALTO: u8 = 13;
+pub const VOL_MEDIO: u8 = 14;
+pub const VOL_BAIXO: u8 = 15;
+pub const VOL_MUDO: u8 = 16;
+pub const MINIMIZAR: u8 = 17;
+pub const MAXIMIZAR: u8 = 18;
+pub const RESTAURAR: u8 = 19;
+pub const FECHAR: u8 = 20;
+pub const ARQUIVO: u8 = 21;
+pub const SUBIR: u8 = 22;
+pub const N_ICONES: u8 = 23;

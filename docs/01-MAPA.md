@@ -44,7 +44,7 @@
 | `modules/hello` + `modules/sdk.rs` | exemplo de módulo `.ko`; ABI em `abi/kapi.rs` (KApi v1: só adicionar campos no FIM) |
 | `boot/` | setor de boot 512 B (`src/main.rs`) |
 | `tools/mkimage` | monta imagem (boot+kernel+.ko+partição de log) |
-| `tools/*.py,*.sh` | ícones/papel de parede (`mkicons.py`, `mkwall.py`), `gravar-usb.sh`, `ler-log.sh`, `imgtest/` |
+| `tools/*.py,*.sh` | ícones Oxygen/papel de parede (`mkoxygen.py`, `mkwall.py`), `gravar-usb.sh`, `ler-log.sh`, `imgtest/` |
 | `userland/rx.c` ⚠(50) | servidor gráfico+WM+painel+terminal+relógio num binário (argv[0] escolhe papel). Freestanding, `int 0x80` |
 | `pkg/gba/` | emulador GBA (base, `no_std`+alloc, testa no PC): `cart.rs` cabeçalho · `bus.rs` mapa de memória · `cpu.rs` ARM7TDMI mínimo (B/BL/BX) · `ppu.rs` modo 3 · `lib.rs` `Gba::run_frame`. `FPKINFO` + `rootfs/` (inclui `gba.desktop`); empacota com `tools/mkfpk.py` |
 | `pkg/tinygl/` | OpenGL leve (porte). **Ignorar** salvo tarefa específica. Tem README próprio |

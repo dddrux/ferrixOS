@@ -1,6 +1,6 @@
 //! Tela de 32 bpp: /dev/fb0 mapeado + back buffer em memoria anonima. Desenha no back buffer; `mostrar` copia um retangulo para o fb.
 //! O cursor do mouse e desenhado direto no fb (por cima) e apagado recopiando o retangulo do back buffer.
-use crate::{cor::mistura, sys::{self, Fb}};
+use crate::{cor::mistura, icones, sys::{self, Fb}};
 pub const CW: usize = 10; pub const CH: usize = 16; // tamanho do cursor (igual ao do lightdm)
 pub struct Tela { pub w: usize, pub h: usize, pitch: usize, fb: *mut u32, buf: *mut u32, fonte: [u8; 4096], _fb: Fb, clip: [usize; 4] }
 impl Tela {
@@ -37,6 +37,13 @@ impl Tela {
         let [x0, y0, x1, y1] = self.clip;
         for r in 0..h { let j = y + r; if j < y0 || j >= y1 { continue } let c = mistura(a, b, r * 256 / h.max(1));
             for i in x.max(x0)..(x + w).min(x1) { let o = unsafe { *self.buf.add(j * self.w + i) }; self.ponto(i, j, mistura(o, c, alfa)) } }
+    }
+    /// Icone Oxygen `id` (ver `icones::ids`) com transparencia, numa caixa de `lado` x `lado` em (x, y); se o tamanho exato nao existir usa o mais proximo, centralizado.
+    pub fn icone(&mut self, id: u8, lado: usize, x: usize, y: usize) {
+        let Some(ic) = icones::achar(id, lado) else { return };
+        let (x, y, [x0, y0, x1, y1]) = ((x + lado.saturating_sub(ic.lado) / 2), (y + lado.saturating_sub(ic.lado) / 2), self.clip);
+        ic.para_cada(|i, j, c| { let (px, py) = (x + i, y + j);
+            if px >= x0 && px < x1 && py >= y0 && py < y1 { let o = unsafe { *self.buf.add(py * self.w + px) }; self.ponto(px, py, icones::sobre(o, c)) } });
     }
     pub fn texto(&mut self, x: usize, y: usize, s: &str, c: u32) {
         let [x0, y0, x1, y1] = self.clip;
