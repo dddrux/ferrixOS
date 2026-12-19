@@ -3,6 +3,41 @@
 version = 3
 
 [[package]]
+name = "app-ajustes"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "app-arquivos"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "app-calculadora"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "app-notas"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
+name = "app-terminal"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "f3d"
 version = "0.1.0"
 dependencies = [
@@ -71,6 +106,11 @@ version = "0.1.0"
 name = "rdesk"
 version = "0.1.0"
 dependencies = [
+ "app-ajustes",
+ "app-arquivos",
+ "app-calculadora",
+ "app-notas",
+ "app-terminal",
  "libferrix",
 ]
 

@@ -114,3 +114,4 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P65b: `kcore::uhci` (testado) + `kernel/src/uhci.rs` (enumeração) + `discos::hotplug_idle`. Sem bulk/HID/OHCI ainda. NAO compilado i686.
 
 - P65c: pendrive via UHCI (drives 0xC0+) em `uhci.rs`; `discos.rs` despacha por faixa. NAO compilado i686/testado.
+- P76: rdesk com atalhos `.desktop` em /home/live/Desktop, Lixeira, selecao translucida e janelas de vidro. NAO compilado i686 (so check no host).

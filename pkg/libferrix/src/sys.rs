@@ -82,3 +82,7 @@ global_asm!(
     ".weak memcmp", ".weak bcmp", "memcmp:", "bcmp:", "push esi", "push edi", "mov esi,[esp+12]", "mov edi,[esp+16]", "mov ecx,[esp+20]", "xor eax,eax", "xor edx,edx", "test ecx,ecx", "je 2f", "repe cmpsb", "je 2f", "movzx eax,byte ptr [esi-1]", "movzx edx,byte ptr [edi-1]", "sub eax,edx", "2:", "pop edi", "pop esi", "ret",
     ".weak strlen", "strlen:", "mov edx,[esp+4]", "mov eax,edx", "3:", "cmp byte ptr [eax],0", "je 4f", "inc eax", "jmp 3b", "4:", "sub eax,edx", "ret",
 );
+/// mkdir / rename / unlink (caminhos terminados em 0). Devolvem 0 ou -errno.
+pub fn mkdir(p: &[u8]) -> i32 { unsafe { ferrix_syscall3(39, p.as_ptr() as u32, 0o755, 0) } }
+pub fn renomear(de: &[u8], para: &[u8]) -> i32 { unsafe { ferrix_syscall3(38, de.as_ptr() as u32, para.as_ptr() as u32, 0) } }
+pub fn apagar(p: &[u8]) -> i32 { unsafe { ferrix_syscall3(10, p.as_ptr() as u32, 0, 0) } }

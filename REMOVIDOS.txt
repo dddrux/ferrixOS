@@ -1,0 +1,8 @@
+tools/mkfont.py
+tools/mkicons.py
+tools/mklogo.py
+userland/fonte-mono.bin
+userland/fonte-ui.bin
+userland/icons.bin
+userland/icons32.bin
+userland/logo.bin

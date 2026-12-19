@@ -11,22 +11,29 @@ _STALE := $(shell [ "$$(cat target/.ferrix-root 2>/dev/null)" = "$(CURDIR)" ] ||
 $(if $(_STALE),$(info [ferrix] pasta do projeto mudou: cache do alvo i686 recriado (1x)))
 # fim maximo (fisico) do kernel + reserva de modulos: o boot le em modo real a partir de 0x10000. Fonte unica: repassado ao mkimage (FERRIX_KLIMIT). Maximo aceito: 0x9F000.
 KLIMIT ?= 0x9F000
+# ALTO=1: kernel acima de 1 MiB (boot com INT 15h/87h + kernel-alto.ld): tira o teto de ~636 KiB (vira ~1,6 MiB, ate o pacote de dados). Padrao 0 = caminho antigo, ja testado.
+ALTO ?= 0
+KF = $(if $(filter 1,$(ALTO)),alto)
+KFLAG = $(if $(strip $(KF)),--features "$(strip $(KF))")
+BFLAG = $(if $(filter 1,$(ALTO)),--features alto)
+KBASE = $(if $(filter 1,$(ALTO)),0x100000,0x10000)
+KMAX = $(if $(filter 1,$(ALTO)),$$((3327 * 512)),$$(($(KLIMIT) - 0x10000)))
 REL     = target/i686-ferrix/release
 
 all: $(OUT)/ferrix.img
 
 $(OUT)/ferrix.img: FORCE $(OUT)/rdesk
 	@mkdir -p $(OUT)
-	cargo build -q --release -p ferrix-boot --target $(TARGET) $(BUILDSTD)
-	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFEATURES)
+	cargo build -q --release -p ferrix-boot --target $(TARGET) $(BUILDSTD) $(BFLAG)
+	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFLAG)
 	objcopy -O binary $(REL)/ferrix-boot $(OUT)/boot.bin
 	objcopy -O binary $(REL)/ferrix-kernel $(OUT)/kernel.bin
-	@end=$$(nm $(REL)/ferrix-kernel | awk '$$3=="__modpack"{print $$1}'); used=$$((0x$$end + 0x8000)); lim=$$(($(KLIMIT))); [ $$used -le $$lim ] || { echo "erro: kernel + reserva de modulos = $$used bytes passa de $$lim ($(KLIMIT); limite do modo real, ver KLIMIT no Makefile e tools/mkimage)"; exit 1; }; echo "kernel: $$used de $$lim bytes ($$(( (lim - used) / 1024 )) KiB livres)"
+	@end=$$(nm $(REL)/ferrix-kernel | awk '$$3=="__modpack"{print $$1}'); used=$$((0x$$end + 0x8000 - $(KBASE))); lim=$(KMAX); [ $$used -le $$lim ] || { echo "erro: kernel + reserva de modulos = $$used bytes passa de $$lim (ALTO=$(ALTO); ver KLIMIT/ALTO no Makefile e tools/mkimage)"; exit 1; }; echo "kernel: $$used de $$lim bytes ($$(( (lim - used) / 1024 )) KiB livres)"
 	rm -f $(OUT)/*.ko
 	@for d in modules/*/; do n=$$(basename $$d); p=mod-$$n; \
 	  cargo build -q --release -p $$p --target $(TARGET) $(BUILDSTD) || exit 1; \
 	  ld -m elf_i386 -r -u ferrix_module_init -o $(OUT)/$$n.ko $(REL)/lib$$(echo $$p | tr - _).a || exit 1; done
-	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $(if $(wildcard $(OUT)/rdesk),@rdesk=$(OUT)/rdesk) $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
+	FERRIX_ALTO=$(ALTO) FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $(if $(wildcard $(OUT)/rdesk),@rdesk=$(OUT)/rdesk) $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 # janela do QEMU: a resolucao do guest segue o tamanho da janela (EDID, 800x600..1280x720). zoom-to-fit=on e o que deixa ENCOLHER a janela
@@ -40,7 +47,7 @@ QVGA ?= VGA,edid=on,vgamem_mb=64
 QEXTRA ?=
 # vmport=on: mouse absoluto (vmmouse): o ponteiro do hospedeiro e o do Ferrix andam juntos, sem Ctrl+Alt+G
 QMACH ?= -machine vmport=on
-test-image: KFEATURES = --features qemu-exit
+test-image: KF += qemu-exit
 test-image: $(OUT)/ferrix.img
 
 test:
@@ -92,4 +99,8 @@ rdesk:
 	cargo test -q -p libferrix
 	$(MAKE) $(OUT)/rdesk
 
-.PHONY: rdesk xrandr gba-bin pkg-gba all test test-image run clean FORCE
+# o que mais pesa no kernel (depois de make)
+tamanho:
+	@sh tools/tamanho.sh
+
+.PHONY: tamanho rdesk xrandr gba-bin pkg-gba all test test-image run clean FORCE

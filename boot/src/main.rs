@@ -1,5 +1,5 @@
-//! Setor de boot do Ferrix (BIOS, 512 bytes): mapa E820 -> 0x500, le o kernel por INT 13h estendido para 0x10000,
-//! liga A20, entra em modo protegido de 32 bits e salta para o kernel (flat, linkado em 0x10000).
+//! Setor de boot do Ferrix (BIOS, 512 bytes): mapa E820 -> 0x500, le o kernel por INT 13h estendido para 0x10000 (feature `alto`: e a BIOS o copia para 0x100000, INT 15h/87h),
+//! liga A20, entra em modo protegido de 32 bits e salta para o kernel (flat, linkado em 0x10000, ou em 0x100000 com `alto`).
 //! `mkimage` grava em 508 o numero de setores do kernel e a assinatura 0x55AA em 510.
 #![no_std]
 #![no_main]
@@ -7,7 +7,43 @@ use core::arch::global_asm;
 use core::panic::PanicInfo;
 #[panic_handler] fn panic(_: &PanicInfo) -> ! { loop {} }
 
-global_asm!(r#"
+// Variantes (cfg `alto`): onde o kernel e carregado e como o setor de boot o copia.
+#[cfg(not(feature = "alto"))] macro_rules! laco { () => { r#"    shlw $5, %ax                    # setores * 512 / 16 paragrafos
+    addw %ax, dap_seg
+    jmp 4b
+"# } }
+#[cfg(not(feature = "alto"))] macro_rules! entrada { () => { "    movl $0x10000, %eax\n" } }
+#[cfg(not(feature = "alto"))] macro_rules! dados { () => { "" } }
+// alto: cada leitura vai para o buffer 0x1000:0 (0x10000) e a BIOS (INT 15h AH=87h) copia para 0x100000+; o endereco de destino avanca no descritor.
+#[cfg(feature = "alto")] macro_rules! laco { () => { r#"    pushw %ax
+    pushw %cx
+    shlw $8, %ax                    # palavras = setores * 256 (maximo 0x4000)
+    movw %ax, %cx
+    movw $gdt87, %si                # ES:SI = tabela (ES = 0)
+    movb $0x87, %ah
+    int $0x15
+    popw %cx
+    popw %ax
+    jc 9f
+    shlw $9, %ax                    # bytes lidos (maximo 0x8000)
+    addw %ax, gdt87 + 26            # destino: base 0x100000 avanca
+    adcb $0, gdt87 + 28
+    jmp 4b
+"# } }
+#[cfg(feature = "alto")] macro_rules! entrada { () => { "    movl $0x100000, %eax\n" } }
+#[cfg(feature = "alto")] macro_rules! dados { () => { r#"gdt87:                              # tabela do INT 15h/87h: nulo, (BIOS), origem 0x10000, destino 0x100000, (BIOS) x2
+    .quad 0, 0
+    .word 0xFFFF, 0
+    .byte 0x01, 0x93
+    .word 0
+    .word 0xFFFF, 0
+    .byte 0x10, 0x93
+    .word 0
+    .quad 0, 0
+"# } }
+
+global_asm!(concat!(
+r#"
 .section .boot, "ax"
 .code16
 .global _boot
@@ -63,10 +99,9 @@ _boot:
     movzwl %ax, %edx
     addl %edx, dap_lba
     subw %ax, %cx
-    shlw $5, %ax                    # setores * 512 / 16 paragrafos
-    addw %ax, dap_seg
-    jmp 4b
-
+"#,
+laco!(),
+r#"
 7:  cli
     inb $0x92, %al                  # A20 rapido
     orb $2, %al
@@ -93,8 +128,9 @@ pm32:
     movw %ax, %gs
     movw %ax, %ss
     movl $0x90000, %esp
-    movl $0x10000, %eax
-    jmp *%eax
+"#,
+entrada!(),
+r#"    jmp *%eax
 
 .code16
 .align 8
@@ -112,10 +148,13 @@ dap_count: .word 0
 dap_seg:   .word 0x1000
 dap_lba:   .long 1
     .long 0
-.org 444
+"#,
+dados!(),
+r#".org 444
 boot_drive: .byte 0                 # posicao fixa: o kernel le 0x7C00+444 (drive de boot); a tabela de particoes fica em 446..510
 
 .org 508
 ksect: .word 0                      # preenchido por mkimage
 .word 0xAA55
-"#, options(att_syntax));
+"#
+), options(att_syntax));

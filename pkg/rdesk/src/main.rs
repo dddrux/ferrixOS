@@ -1,12 +1,17 @@
 //! rdesk: desktop do Ferrix em Rust puro (partes 5 a 7).
-//! Painel: Iniciar, 4 areas de trabalho, lista de janelas, Wi-Fi, volume e relogio. Apps (Terminal, Arquivos, Notas, Calculadora) rodam como janelas de cliente do proprio rdesk.
+//! Painel: Iniciar, 4 areas de trabalho, lista de janelas, Wi-Fi, volume e relogio. Os apps (Terminal, Arquivos, Notas, Calculadora, Ajustes) vivem em crates proprios (pkg/app-*) e o rdesk so os hospeda (trait `Aplicativo`).
 //! Redesenho so do retangulo que mudou; 5 temas (acento) gravados em /home/live/.rdesk-tema.
 //! Teclado: Alt+Tab (seletor), Alt+F4 fecha, Alt+F1 ou Super abre o Iniciar, Ctrl+Alt+1..4 troca de area, Alt+Shift+1..4 manda a janela para a area,
-//! Ctrl+Alt+T abre o Terminal, Ctrl+Alt+N janela de teste, Ctrl+Alt+Backspace sai.
+//! Ctrl+Alt+T Terminal, F Arquivos, N Notas, C Calculadora, A Ajustes, Ctrl+Alt+Backspace sai.
 #![no_std]
 #![no_main]
 use core::arch::global_asm;
-use libferrix::{apps::{calc_cell, data, hhmm, tecla, Arq, Bandeja, Calc, Editor, Term, CALC, PROMPT}, cor::mistura, janelas::{Alvo, Rect, Wm, MAX, TH}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
+use app_ajustes::{Ajustes, PAPEIS};
+use app_arquivos::Arquivos;
+use app_calculadora::Calculadora;
+use app_notas::{Notas, ARQUIVO_PADRAO as NOTAS_ARQ};
+use app_terminal::Terminal;
+use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
 
 global_asm!(".globl _start", "_start:", "xor ebp,ebp", "mov eax,esp", "and esp,-16", "sub esp,12", "push eax", "call inicio");
 #[panic_handler]
@@ -17,18 +22,16 @@ const TEMAS: [(&str, u32); 5] = [("Azul", 0x4a6fa5), ("Verde", 0x3f8f5f), ("Roxo
 const ITENS: [&str; 9] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar"];
 const IH: i32 = 22; const MW: i32 = 184;
 const TEMA_ARQ: &[u8] = b"/home/live/.rdesk-tema\0";
-const NOTAS_ARQ: &[u8] = b"/home/live/notas.txt\0";
 const NADA: usize = 99;
-// Papeis de parede: (nome, cor do topo, cor da base). Salvo em PAPEL_ARQ: [indice, estilo] em ASCII ('0'..); estilo 1 = cor solida.
-const PAPEIS: [(&str, u32, u32, &[u8]); 12] = [
-    ("Padrao", 0x4a8fb5, 0x15384f, b"/home/live/wallpaper.ppm\0"), ("Montanha", 0x7d8da3, 0x2a3442, b"/home/live/wallpaper-montanha.ppm\0"),
-    ("Nebulosa", 0x9a5fc0, 0x25103f, b"/home/live/wallpaper-nebulosa.ppm\0"), ("Via Lactea", 0x2a3a66, 0x06091a, b"/home/live/wallpaper-via-lactea.ppm\0"),
-    ("Janelas", 0x2f86d6, 0x0a3b78, b""), ("Oceano", 0x1f9fb0, 0x063a4a, b""), ("Floresta", 0x4fa56a, 0x10382a, b""), ("Entardecer", 0xe8935a, 0x5a2347, b""),
-    ("Ameixa", 0x8b5fc0, 0x2a1450, b""), ("Grafite", 0x6a7380, 0x15181d, b""), ("Rosa", 0xe07aa0, 0x5a1d3c, b""), ("Noite", 0x16202c, 0x0b1017, b"")];
+// Papeis de parede: lista em app-ajustes. Salvo em PAPEL_ARQ: [indice, estilo] em ASCII (0..); estilo 1 = cor solida.
 const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
-enum App { Nada, Info, Ajustes, Calc(Calc), Notas(Editor, [u8; 128]), Term(Term), Arq(Arq) }
+enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos) }
+impl App {
+    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a) } }
+    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a) } }
+}
 static mut APPS: *mut App = core::ptr::null_mut(); // um por slot do Wm; vive em memoria anonima (sao uns 50 KB)
 fn apps() -> &'static mut [App; MAX] { unsafe { &mut *(APPS as *mut [App; MAX]) } }
 
@@ -39,7 +42,7 @@ fn marca(s: &mut Option<Rect>, r: Rect) { if r.w > 0 && r.h > 0 { *s = Some(matc
 fn cheia(t: &Tela) -> Rect { rr(0, 0, t.w as i32, t.h as i32) }
 fn inter(a: [usize; 4], b: [usize; 4]) -> [usize; 4] { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]).max(a[0].max(b[0])), a[3].min(b[3]).max(a[1].max(b[1]))] }
 
-struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, dsel: usize, dt: u32, pap: usize, solido: bool }
+struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, sel: u32, ult: usize, dt: u32, rb: Option<(i32, i32, i32, i32)>, dr: Option<(usize, i32, i32, bool)>, gh: (i32, i32), pap: usize, solido: bool }
 fn set_tema(e: &mut Est, n: usize) { e.tema = n % TEMAS.len(); e.acc = TEMAS[e.tema].1; e.claro = mistura(e.acc, 0xffffff, 90) }
 
 // ---------------------------------------------------------------- geometria do painel e dos menus
@@ -55,18 +58,72 @@ fn r_tarefa(t: &Tela, k: usize, n: usize) -> Rect { let bw = ((x_lim(t) - 58) / 
 fn tarefas(wm: &Wm, o: &mut [usize; MAX]) -> usize { let mut n = 0; for i in 0..MAX { if wm.w[i].vivo && wm.w[i].ws == wm.atual { o[n] = i; n += 1 } } n }
 fn tarefa_em(t: &Tela, wm: &Wm, x: i32, y: i32) -> Option<usize> { let mut l = [0; MAX]; let n = tarefas(wm, &mut l); (0..n).find(|&k| r_tarefa(t, k, n).tem(x, y)).map(|k| l[k]) }
 // ---- area de trabalho: icones (estilo Windows 7, sem Aero). Clique seleciona; duplo clique (<=1 s) abre o app.
-const NI: usize = 5; const ICW: i32 = 92; const ICH: i32 = 80;
-const ICONES: [&str; NI] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes"];
-fn r_ic(k: usize) -> Rect { rr(12, 12 + ICH * k as i32, ICW, ICH) }
+// ---- area de trabalho: atalhos .desktop reais em /home/live/Desktop + Lixeira (/home/live/.Trash)
+const ICW: i32 = 92; const ICH: i32 = 80; const LIX: usize = 31; // LIX = a Lixeira (sempre no canto inferior direito)
+static mut DESK: [Entrada; dk::ND] = [Entrada::VAZIA; dk::ND]; static mut NDESK: usize = 0; static mut LIX_CHEIA: bool = false;
+fn desk() -> &'static [Entrada] { unsafe { &*core::ptr::addr_of!(DESK) }.split_at(unsafe { NDESK }).0 }
+fn bit(k: usize) -> u32 { 1 << k }
+fn linhas(t: &Tela) -> usize { ((ty(t) - 12) / ICH).max(1) as usize }
+fn r_ic(t: &Tela, k: usize) -> Rect { if k == LIX { return rr(t.w as i32 - ICW - 8, ty(t) - ICH - 6, ICW, ICH) } let l = linhas(t); rr(12 + ICW * (k / l) as i32, 12 + ICH * (k % l) as i32, ICW, ICH) }
+fn ic_em(t: &Tela, x: i32, y: i32) -> Option<usize> { if r_ic(t, LIX).tem(x, y) { Some(LIX) } else { (0..desk().len()).find(|&k| r_ic(t, k).tem(x, y)) } }
+/// Le /home/live/Desktop (cria pastas e os 5 atalhos padrao na 1a vez) e ve se a lixeira tem algo.
+fn carregar_desktop() {
+    sys::mkdir(b"/home/live\0"); sys::mkdir(dk::PASTA); sys::mkdir(dk::LIXEIRA);
+    let mut m = [0u8; 1];
+    if sys::ler(dk::MARCA, &mut m) == 0 {
+        let mut o = [0u8; 128]; for (n, c) in dk::PADRAO { let c_ = dk::caminho(dk::PASTA, n.as_bytes(), &mut o); sys::gravar(c_, c.as_bytes(), 0x241); }
+        sys::gravar(dk::MARCA, b"1", 0x241);
+    }
+    let mut nomes = [[0u8; 48]; dk::ND]; let mut ln = [0usize; dk::ND]; let mut n = 0;
+    sys::listar(dk::PASTA, |nm, dir| if !dir && n < dk::ND && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
+    let mut c = 0; let mut buf = [0u8; 512];
+    for k in 0..n {
+        let mut o = [0u8; 128]; let cam = dk::caminho(dk::PASTA, &nomes[k][..ln[k]], &mut o);
+        let l = sys::ler(cam, &mut buf); if let Some(e) = dk::parse(&buf[..l], &nomes[k][..ln[k]]) { unsafe { (*core::ptr::addr_of_mut!(DESK))[c] = e }; c += 1 }
+    }
+    unsafe { NDESK = c }; lixeira_cheia();
+}
+fn lixeira_cheia() { let mut c = false; sys::listar(dk::LIXEIRA, |n, _| if n != b"." && n != b".." { c = true }); unsafe { LIX_CHEIA = c } }
+/// Move os atalhos selecionados para a lixeira (rename; o arquivo continua la ate esvaziar).
+fn jogar_fora(sel: u32) {
+    for k in 0..desk().len() { if sel & bit(k) != 0 {
+        let (mut a, mut b) = ([0u8; 128], [0u8; 128]); let e = desk()[k];
+        let de = dk::caminho(dk::PASTA, e.arq(), &mut a); let para = dk::caminho(dk::LIXEIRA, e.arq(), &mut b);
+        sys::apagar(para); sys::renomear(de, para);
+    } }
+    carregar_desktop();
+}
+/// Esvazia (`restaurar` = false) ou devolve tudo para a area de trabalho (`restaurar` = true).
+fn limpar_lixeira(restaurar: bool) {
+    let mut nomes = [[0u8; 48]; 32]; let mut ln = [0usize; 32]; let mut n = 0;
+    sys::listar(dk::LIXEIRA, |nm, _| if nm != b"." && nm != b".." && n < 32 && nm.len() <= 48 { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
+    for k in 0..n { let (mut a, mut b) = ([0u8; 128], [0u8; 128]); let nm = &nomes[k][..ln[k]]; let de = dk::caminho(dk::LIXEIRA, nm, &mut a);
+        if restaurar { let para = dk::caminho(dk::PASTA, nm, &mut b); sys::apagar(para); sys::renomear(de, para); } else { sys::apagar(de); } }
+    carregar_desktop();
+}
+/// Roda o atalho k: `rdesk:app` abre o app embutido; outro Exec vai para o shell do kernel.
+fn ativar(k: usize, wm: &mut Wm, est: &Est) {
+    if k == LIX { abrir_app(wm, est, 5, None); return }
+    let e = desk()[k];
+    match dk::app_de_exec(e.exec()) { Some(t) => abrir_app(wm, est, t, None), None => { let mut o = [0u8; 64]; sys::shell(e.exec(), &mut o); } }
+}
 fn icones(t: &mut Tela, est: &Est) {
-    for k in 0..NI {
-        let r = r_ic(k); let (x, y) = (u(r.x), u(r.y));
-        if est.dsel == k { t.rect(x + 2, y + 2, u(r.w) - 4, u(r.h) - 4, 0x8fb8ea); t.rect(x + 3, y + 3, u(r.w) - 6, u(r.h) - 6, 0x2f5f9e) }
-        arte(t, k, x + 26, y + 6, 40);
-        let n = ICONES[k]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 52;
+    for k in (0..desk().len()).chain(core::iter::once(LIX)) {
+        let r = r_ic(t, k); let (x, y) = (u(r.x), u(r.y)); let sel = est.sel & bit(k) != 0;
+        if sel { t.degrade_alfa(x + 2, y + 2, u(r.w) - 4, u(r.h) - 4, 0xc8e0ff, 0x6fa0e0, 80); let c = 0x8fb8ea; t.rect(x + 2, y + 2, u(r.w) - 4, 1, c); t.rect(x + 2, y + u(r.h) - 3, u(r.w) - 4, 1, c); t.rect(x + 2, y + 2, 1, u(r.h) - 4, c); t.rect(x + u(r.w) - 3, y + 2, 1, u(r.h) - 4, c) }
+        let ic = if k == LIX { if unsafe { LIX_CHEIA } { 7 } else { 6 } } else { desk()[k].icone as usize };
+        arte(t, ic, x + 26, y + 6, 40);
+        let n = if k == LIX { "Lixeira" } else { desk()[k].nome() }; let n = &n[..n.len().min(11)]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 52;
         t.texto(lx + 1, ly + 1, n, 0x000000); t.texto(lx, ly, n, 0xffffff);
     }
 }
+/// Retangulo de selecao translucido (arrasto no fundo) e o icone "fantasma" arrastado.
+fn selecao(t: &mut Tela, est: &Est) {
+    if let Some((ax, ay, bx, by)) = est.rb { let (x, y, w, h) = dk::entre(ax, ay, bx, by); let (x, y, w, h) = (u(x), u(y), u(w), u(h));
+        t.degrade_alfa(x, y, w, h, 0xb8d4f4, 0x5f95d8, 70); let c = 0xd8e8ff; t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
+    if let Some((k, _, _, true)) = est.dr { arte(t, desk()[k].icone as usize, u(est.gh.0 - 20), u(est.gh.1 - 20), 40) }
+}
+fn r_fantasma(c: (i32, i32)) -> Rect { rr(c.0 - 22, c.1 - 22, 44, 44) }
 /// Arte dos icones desenhada por retangulos, numa caixa de `n` px (projetada em 40): 0 terminal, 1 pasta, 2 notas, 3 calculadora, 4 ajustes, resto janela.
 fn arte(t: &mut Tela, k: usize, a: usize, b: usize, n: usize) {
     let s = |v: usize| v * n / 40;
@@ -77,10 +134,11 @@ fn arte(t: &mut Tela, k: usize, a: usize, b: usize, n: usize) {
         2 => { r(t, 6, 1, 28, 38, 0x7a8594); r(t, 7, 2, 26, 36, 0xfafafa); r(t, 7, 2, 26, 6, 0x4a8ad0); for l in 0..5 { r(t, 11, 13 + l * 5, 18, 1, 0x9aa6b4) } }
         3 => { r(t, 5, 1, 30, 38, 0x3a4150); r(t, 6, 2, 28, 36, 0x6b7380); r(t, 9, 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { r(t, 9 + c * 8, 16 + rw * 6, 6, 4, 0xdde3ea) } } }
         4 => { r(t, 2, 4, 36, 32, 0x7a8594); r(t, 3, 5, 34, 30, 0xe9eef5); r(t, 3, 5, 34, 6, 0x4a8ad0); for l in 0..3 { r(t, 7, 17 + l * 7, 26, 2, 0x9aa6b4); r(t, 10 + l * 8, 15 + l * 7, 5, 6, 0x2f6fb8) } }
+        6 | 7 => { r(t, 4, 6, 32, 4, 0x9aa6b4); r(t, 14, 3, 12, 4, 0x9aa6b4); r(t, 7, 10, 26, 28, 0x7a8594); t.degrade(a + s(8), b + s(11), s(24), s(26), 0xdde6f0, 0xaab6c6); for l in 0..4 { r(t, 12 + l * 6, 14, 2, 20, 0x7a8594) } if k == 7 { r(t, 9, 8, 8, 5, 0xfafafa); r(t, 20, 7, 10, 6, 0xe6b94a); r(t, 14, 6, 6, 4, 0x4a8ad0) } }
         _ => { r(t, 3, 5, 34, 30, 0x7a8594); r(t, 4, 6, 32, 28, 0xe9eef5); r(t, 4, 6, 32, 6, 0x4a8ad0) }
     }
 }
-fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(..) => 2, App::Calc(_) => 3, App::Ajustes => 4, _ => 5 } }
+fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, _ => 5 } }
 /// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
 fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
@@ -125,78 +183,22 @@ fn hov(a: Alvo) -> Alvo { if let Alvo::Fechar(i) = a { Alvo::Fechar(i) } else { 
 fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
     let (cx, cy, cw, ch) = (u(r.x) + 2, u(r.y) + u(TH), u(r.w).saturating_sub(4), u(r.h).saturating_sub(u(TH) + 2));
     if cw < 100 || ch < 60 { return }
-    match &apps()[i] {
-        App::Nada => {}
-        App::Ajustes => {
-            t.rect(cx, cy, cw, ch, 0x222c3a); t.texto(cx + 10, cy + 8, "Plano de fundo", 0xffffff);
-            for (k, p) in PAPEIS.iter().enumerate() {
-                let (x, y) = (cx + 10 + k % 4 * 100, cy + 30 + k / 4 * 76);
-                if est.pap == k { t.rect(x - 2, y - 2, 94, 56, 0xffffff) }
-                t.degrade(x, y, 90, 52, p.1, p.2); t.texto(x + 45 - p.0.len() * 4, y + 56, p.0, 0xdde3ea);
-            }
-            t.rect(cx + 10, cy + 262, 200, 24, est.acc); t.texto(cx + 18, cy + 266, if est.solido { "Estilo: cor solida" } else { "Estilo: degrade" }, 0xffffff);
-        }
-        App::Info => {
-            t.texto(cx + 10, cy + 10, "Janela de teste do rdesk", 0xffffff);
-            t.texto(cx + 10, cy + 34, "Arraste a barra; bordas redimensionam", 0xb0c0d0);
-            t.texto(cx + 10, cy + 52, "Alt+Tab troca  Alt+F4 fecha", 0xb0c0d0);
-        }
-        App::Calc(c) => {
-            let mut b = [0u8; 24]; let n = c.visor(&mut b);
-            t.rect(cx + 6, cy + 6, cw - 12, 26, 0x0b1017);
-            t.texto((cx + cw - 12).saturating_sub(8 * n).max(cx + 6), cy + 11, txt(&b[..n]), 0xffffff);
-            if ch >= 130 {
-                let (kw, kh) = (cw / 4, (ch - 36) / 5);
-                for rw in 0..5 { for cl in 0..4 {
-                    let k = CALC[rw][cl]; if k == b' ' { continue }
-                    let (bx, by) = (cx + cl * kw + 2, cy + 36 + rw * kh + 2);
-                    let cor = if matches!(k, b'+' | b'-' | b'*' | b'/') { est.acc } else if k == b'C' || k == b'<' { 0x6a3a3a } else { 0x2a3340 };
-                    t.rect(bx, by, kw - 4, kh - 4, cor);
-                    let s = [k]; t.texto(bx + kw / 2 - 6, by + kh / 2 - 8, txt(&s), 0xffffff);
-                } }
-            }
-        }
-        App::Notas(e, _) => {
-            let (cols, rows) = ((cw - 12) / 8, (ch - 26) / 16);
-            let mut tot = 0usize; e.quebrar(cols, |_| tot += 1);
-            let ini = tot.saturating_sub(rows); let mut k = 0usize;
-            e.quebrar(cols, |s| {
-                if k >= ini && k - ini < rows { let yy = cy + 6 + (k - ini) * 16; t.texto(cx + 6, yy, s, 0xe0e8f0); if k + 1 == tot { t.texto(cx + 6 + 8 * s.len(), yy, "_", est.claro) } }
-                k += 1;
-            });
-            t.rect(cx, cy + ch - 20, cw, 20, 0x14181e);
-            t.texto(cx + 6, cy + ch - 18, if e.sujo { "Ctrl+S salva *" } else { "Ctrl+S salva" }, 0x8fa0b0);
-        }
-        App::Term(m) => {
-            let rows = (ch - 8) / 16; let mut k = 0usize;
-            m.ultimas(rows.saturating_sub(1), |s| { t.texto(cx + 6, cy + 4 + 16 * k, s, 0xc8d4e0); k += 1 });
-            let yy = cy + 4 + 16 * k;
-            t.texto(cx + 6, yy, PROMPT, 0x7fd08f);
-            t.texto(cx + 6 + 8 * PROMPT.len(), yy, txt(&m.ent[..m.el]), 0xffffff);
-            t.texto(cx + 6 + 8 * (PROMPT.len() + m.el), yy, "_", 0xffffff);
-        }
-        App::Arq(a) => {
-            t.rect(cx, cy, cw, 18, 0x14181e); t.texto(cx + 6, cy + 1, "[..]", est.claro); t.texto(cx + 44, cy + 1, a.caminho(), 0xe0e8f0);
-            for k in 0..(ch - 20) / 16 {
-                let j = a.topo + k; if j >= a.n { break }
-                let (yy, d) = (cy + 22 + 16 * k, a.dir[j]);
-                if d { t.texto(cx + 6, yy, "/", est.claro) }
-                t.texto(cx + 14, yy, a.nome(j), if d { est.claro } else { 0xe0e8f0 });
-            }
-        }
-    }
+    if let Some(a) = apps()[i].r() { a.desenhar(t, Area { x: cx, y: cy, w: cw, h: ch }, &Ctx { acc: est.acc, claro: est.claro }) }
 }
 
 fn janela(t: &mut Tela, i: usize, wm: &Wm, est: &Est) {
     let w = &wm.w[i]; let r = w.r; let foco = wm.foco() == Some(i); let acc = est.acc;
     let (x, y, ww, h) = (u(r.x), u(r.y), u(r.w), u(r.h));
     let salvo = t.clip(); t.recorte(inter(salvo, [x, y, x + ww, y + h])); // nada vaza para fora da janela
-    t.rect(x, y, ww, h, if foco { mistura(acc, 0, 110) } else { 0x14181e });
-    if foco { t.degrade(x + 1, y + 1, ww - 2, u(TH) - 1, mistura(acc, 0xffffff, 40), acc) } else { t.rect(x + 1, y + 1, ww - 2, u(TH) - 1, 0x3a404a) }
+    // moldura de vidro: mesmo tratamento da barra de tarefas (fundo mostra por tras), com brilho no topo e borda clara
+    t.degrade_alfa(x, y, ww, h, mistura(acc, 0x10151c, if foco { 120 } else { 150 }), mistura(acc, 0x05080c, if foco { 170 } else { 200 }), if foco { 185 } else { 160 });
+    if foco { t.degrade_alfa(x + 1, y + 1, ww - 2, u(TH) - 1, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60), 150) } else { t.degrade_alfa(x + 1, y + 1, ww - 2, u(TH) - 1, 0xffffff, 0x808890, 28) }
+    let bc = mistura(acc, 0xffffff, if foco { 90 } else { 50 }); t.rect(x, y, ww, 1, mistura(acc, 0xffffff, 130)); t.rect(x, y + h - 1, ww, 1, bc); t.rect(x, y, 1, h, bc); t.rect(x + ww - 1, y, 1, h, bc);
     t.texto(x + 8, y + 2, w.titulo(), 0xffffff);
-    if foco && est.hover == Alvo::Fechar(i) { t.rect(x + ww - 21, y + 3, 17, 15, mistura(acc, 0xffffff, 70)) } // realce claro, sem vermelho
-    for k in 0..3 { let bx = x + ww - 20 * (3 - k) - 1; t.texto(bx + 4, y + 2, ["_", if w.max { "=" } else { "o" }, "x"][k], 0xffffff) }
-    t.rect(x + 2, y + u(TH), ww - 4, h - u(TH) - 2, 0x1c2530);
+    for k in 0..3 { let bx = x + ww - 20 * (3 - k) - 1; let hv = foco && k == 2 && est.hover == Alvo::Fechar(i);
+        t.degrade_alfa(bx + 1, y + 3, 17, 15, 0xffffff, mistura(acc, 0xffffff, 80), if hv { 120 } else { 36 }); let c = mistura(acc, 0xffffff, if hv { 150 } else { 80 }); t.rect(bx + 1, y + 3, 17, 1, c); t.rect(bx + 1, y + 17, 17, 1, c); t.rect(bx + 1, y + 3, 1, 15, c); t.rect(bx + 17, y + 3, 1, 15, c);
+        t.texto(bx + 5, y + 2, ["_", if w.max { "=" } else { "o" }, "x"][k], 0xffffff) }
+    t.rect(x + 1, y + u(TH) - 1, ww - 2, 1, mistura(acc, 0xffffff, 60)); t.rect(x + 2, y + u(TH), ww - 4, h - u(TH) - 2, 0x1c2530);
     let c = [x + 2, y + u(TH), x + ww - 2, y + h - 2]; t.recorte(inter(salvo, c));
     conteudo(t, i, r, est);
     t.recorte(salvo);
@@ -251,7 +253,7 @@ fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h) = (t.w, t.h);
     let pp = PAPEIS[est.pap % PAPEIS.len()]; let (pa, pb) = (pp.1, pp.2);
     if unsafe { FUNDO_OK } && !pp.3.is_empty() { t.blit(0, 0, w, h, unsafe { FUNDO }) } else if est.solido { t.rect(0, 0, w, h, mistura(pa, pb, 100)) } else { t.degrade(0, 0, w, h, pa, pb) }
-    icones(t, est);
+    icones(t, est); selecao(t, est);
     for &i in wm.ordem() { if wm.visivel(i) { janela(t, i, wm, est) } }
     painel(t, wm, est);
     if est.menu { menu(t, est) }
@@ -279,84 +281,40 @@ fn eventos(fd: i32, mut f: impl FnMut(u16, u16, i32)) {
 }
 
 // ---------------------------------------------------------------- apps: abrir, teclas, cliques
-fn listar(a: &mut Arq) {
-    let mut p = [0u8; 100]; let c = a.caminho().as_bytes(); let l = c.len().min(98); p[..l].copy_from_slice(&c[..l]);
-    a.limpar();
-    for quer in [true, false] { sys::listar(&p, |nome, dir| if dir == quer { a.adicionar(nome, dir) }); } // pastas primeiro
-}
-fn notas(caminho: &[u8]) -> App {
-    let mut e = Editor::novo(); let mut b = [0u8; 4096]; let n = sys::ler(caminho, &mut b); if n > 0 { e.carregar(&b[..n]) }
-    let mut p = [0u8; 128]; let l = caminho.len().min(127); p[..l].copy_from_slice(&caminho[..l]); App::Notas(e, p)
-}
-/// 0 Terminal, 1 Arquivos, 2 Notas, 3 Calculadora, 4 janela de teste.
-fn abrir_app(wm: &mut Wm, tipo: usize, arquivo: Option<&[u8]>) {
-    let (tit, w, h) = [("Terminal", 540, 320), ("Arquivos", 420, 320), ("Notas", 480, 320), ("Calculadora", 240, 320), ("Ajustes", 440, 330), ("rdesk", 360, 220)][tipo];
-    let n = (wm.ordem().len() % 8) as i32; let a = wm.area; let (w, h) = (w.min(a.w), h.min(a.h));
-    let r = rr((40 + 28 * n).min(a.w - w).max(0), (30 + 24 * n).min(a.h - h).max(0), w, h);
-    let Some(i) = wm.abrir(tit, r) else { return };
-    apps()[i] = match tipo {
-        0 => { let mut m = Term::novo(); m.escrever(b"rdesk 0.7 - comandos do shell do Ferrix (cd, clear e o resto)\n"); App::Term(m) }
-        1 => { let mut a = Arq::vazio(); a.ir("/home/live"); listar(&mut a); App::Arq(a) }
-        2 => notas(arquivo.unwrap_or(NOTAS_ARQ)),
-        3 => App::Calc(Calc::nova()),
-        4 => App::Ajustes,
-        _ => App::Info,
-    };
-}
-fn fechar(wm: &mut Wm, i: usize) { wm.fechar(i); apps()[i] = App::Nada }
-
-/// Tecla `cd` para o app da janela `f`; `true` se o conteudo mudou.
-fn app_tecla(f: usize, cd: u16, shift: bool, ctrl: bool) -> bool {
-    match &mut apps()[f] {
-        App::Calc(c) => { if let Some(k) = tecla(cd, shift) { c.tecla(k); true } else { false } }
-        App::Notas(e, p) => {
-            if ctrl { if cd == 31 { let n = p.iter().position(|&c| c == 0).unwrap_or(127); if sys::gravar(&p[..n + 1], e.texto(), 0x241) { e.sujo = false } return true } return false }
-            if let Some(k) = tecla(cd, shift) { e.tecla(k); true } else { false }
-        }
-        App::Term(m) => {
-            let Some(k) = tecla(cd, shift) else { return false };
-            if ctrl || !m.tecla(k) { return true }
-            let (mut ln, l) = ([0u8; 80], m.el); ln[..l].copy_from_slice(&m.ent[..l]); m.enviar();
-            let s = txt(&ln[..l]).trim();
-            if s == "clear" { m.limpar() }
-            else if let Some(d) = s.strip_prefix("cd ") { if sys::chdir(d.trim()) < 0 { m.escrever(b"cd: pasta invalida\n") } }
-            else if !s.is_empty() { let mut o = [0u8; 4096]; let n = sys::shell(s.as_bytes(), &mut o); m.escrever(&o[..n]) }
-            true
-        }
-        App::Arq(a) => match cd {
-            14 => { a.subir(); listar(a); true }
-            108 => { if a.topo + 1 < a.n { a.topo += 1 } true }
-            103 => { a.topo = a.topo.saturating_sub(1); true }
-            _ => false,
-        },
-        _ => false,
+/// 0 Terminal, 1 Arquivos, 2 Notas, 3 Calculadora, 4 Ajustes.
+fn novo_app(tipo: usize, arquivo: Option<&[u8]>, est: &Est) -> App {
+    match tipo {
+        0 => App::Term(Terminal::novo()),
+        1 => App::Arq(Arquivos::novo()),
+        2 => App::Notas(Notas::abrir(arquivo.unwrap_or(NOTAS_ARQ))),
+        3 => App::Calc(Calculadora::nova()),
+        5 => App::Arq(Arquivos::em("/home/live/.Trash")),
+        _ => App::Ajustes(Ajustes::novo(est.pap, est.solido)),
     }
 }
-
-/// Clique no corpo da janela `i` em (rx, ry) relativo a area cliente `cw` x `ch`; `true` se mudou algo.
-/// Clique no app Ajustes (rx, ry relativos a area cliente): escolhe o papel de parede ou alterna degrade/solido; grava em PAPEL_ARQ.
-fn ajustes_clique(est: &mut Est, t: &Tela, rx: i32, ry: i32) {
-    for k in 0..PAPEIS.len() { let (x, y) = (10 + (k % 4) as i32 * 100, 30 + (k / 4) as i32 * 76); if rx >= x && rx < x + 90 && ry >= y && ry < y + 52 { est.pap = k; carregar_fundo(t, PAPEIS[k].3) } }
-    if rx >= 10 && rx < 210 && ry >= 262 && ry < 286 { est.solido = !est.solido }
-    sys::gravar(PAPEL_ARQ, &[b'0' + est.pap as u8, b'0' + est.solido as u8], 0x241);
+fn abrir_app(wm: &mut Wm, est: &Est, tipo: usize, arquivo: Option<&[u8]>) { abrir_app_i(wm, est, tipo, arquivo); }
+fn abrir_app_i(wm: &mut Wm, est: &Est, tipo: usize, arquivo: Option<&[u8]>) -> Option<usize> {
+    let app = novo_app(tipo, arquivo, est);
+    let ap = app.r()?;
+    let (tit, (w, h)) = (ap.titulo(), ap.tamanho());
+    let n = (wm.ordem().len() % 8) as i32; let a = wm.area; let (w, h) = (w.min(a.w), h.min(a.h));
+    let r = rr((40 + 28 * n).min(a.w - w).max(0), (30 + 24 * n).min(a.h - h).max(0), w, h);
+    let i = wm.abrir(tit, r)?;
+    apps()[i] = app; Some(i)
 }
-fn app_clique(wm: &mut Wm, i: usize, rx: i32, ry: i32, cw: i32, ch: i32) -> bool {
-    let mut abrir: Option<[u8; 128]> = None;
-    let sujo = match &mut apps()[i] {
-        App::Calc(c) => { if let Some(k) = calc_cell(rx, ry, cw, ch) { c.tecla(k); true } else { false } }
-        App::Arq(a) => {
-            if ry < 18 { a.subir(); listar(a); true }
-            else if ry >= 22 {
-                let j = a.topo + ((ry - 22) / 16) as usize;
-                if j >= a.n { false } else if a.dir[j] { if a.entrar(j) { listar(a) } true }
-                else { let mut p = [0u8; 128]; if a.caminho_de(j, &mut p) > 0 { abrir = Some(p) } false }
-            } else { false }
-        }
-        _ => false,
-    };
-    if let Some(p) = abrir { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, 2, Some(&p[..n])); return true }
-    sujo
+fn fechar(wm: &mut Wm, i: usize) { wm.fechar(i); apps()[i] = App::Nada }
+fn gravar_papel(est: &Est) { sys::gravar(PAPEL_ARQ, &[b'0' + est.pap as u8, b'0' + est.solido as u8], 0x241); }
+/// Aplica o que o app pediu ao desktop (abrir outro app, trocar o fundo) e marca a regiao a redesenhar.
+fn aplicar(ef: Efeito, wm: &mut Wm, est: &mut Est, t: &Tela, i: usize, suj: &mut Option<Rect>) {
+    match ef {
+        Efeito::Nada => {}
+        Efeito::Mudou => marca(suj, wm.w[i].r),
+        Efeito::AbrirNotas(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 2, Some(&p[..n])); marca(suj, cheia(t)) }
+        Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, PAPEIS[k].3); gravar_papel(est); marca(suj, cheia(t)) }
+        Efeito::Solido(v) => { est.solido = v; gravar_papel(est); marca(suj, cheia(t)) }
+    }
 }
+fn evento_app(i: usize, f: impl FnOnce(&mut dyn Aplicativo) -> Efeito) -> Efeito { match apps()[i].m() { Some(a) => f(a), None => Efeito::Nada } }
 
 fn bandeja(bj: &mut Bandeja) -> bool {
     let ant = *bj; let mut b = [0u8; 512];
@@ -366,7 +324,7 @@ fn bandeja(bj: &mut Bandeja) -> bool {
 
 fn acao(k: usize, wm: &mut Wm, est: &mut Est, t: &Tela, suj: &mut Option<Rect>) {
     match k {
-        0..=4 => abrir_app(wm, k, None),
+        0..=4 => { abrir_app(wm, est, k, None); }
         5 => { let n = est.tema + 1; set_tema(est, n); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
         6 => sys::exit(0),
         7 => sys::reboot(0x0123_4567),
@@ -384,12 +342,12 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
     let (ke, me) = (sys::open(b"/dev/input/event0\0", 0), sys::open(b"/dev/input/event1\0", 0));
     let mut p = [PollFd { fd: ke, ev: 1, rev: 0 }, PollFd { fd: me, ev: 1, rev: 0 }];
     let mut wm = Wm::novo(Rect { x: 0, y: 0, w: t.w as i32, h: (t.h - PH) as i32 });
-    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, dsel: NADA, dt: 0, pap: 0, solido: false };
+    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, sel: 0, ult: NADA, dt: 0, rb: None, dr: None, gh: (0, 0), pap: 0, solido: false };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 4 });
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
-    carregar_fundo(&t, PAPEIS[est.pap].3);
+    carregar_fundo(&t, PAPEIS[est.pap].3); carregar_desktop();
     bandeja(&mut est.bj); est.ult_bj = est.agora;
-    abrir_app(&mut wm, 0, None);
+    abrir_app(&mut wm, &est, 0, None);
     let (mut mx, mut my) = (t.w / 2, t.h * 3 / 4);
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
     let mut suj = Some(cheia(&t));
@@ -437,8 +395,11 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                 if ctrl && alt {
                     if nova { match cd {
                         2..=5 => { wm.ir_para((cd - 2) as u8); marca(&mut suj, cheia(&t)) }
-                        20 => { abrir_app(&mut wm, 0, None); marca(&mut suj, cheia(&t)) }
-                        49 => { abrir_app(&mut wm, 4, None); marca(&mut suj, cheia(&t)) }
+                        20 => { abrir_app(&mut wm, &est, 0, None); marca(&mut suj, cheia(&t)) }
+                        33 => { abrir_app(&mut wm, &est, 1, None); marca(&mut suj, cheia(&t)) }
+                        49 => { abrir_app(&mut wm, &est, 2, None); marca(&mut suj, cheia(&t)) }
+                        46 => { abrir_app(&mut wm, &est, 3, None); marca(&mut suj, cheia(&t)) }
+                        30 => { abrir_app(&mut wm, &est, 4, None); marca(&mut suj, cheia(&t)) }
                         _ => {}
                     } }
                     continue
@@ -459,8 +420,12 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                     }
                     continue
                 }
+                if nova && est.sel != 0 && (cd == 111 || cd == 19) { // Delete: joga na lixeira / esvazia; R na lixeira: restaura tudo
+                    if est.sel & bit(LIX) != 0 { limpar_lixeira(cd == 19) } else if cd == 111 { jogar_fora(est.sel) }
+                    est.sel = 0; marca(&mut suj, cheia(&t)); continue
+                }
                 if cd == 1 { continue } // Esc nao sai mais do rdesk (use o menu Iniciar)
-                if let Some(f) = wm.foco() { if app_tecla(f, cd, shift, ctrl) { marca(&mut suj, wm.w[f].r) } }
+                if let Some(f) = wm.foco() { let ef = evento_app(f, |a| a.tecla(cd, shift, ctrl)); aplicar(ef, &mut wm, &mut est, &t, f, &mut suj) }
             }
         }
         // mouse
@@ -492,27 +457,48 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                 else if r_mostrar(&t).tem(cx, cy) { mostrar_desktop(&mut wm); marca(&mut suj, cheia(&t)) }
                 else if r_vol(&t).tem(cx, cy) { sys::gravar(b"/proc/volume\0", b"toggle\n", 1); if bandeja(&mut est.bj) { marca(&mut suj, r_painel(&t)) } }
                 else if cy < area_y {
-                    match wm.apertar(cx, cy) {
+                    let al = wm.apertar(cx, cy);
+                    if al != Alvo::Nada && est.sel != 0 { est.sel = 0; marca(&mut suj, cheia(&t)) }
+                    match al {
                         Alvo::Nada => {
-                            let k = (0..NI).find(|&k| r_ic(k).tem(cx, cy)).unwrap_or(NADA); let ag = sys::time();
-                            if k != NADA && k == est.dsel && ag.wrapping_sub(est.dt) <= 1 { est.dt = 0; abrir_app(&mut wm, k, None); marca(&mut suj, cheia(&t)) }
-                            else { if est.dsel != NADA { marca(&mut suj, r_ic(est.dsel)) } est.dsel = k; est.dt = ag; if k != NADA { marca(&mut suj, r_ic(k)) } }
+                            let ag = sys::time(); let k = ic_em(&t, cx, cy);
+                            match k {
+                                Some(k) if k == est.ult && ag.wrapping_sub(est.dt) <= 1 => { est.dt = 0; ativar(k, &mut wm, &est); marca(&mut suj, cheia(&t)) }
+                                Some(k) => { if est.sel & bit(k) == 0 { est.sel = bit(k); marca(&mut suj, cheia(&t)) } est.ult = k; est.dt = ag; if k != LIX { est.dr = Some((k, cx, cy, false)); est.gh = (cx, cy) } }
+                                None => { if est.sel != 0 { est.sel = 0; marca(&mut suj, cheia(&t)) } est.rb = Some((cx, cy, cx, cy)); est.ult = NADA }
+                            }
                         }
                         Alvo::Fechar(i) => { apps()[i] = App::Nada; marca(&mut suj, cheia(&t)) }
                         Alvo::Corpo(i) => {
                             let r = wm.w[i].r; let (cw, ch) = (r.w - 4, r.h - TH - 2);
-                            if matches!(apps()[i], App::Ajustes) { ajustes_clique(&mut est, &t, cx - r.x - 2, cy - r.y - TH) } else { app_clique(&mut wm, i, cx - r.x - 2, cy - r.y - TH, cw, ch); }
+                            let ef = evento_app(i, |a| a.clique(cx - r.x - 2, cy - r.y - TH, cw, ch)); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj);
                             marca(&mut suj, cheia(&t))
                         }
                         _ => marca(&mut suj, cheia(&t)),
                     }
                 }
             }
-            if solta { wm.soltar() }
+            if (mx, my) != (ox, oy) {
+                if let Some((ax, ay, bx, by)) = est.rb { // retangulo de selecao: so a area velha + nova, e os icones que mudaram
+                    let (v, n) = (dk::entre(ax, ay, bx, by), dk::entre(ax, ay, cx, cy)); est.rb = Some((ax, ay, cx, cy));
+                    marca(&mut suj, rr(v.0, v.1, v.2, v.3)); marca(&mut suj, rr(n.0, n.1, n.2, n.3));
+                    let mut m = 0u32; for k in (0..desk().len()).chain(core::iter::once(LIX)) { let r = r_ic(&t, k); if dk::cruza(n, (r.x, r.y, r.w, r.h)) { m |= bit(k) } }
+                    if m != est.sel { for k in (0..desk().len()).chain(core::iter::once(LIX)) { if (m ^ est.sel) & bit(k) != 0 { marca(&mut suj, r_ic(&t, k)) } } est.sel = m }
+                }
+                if let Some((k, x0, y0, at)) = est.dr { let at = at || (cx - x0).abs() + (cy - y0).abs() > 6;
+                    if at { marca(&mut suj, r_fantasma(est.gh)); est.gh = (cx, cy); marca(&mut suj, r_fantasma(est.gh)); marca(&mut suj, r_ic(&t, LIX)) } est.dr = Some((k, x0, y0, at)) }
+            }
+            if solta {
+                wm.soltar();
+                if est.rb.take().is_some() { marca(&mut suj, cheia(&t)) }
+                if let Some((_, _, _, true)) = est.dr.take() { // soltou um icone arrastado: se foi sobre a Lixeira, joga fora
+                    if r_ic(&t, LIX).tem(cx, cy) { jogar_fora(est.sel & !bit(LIX)); est.sel = 0 } marca(&mut suj, cheia(&t))
+                }
+            }
             if roda != 0 {
                 if r_vol(&t).tem(cx, cy) { sys::gravar(b"/proc/volume\0", if roda > 0 { b"up\n" } else { b"down\n" }, 1); if bandeja(&mut est.bj) { marca(&mut suj, r_painel(&t)) } }
                 else if let Alvo::Corpo(i) = wm.alvo(cx, cy) {
-                    if let App::Arq(a) = &mut apps()[i] { a.topo = if roda > 0 { a.topo.saturating_sub(3) } else { (a.topo + 3).min(a.n.saturating_sub(1)) }; marca(&mut suj, wm.w[i].r) }
+                    let ef = evento_app(i, |a| a.roda(roda > 0)); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj)
                 }
             }
             // realces: botao Iniciar, item do menu, botao fechar

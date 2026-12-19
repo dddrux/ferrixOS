@@ -1,0 +1,32 @@
+//! Interface que todo app do rdesk implementa. O desktop so cuida de janelas, painel e menu; o conteudo, o teclado e o mouse sao do app.
+use crate::tela::Tela;
+
+/// Cores do tema atual, repassadas pelo desktop a cada desenho.
+pub struct Ctx { pub acc: u32, pub claro: u32 }
+/// Area cliente (dentro da moldura da janela), em pixels da tela.
+#[derive(Clone, Copy)]
+pub struct Area { pub x: usize, pub y: usize, pub w: usize, pub h: usize }
+/// O que o app pede ao desktop depois de um evento.
+pub enum Efeito {
+    Nada,
+    /// o conteudo mudou: redesenhar a janela
+    Mudou,
+    /// abrir o app Notas com este arquivo (caminho terminado em 0)
+    AbrirNotas([u8; 128]),
+    /// Ajustes: papel de parede escolhido (indice)
+    Papel(usize),
+    /// Ajustes: alterna cor solida / degrade
+    Solido(bool),
+}
+pub trait Aplicativo {
+    fn titulo(&self) -> &'static str;
+    /// tamanho inicial da janela (largura, altura)
+    fn tamanho(&self) -> (i32, i32);
+    fn desenhar(&self, t: &mut Tela, a: Area, c: &Ctx);
+    /// `cd` e o codigo da tecla (scancode); `shift` e `ctrl` sao os modificadores.
+    fn tecla(&mut self, _cd: u16, _shift: bool, _ctrl: bool) -> Efeito { Efeito::Nada }
+    /// clique em (rx, ry) relativo a area cliente de tamanho cw x ch
+    fn clique(&mut self, _rx: i32, _ry: i32, _cw: i32, _ch: i32) -> Efeito { Efeito::Nada }
+    /// roda do mouse: `sobe` = para cima
+    fn roda(&mut self, _sobe: bool) -> Efeito { Efeito::Nada }
+}

@@ -2,3 +2,7 @@
 name = "ferrix-boot"
 version = "0.1.0"
 edition = "2021"
+
+[features]
+# alto: carrega o kernel ACIMA de 1 MiB (INT 15h/87h); sem isso o kernel fica em 0x10000 e nao passa de ~636 KiB
+alto = []

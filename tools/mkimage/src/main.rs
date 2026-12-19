@@ -4,6 +4,8 @@ use std::{env, fs, process::exit};
 use kcore::fat::{format_header, Header, LABEL, NAME83};
 /// Limite em setores a partir de 0x10000 (modo real so alcanca ate ~0x9F000). Padrao 0x99800 = 1100 setores; `FERRIX_KLIMIT` (hex, vem do Makefile) ajusta, no maximo 0x9F000.
 fn max_kernel_sectors() -> usize {
+    // modo alto (FERRIX_ALTO=1): o kernel fica acima de 1 MiB e so e limitado pelo inicio do pacote de dados
+    if env::var("FERRIX_ALTO").map_or(false, |v| v == "1") { return kcore::datapack::LBA as usize - 1 }
     let l = env::var("FERRIX_KLIMIT").ok().and_then(|v| usize::from_str_radix(v.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok()).unwrap_or(0x99800).clamp(0x11000, 0x9F000);
     (l - 0x10000) / 512
 }

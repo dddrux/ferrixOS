@@ -5,6 +5,11 @@ edition = "2021"
 
 [dependencies]
 libferrix = { path = "../libferrix" }
+app-ajustes = { path = "../app-ajustes" }
+app-arquivos = { path = "../app-arquivos" }
+app-calculadora = { path = "../app-calculadora" }
+app-notas = { path = "../app-notas" }
+app-terminal = { path = "../app-terminal" }
 
 [[bin]]
 name = "rdesk"

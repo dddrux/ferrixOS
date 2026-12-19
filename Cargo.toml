@@ -1,5 +1,5 @@
 [workspace]
-members = ["kcore", "knet", "kwifi", "kernel", "boot", "tools/mkimage", "drivers/hda2133", "drivers/viachrome9", "drivers/tplink_wifi", "drivers/tg3_eth", "modules/hello", "pkg/gba", "pkg/gba/frontend", "pkg/libferrix", "pkg/xrandr", "pkg/rdesk", "pkg/f3d"]
+members = ["kcore", "knet", "kwifi", "kernel", "boot", "tools/mkimage", "drivers/hda2133", "drivers/viachrome9", "drivers/tplink_wifi", "drivers/tg3_eth", "modules/hello", "pkg/gba", "pkg/gba/frontend", "pkg/libferrix", "pkg/app-ajustes", "pkg/app-arquivos", "pkg/app-calculadora", "pkg/app-notas", "pkg/app-terminal", "pkg/xrandr", "pkg/rdesk", "pkg/f3d"]
 resolver = "2"
 
 [profile.release]
