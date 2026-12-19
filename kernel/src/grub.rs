@@ -9,11 +9,11 @@ const INV: u8 = 0x70;
 
 /// O que o kernel faz depois do menu, lido da linha de comando (`linux ... quiet single init=diag kbd=us`).
 #[derive(Clone, Default)]
-pub struct Opts { pub cmdline: String, pub quiet: bool, pub single: bool, pub diag: bool, pub us: bool, pub nofb: bool }
+pub struct Opts { pub cmdline: String, pub quiet: bool, pub single: bool, pub diag: bool, pub us: bool, pub nofb: bool, pub install: bool }
 impl Opts {
     pub fn parse(cmd: &str) -> Opts {
         let mut o = Opts { cmdline: cmd.trim().to_string(), ..Default::default() };
-        for t in cmd.split_whitespace() { match t { "quiet" => o.quiet = true, "verbose" => o.quiet = false, "single" | "recovery" | "1" => o.single = true, "init=diag" => o.diag = true, "kbd=us" => o.us = true, "nofb" => o.nofb = true, _ => {} } }
+        for t in cmd.split_whitespace() { match t { "quiet" => o.quiet = true, "verbose" => o.quiet = false, "single" | "recovery" | "1" => o.single = true, "install" => o.install = true, "init=diag" => o.diag = true, "kbd=us" => o.us = true, "nofb" => o.nofb = true, _ => {} } }
         o
     }
 }
@@ -26,8 +26,9 @@ static ADV: [Entry; 4] = [
     Entry { title: "Ferrix Live (US keyboard layout)", act: Act::Boot("verbose kbd=us") },
     Entry { title: "Ferrix Live (USB nativo - teste do adaptador Wi-Fi)", act: Act::Boot("verbose usbnativo") },
 ];
-static MAIN: [Entry; 3] = [
-    Entry { title: "Ferrix Live", act: Act::Boot("verbose") },
+static MAIN: [Entry; 4] = [
+    Entry { title: "Testar Ferrix", act: Act::Boot("verbose") },
+    Entry { title: "Instalar Ferrix", act: Act::Boot("quiet install") },
     Entry { title: "Advanced options for Ferrix Live", act: Act::Sub(&ADV) },
     Entry { title: "Hardware diagnostics (video, sound, PCI, ACPI)", act: Act::Boot("quiet init=diag nofb") },
 ];

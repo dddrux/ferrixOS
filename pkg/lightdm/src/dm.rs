@@ -225,10 +225,14 @@ pub fn active() -> bool { OPEN.load(Relaxed) }
 impl Drop for Session { fn drop(&mut self) { OPEN.store(false, Relaxed) } }
 pub enum Front { Ended(String), Tty(usize) }
 
+/// Menu de boot "Instalar Ferrix": a primeira sessao pula o login e abre no instalador.
+pub static INSTALL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 pub fn start(i: usize) -> Result<Session, String> {
     let (uid, home) = tty::user(i);
     let (bin, nome) = if rdesk_ok() { ("/bin/rdesk", "rdesk") } else { ("/bin/startx", "startx") };
-    task::spawn_as(bin, &[String::from(nome)], uid, String::from(home)).map(|pid| { OPEN.store(true, Relaxed); Session { pid, shot: None } }).map_err(|e| format!("Erro {}", e))
+    let inst = INSTALL.swap(false, Relaxed) && bin == "/bin/rdesk"; // "Instalar Ferrix": abre direto no instalador (rdesk -i)
+    let args = [String::from(nome), String::from("-i")];
+    task::spawn_as(bin, &args[..if inst { 2 } else { 1 }], uid, String::from(home)).map(|pid| { OPEN.store(true, Relaxed); Session { pid, shot: None } }).map_err(|e| format!("Erro {}", e))
 }
 
 impl Session {

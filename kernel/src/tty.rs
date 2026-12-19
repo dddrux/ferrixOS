@@ -14,6 +14,8 @@ const USERS: [User; 2] = [
     User { name: "live", uid: 1000, salt: b"fx$l1ve#3", hash: [0x40, 0xb1, 0x13, 0x81, 0x0b, 0xac, 0x72, 0xcb, 0x13, 0xc4, 0xe3, 0xb7, 0xae, 0x96, 0x4b, 0x5c, 0xe3, 0xb1, 0x04, 0xea, 0xe9, 0x67, 0x1b, 0x41, 0x25, 0x6c, 0xc1, 0x77, 0x5c, 0x8e, 0xc4, 0x2d], home: "/home/live" },
 ];
 
+/// Indice do root em USERS (sessao do instalador).
+fn root_idx() -> usize { USERS.iter().position(|u| u.uid == 0).unwrap_or(0) }
 pub fn user(i: usize) -> (u32, &'static str) { (USERS[i].uid, USERS[i].home) }
 /// Confere a senha (TTY e greeter); a cada falha a espera cresce.
 pub fn auth(name: &str, pass: &str) -> Option<usize> {
@@ -192,6 +194,7 @@ pub fn run(opts: &Opts) -> ! {
     let mut cur = 0;
     let graphical = fb::active() && !opts.single && !opts.cmdline.split_whitespace().any(|a| a == "text" || a == "3");
     let mut greeter = graphical;
+    let mut instalar = graphical && opts.install; // "Instalar Ferrix": 1a sessao entra sem login, no instalador
     if graphical { LEVEL.store(5, core::sync::atomic::Ordering::Relaxed) }
     if !graphical { t[0].start(opts.single) }
     let mut msg = String::new();
@@ -202,7 +205,7 @@ pub fn run(opts: &Opts) -> ! {
             let mut next = None;
             match gui.as_mut() {
                 Some(g) => match g.front() { dm::Front::Tty(n) => next = Some(n), dm::Front::Ended(m) => { msg = m; gui = None } },
-                None => match dm::greet(&msg) {
+                None => match if instalar { instalar = false; dm::INSTALL.store(true, core::sync::atomic::Ordering::Relaxed); dm::Out::Login(root_idx()) } else { dm::greet(&msg) } {
                     dm::Out::Login(i) => match dm::start(i) { Ok(g) => { gui = Some(g); msg.clear() } Err(e) => msg = e },
                     dm::Out::Tty(n) => next = Some(n),
                 },

@@ -5,9 +5,11 @@ use core::cell::Cell;
 use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, cor::mistura, sys, tela::Tela};
 
 type R = (i32, i32, i32, i32);
+/// Discos da BIOS consultados (0x80..0x87). So os que existirem (e servirem de destino) aparecem na lista.
+const MAXD: usize = 8;
 #[derive(Clone, Copy, PartialEq)]
 enum Passo { Inicio, Saber, Disco, Tipo, Copiando, Fim, Erro }
-pub struct Instalador { passo: Passo, disco: usize, mib: [i32; 4], live: bool, bloco: u32, pct: i32, erro: i32, bg: Cell<*mut u32>, bgd: Cell<(usize, usize)> }
+pub struct Instalador { passo: Passo, disco: usize, mib: [i32; MAXD], live: bool, bloco: u32, pct: i32, erro: i32, bg: Cell<*mut u32>, bgd: Cell<(usize, usize)> }
 
 fn u(v: i32) -> usize { v.max(0) as usize }
 fn dentro(r: R, x: i32, y: i32) -> bool { x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3 }
@@ -31,12 +33,12 @@ fn r_tipo(k: usize, w: i32) -> R { (40, 84 + 104 * k as i32, w - 80, 92) }
 
 impl Instalador {
     pub fn novo() -> Instalador {
-        let mut i = Instalador { passo: Passo::Inicio, disco: 0, mib: [0; 4], live: sys::instalador(2, 0, 0) == 1, bloco: 0, pct: 0, erro: 0, bg: Cell::new(core::ptr::null_mut()), bgd: Cell::new((0, 0)) };
+        let mut i = Instalador { passo: Passo::Inicio, disco: 0, mib: [0; MAXD], live: sys::instalador(2, 0, 0) == 1, bloco: 0, pct: 0, erro: 0, bg: Cell::new(core::ptr::null_mut()), bgd: Cell::new((0, 0)) };
         i.atualizar(); i
     }
     fn atualizar(&mut self) {
-        for k in 0..4 { self.mib[k] = sys::instalador(0, k as u32, 0).max(0) }
-        if self.mib[self.disco] <= 0 { if let Some(k) = (0..4).find(|&k| self.mib[k] > 0) { self.disco = k } }
+        for k in 0..MAXD { self.mib[k] = sys::instalador(0, k as u32, 0).max(0) }
+        if self.mib[self.disco] <= 0 { if let Some(k) = (0..MAXD).find(|&k| self.mib[k] > 0) { self.disco = k } }
     }
     /// Fundo da janela: o wallpaper com zoom (2x, centro da tela) e vinheta, pre-renderizado uma vez. `false` se o papel de parede for cor solida/degrade.
     fn pintar_fundo(&self, t: &mut Tela, a: Area, c: &Ctx) -> bool {
@@ -77,10 +79,20 @@ impl Instalador {
     }
     fn escolher(&mut self, sobe: bool) -> Efeito {
         if self.passo != Passo::Disco { return Efeito::Nada }
-        let mut k = self.disco;
-        for _ in 0..4 { k = if sobe { (k + 3) % 4 } else { (k + 1) % 4 }; if self.mib[k] > 0 { self.disco = k; return Efeito::Mudou } }
-        Efeito::Nada
+        let (ls, n) = self.lista();
+        if n < 2 { return Efeito::Nada }
+        let p = (0..n).find(|&p| ls[p] == self.disco).unwrap_or(0);
+        self.disco = ls[if sobe { (p + n - 1) % n } else { (p + 1) % n }];
+        Efeito::Mudou
     }
+    /// Discos que existem (indices da BIOS, em ordem) e quantos sao: a lista da tela e feita so com eles.
+    fn lista(&self) -> ([usize; MAXD], usize) {
+        let (mut l, mut n) = ([0; MAXD], 0);
+        for k in 0..MAXD { if self.mib[k] > 0 { l[n] = k; n += 1 } }
+        (l, n)
+    }
+    /// Numero mostrado do disco escolhido (posicao na lista, a partir de 1).
+    fn num(&self) -> i32 { let (l, n) = self.lista(); (0..n).find(|&p| l[p] == self.disco).map_or(1, |p| p as i32 + 1) }
 }
 
 // desenho
@@ -125,11 +137,12 @@ impl Aplicativo for Instalador {
                 titulo(t, a, "Onde voce deseja instalar o Ferrix?", c);
                 t.degrade(a.x + 40, a.y + 84, u(w - 80), 24, 0x303a47, 0x252e3a);
                 linha(t, a, 52, 88, "Nome", dim); linha(t, a, w - 300, 88, "Tamanho total", dim); linha(t, a, w - 140, 88, "Tipo", dim);
-                for k in 0..4 {
-                    let r = r_disco(k, w); let (x, y, rw, rh) = (a.x + u(r.0), a.y + u(r.1), u(r.2), u(r.3)); let ok = self.mib[k] > 0;
+                let (ls, nl) = self.lista();
+                for p in 0..nl {
+                    let k = ls[p]; let r = r_disco(p, w); let (x, y, rw, rh) = (a.x + u(r.0), a.y + u(r.1), u(r.2), u(r.3)); let ok = self.mib[k] > 0;
                     if ok && k == self.disco { t.degrade(x, y, rw, rh, mistura(c.acc, 0x1c2530, 100), mistura(c.acc, 0x1c2530, 150)); let b = mistura(c.acc, 0xffffff, 110); t.rect(x, y, rw, 1, b); t.rect(x, y + rh - 1, rw, 1, b); t.rect(x, y, 1, rh, b); t.rect(x + rw - 1, y, 1, rh, b) }
                     let col = if ok { 0xffffff } else { 0x95a0ac };
-                    let mut b = Buf::novo(); b.s("Disco ").n(k as i32); sombra(t, x + 12, y + 6, b.txt(), col);
+                    let mut b = Buf::novo(); b.s("Disco ").n(p as i32 + 1); sombra(t, x + 12, y + 6, b.txt(), col);
                     let mut b = Buf::novo(); if ok { tam(&mut b, self.mib[k]) } else { b.s("---"); } sombra(t, a.x + u(w - 300), y + 6, b.txt(), col);
                     sombra(t, a.x + u(w - 140), y + 6, if ok { "Destino" } else { "Indisponivel" }, col);
                 }
@@ -148,7 +161,7 @@ impl Aplicativo for Instalador {
                     let (tt, d1, d2) = if sel { ("Personalizada (avancada)", "Instala uma nova copia do Ferrix no disco escolhido.", "") } else { ("Atualizacao", "Mantem seus arquivos e programas. Ainda nao disponivel no Ferrix.", "") };
                     negrito(t, x + 16, y + 12, tt, if sel { c.claro } else { 0xb4bfca });
                     sombra(t, x + 16, y + 36, d1, if sel { 0xf2f6fa } else { 0x95a0ac }); let _ = d2;
-                    if sel { let mut b = Buf::novo(); b.s("Destino: Disco ").n(self.disco as i32).s(". Esta opcao apaga o disco e copia o sistema e o /home."); sombra(t, x + 16, y + 56, b.txt(), 0xe0b050) }
+                    if sel { let mut b = Buf::novo(); b.s("Destino: Disco ").n(self.num()).s(". Esta opcao apaga o disco e copia o sistema e o /home."); sombra(t, x + 16, y + 56, b.txt(), 0xe0b050) }
                 }
                 botao(t, a, r_prox(w, h), "Instalar", true, true, c); botao(t, a, r_canc(w, h), "Cancelar", true, false, c);
             }
@@ -156,7 +169,7 @@ impl Aplicativo for Instalador {
                 let fim = self.passo == Passo::Fim;
                 titulo(t, a, if fim { "Instalacao concluida" } else { "Instalando o Ferrix..." }, c);
                 if fim {
-                    let mut b = Buf::novo(); b.s("O Ferrix foi instalado no Disco ").n(self.disco as i32).s("."); linha(t, a, 52, 68, b.txt(), 0xf2f6fa);
+                    let mut b = Buf::novo(); b.s("O Ferrix foi instalado no Disco ").n(self.num()).s("."); linha(t, a, 52, 68, b.txt(), 0xf2f6fa);
                     linha(t, a, 52, 96, "Remova a midia live (pendrive/CD) e reinicie o computador", 0xf2f6fa); linha(t, a, 52, 116, "para iniciar o sistema instalado.", 0xf2f6fa);
                     botao(t, a, r_prox(w, h), "Reiniciar", true, true, c); botao(t, a, r_canc(w, h), "Depois", true, false, c);
                 } else {
@@ -192,7 +205,7 @@ impl Aplicativo for Instalador {
             Passo::Inicio => { if dentro(r_inst(w, h), x, y) { return self.avancar() } if dentro(r_saber(h), x, y) { self.passo = Passo::Saber; return Efeito::Mudou } }
             Passo::Saber | Passo::Erro | Passo::Fim => { if dentro(r_prox(w, h), x, y) { return self.avancar() } if self.passo == Passo::Fim && dentro(r_canc(w, h), x, y) { return Efeito::Sair } }
             Passo::Disco => {
-                for k in 0..4 { if self.mib[k] > 0 && dentro(r_disco(k, w), x, y) { self.disco = k; return Efeito::Mudou } }
+                let (ls, nl) = self.lista(); for p in 0..nl { let k = ls[p]; if dentro(r_disco(p, w), x, y) { self.disco = k; return Efeito::Mudou } }
                 if dentro(r_prox(w, h), x, y) { return self.avancar() } if dentro(r_canc(w, h), x, y) { return Efeito::Sair }
             }
             Passo::Tipo => { if dentro(r_prox(w, h), x, y) { return self.avancar() } if dentro(r_canc(w, h), x, y) { return Efeito::Sair } }

@@ -1,5 +1,5 @@
 //! Instalador (base): copia o sistema do disco de boot para outro disco da BIOS e cria a particao HOME.
-//! Syscall 500(op, disco 0..3, arg), usada pela janela "Instalador" do rx. O disco de boot nunca e alvo.
+//! Syscall 500(op, disco 0..7, arg), usada pela janela "Instalador" do rx. O disco de boot nunca e alvo.
 //! op 0: tamanho do alvo em MiB (0 = indisponivel) | op 1: copia um bloco, arg = bloco | %<<24; devolve 0..100 | op 2: 1 = sessao live.
 use crate::bios;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
@@ -18,7 +18,7 @@ fn setores(drive: u8) -> u64 {
 fn le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) }
 pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     if op == 2 { return (&bios::boot_sector()[440..444] != MARCA) as i32 }
-    if disco > 3 { return -22 }
+    if disco > 7 { return -22 }
     let (src, dst) = (bios::boot_drive(), 0x80 + disco as u8);
     if src == dst { return 0 }
     let mut mbr = [0u8; 512];
