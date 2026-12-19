@@ -23,7 +23,7 @@ pub fn load() -> Result<usize, &'static str> {
     let buf: &'static [u8] = alloc::boxed::Box::leak(buf.into_boxed_slice());
     PK_P.store(buf.as_ptr() as usize, Relaxed); PK_L.store(buf.len(), Relaxed);
     let itens = dp::parse(buf).ok_or("pacote FXDT corrompido")?;
-    let rx = itens.iter().find(|(n, _)| *n == "rx").ok_or("rx ausente no pacote")?.1;
+    let rx: &[u8] = itens.iter().find(|(n, _)| *n == "rx").map(|x| x.1).unwrap_or(&[]); // rx (C) foi removido: opcional
     RX_P.store(rx.as_ptr() as usize, Relaxed); RX_L.store(rx.len(), Relaxed);
     Ok(rx.len())
 }

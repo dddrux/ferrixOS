@@ -15,13 +15,7 @@ REL     = target/i686-ferrix/release
 
 all: $(OUT)/ferrix.img
 
-# userland (rx: servidor grafico + WM + painel + terminal + relogio): gcc -m32 freestanding. O mkimage grava userland/rx.elf no pacote de dados da imagem (fora do kernel, P02)
-userland:
-	gcc -m32 -static -nostdlib -ffreestanding -fno-pic -no-pie -fno-stack-protector -Wl,-z,noseparate-code -mgeneral-regs-only -O2 -fno-inline-functions -fno-unroll-loops -fno-align-functions -fno-align-loops -fno-align-jumps -fno-align-labels -w -o userland/rx.elf userland/rx.c
-	strip -s -R .comment -R .note.gnu.build-id -R .eh_frame -R .note.gnu.property userland/rx.elf
-
-# rx.elf e sempre recompilado: um binario velho deixava o menu Iniciar sem as opcoes novas
-$(OUT)/ferrix.img: FORCE userland $(OUT)/rdesk
+$(OUT)/ferrix.img: FORCE $(OUT)/rdesk
 	@mkdir -p $(OUT)
 	cargo build -q --release -p ferrix-boot --target $(TARGET) $(BUILDSTD)
 	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFEATURES)
@@ -32,7 +26,7 @@ $(OUT)/ferrix.img: FORCE userland $(OUT)/rdesk
 	@for d in modules/*/; do n=$$(basename $$d); p=mod-$$n; \
 	  cargo build -q --release -p $$p --target $(TARGET) $(BUILDSTD) || exit 1; \
 	  ld -m elf_i386 -r -u ferrix_module_init -o $(OUT)/$$n.ko $(REL)/lib$$(echo $$p | tr - _).a || exit 1; done
-	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ @rx=userland/rx.elf $(if $(wildcard $(OUT)/rdesk),@rdesk=$(OUT)/rdesk) $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
+	FERRIX_KLIMIT=$(KLIMIT) cargo run -q -p mkimage -- $(OUT)/boot.bin $(OUT)/kernel.bin $@ $(if $(wildcard $(OUT)/rdesk),@rdesk=$(OUT)/rdesk) $(foreach f,$(wildcard firmware/b43/*13.fw firmware/rtlwifi/*.bin),@$(notdir $f)=$f) $$(ls $(OUT)/*.ko 2>/dev/null)
 
 # imagem de teste: o kernel sai do QEMU sozinho (isa-debug-exit) com codigo 33 = ok
 # janela do QEMU: a resolucao do guest segue o tamanho da janela (EDID, 800x600..1280x720). zoom-to-fit=on e o que deixa ENCOLHER a janela
@@ -52,15 +46,12 @@ test-image: $(OUT)/ferrix.img
 test:
 	@sh tests/run.sh
 
-run: all gba-bin xrandr f3d gl
-	truncate -s $$((96 + $$(du -sm rons | cut -f1)))M $(OUT)/ferrix.img
+run: all gba-bin xrandr
+	truncate -s 96M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
-	python3 tools/home.py $(OUT)/ferrix.img semear rons
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/f3ddemo
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gldemo
 	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
@@ -71,9 +62,6 @@ clean:
 	cargo clean; rm -rf $(OUT)
 
 FORCE:
-pkg-tinygl:
-	$(MAKE) -C pkg/tinygl test
-
 # xrandr (Rust): testa a logica no PC e gera out/xrandr
 xrandr:
 	@mkdir -p $(OUT)
@@ -81,27 +69,16 @@ xrandr:
 	cargo rustc -q --release -p xrandr --target $(TARGET) $(BUILDSTD)
 	cp $(REL)/xrandr $(OUT)/xrandr
 
-# pacote gba: testa o nucleo no PC e gera out/pkg/gba.fpk
+# pacote gba (Rust: nucleo pkg/gba + frontend pkg/gba/frontend): testa o nucleo no PC e gera out/gba
 gba-bin:
 	@mkdir -p $(OUT)
-	sh pkg/mgba/build.sh $(OUT)/gba
+	cargo rustc -q --release -p gba-fe --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/gba $(OUT)/gba
 
 pkg-gba: gba-bin
 	cargo test -q -p gba
 	cp $(OUT)/gba pkg/gba/rootfs/usr/bin/gba
 	python3 tools/mkfpk.py pkg/gba $(OUT)/pkg/gba.fpk
-
-# f3d (P14): libf3d.a (Rust, kcore::f3d::r2) + demos em C -> out/f3ddemo
-f3d:
-	@mkdir -p $(OUT)
-	cargo rustc -q --release -p f3d --target $(TARGET) $(BUILDSTD)
-	gcc -m32 -O2 -std=gnu99 -ffreestanding -fno-pic -fno-stack-protector -fno-builtin -mno-sse -mno-mmx -w -nostdinc -idirafter $$(gcc -m32 -print-file-name=include) -Ipkg/f3d/include -c -o $(OUT)/f3ddemo.o pkg/f3d/f3ddemo.c
-	ld -m elf_i386 -static -nostdlib -e _start -o $(OUT)/f3ddemo $(OUT)/f3ddemo.o $(REL)/libf3d.a
-
-# OpenGL 1.1 (TinyGL + fxgl + GLU): out/pkg/libgl/{lib/libGL.a,include/GL,libc} e out/gldemo (patch 68)
-gl:
-	$(MAKE) -C pkg/libgl OUT=$(CURDIR)/$(OUT)/pkg/libgl ROOT=$(CURDIR) all
-	cp $(OUT)/pkg/libgl/bin/gldemo $(OUT)/gldemo
 
 # rdesk (Rust): desktop novo (parte 1); gera out/rdesk
 $(OUT)/rdesk: FORCE
@@ -115,4 +92,4 @@ rdesk:
 	cargo test -q -p libferrix
 	$(MAKE) $(OUT)/rdesk
 
-.PHONY: rdesk gl f3d xrandr gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE
+.PHONY: rdesk xrandr gba-bin pkg-gba all test test-image run clean FORCE

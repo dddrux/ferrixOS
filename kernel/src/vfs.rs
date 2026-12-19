@@ -80,8 +80,8 @@ pub fn read_bytes_yielding(p: &str) -> Result<Vec<u8>, &'static str> {
     read_bytes(p)
 }
 /// Pre-carga em segundo plano: quando ninguem esta pronto para rodar, le 16 KiB por vez dos programas
-/// mais usados do HOME para o cache, assim abrir o GBA/3D nao toca mais no pendrive (BIOS trava a maquina inteira).
-const PREFETCH: [&str; 6] = ["/home/live/gba", "/home/live/f3ddemo", "/home/live/demo.gba", "/home/live/sonic.gba", "/home/live/sonic1.gba", "/home/live/xrandr"];
+/// mais usados do HOME para o cache, assim abrir o GBA nao toca mais no pendrive (BIOS trava a maquina inteira).
+const PREFETCH: [&str; 2] = ["/home/live/gba", "/home/live/xrandr"];
 struct Pf { path: &'static str, ext: Vec<Ext>, len: usize, off: usize, buf: Vec<u8> }
 #[derive(Default)] struct PfState { idx: usize, cur: Option<Pf> }
 static PF: IrqLock<PfState> = IrqLock::new(PfState { idx: 0, cur: None });
