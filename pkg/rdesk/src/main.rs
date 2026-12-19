@@ -10,6 +10,7 @@ use app_ajustes::{Ajustes, PAPEIS};
 use app_arquivos::Arquivos;
 use app_calculadora::Calculadora;
 use app_fotos::Fotos;
+use app_gba::JanelaGba;
 use app_instalador::Instalador;
 use app_notas::{Notas, ARQUIVO_PADRAO as NOTAS_ARQ};
 use app_terminal::Terminal;
@@ -30,11 +31,12 @@ const NADA: usize = 99;
 const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
-enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos), Inst(Instalador) }
+enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos), Inst(Instalador), Gba(JanelaGba) }
 impl App {
-    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Inst(a) => Some(a) } }
-    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Inst(a) => Some(a) } }
+    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::Inst(a) => Some(a) } }
+    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::Inst(a) => Some(a) } }
 }
+static mut DRENAR: bool = false; // apos rodar o gba: ignora as teclas que o jogo deixou na fila do teclado
 static mut APPS: *mut App = core::ptr::null_mut(); // um por slot do Wm; vive em memoria anonima (sao uns 50 KB)
 fn apps() -> &'static mut [App; MAX] { unsafe { &mut *(APPS as *mut [App; MAX]) } }
 
@@ -45,7 +47,7 @@ fn marca(s: &mut Option<Rect>, r: Rect) { if r.w > 0 && r.h > 0 { *s = Some(matc
 fn cheia(t: &Tela) -> Rect { rr(0, 0, t.w as i32, t.h as i32) }
 fn inter(a: [usize; 4], b: [usize; 4]) -> [usize; 4] { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]).max(a[0].max(b[0])), a[3].min(b[3]).max(a[1].max(b[1]))] }
 
-struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, sel: u32, ult: usize, dt: u32, rb: Option<(i32, i32, i32, i32)>, dr: Option<(usize, i32, i32, bool)>, gh: (i32, i32), pap: usize, solido: bool, inst: bool, sub: bool }
+struct Est { ctx: Option<(usize, i32, i32)>, acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, sel: u32, ult: usize, dt: u32, rb: Option<(i32, i32, i32, i32)>, dr: Option<(usize, i32, i32, bool)>, gh: (i32, i32), pap: usize, solido: bool, inst: bool, sub: bool }
 fn set_tema(e: &mut Est, n: usize) { e.tema = n % TEMAS.len(); e.acc = TEMAS[e.tema].1; e.claro = mistura(e.acc, 0xffffff, 90) }
 
 // ---------------------------------------------------------------- geometria do painel e dos menus
@@ -71,15 +73,12 @@ fn bit(k: usize) -> u32 { 1 << k }
 fn linhas(t: &Tela) -> usize { ((ty(t) - 12) / ICH).max(1) as usize }
 fn r_ic(t: &Tela, k: usize) -> Rect { if k == LIX { return rr(t.w as i32 - ICW - 8, ty(t) - ICH - 6, ICW, ICH) } let l = linhas(t); rr(12 + ICW * (k / l) as i32, 12 + ICH * (k % l) as i32, ICW, ICH) }
 fn ic_em(t: &Tela, x: i32, y: i32) -> Option<usize> { if r_ic(t, LIX).tem(x, y) { Some(LIX) } else { (0..desk().len()).find(|&k| r_ic(t, k).tem(x, y)) } }
-/// Le /home/live/Desktop (cria pastas e os 5 atalhos padrao na 1a vez) e ve se a lixeira tem algo.
+/// Le /home/live/Desktop (cria as pastas; sem atalhos padrao, so a Lixeira) e ve se a lixeira tem algo.
 fn carregar_desktop() {
     sys::mkdir(b"/home/live\0"); sys::mkdir(dk::PASTA); sys::mkdir(dk::LIXEIRA);
     let mut m = [0u8; 1];
-    let lido = sys::ler(dk::MARCA, &mut m); // marca '1' = patch 76 (sem Fotos): so acrescenta o Fotos; '2' = completo
-    if lido == 0 || m[0] == b'1' {
-        let mut o = [0u8; 128]; for (n, c) in dk::PADRAO.iter().copied().chain(core::iter::once(dk::FOTOS)) { if lido == 0 || n == dk::FOTOS.0 { let c_ = dk::caminho(dk::PASTA, n.as_bytes(), &mut o); sys::gravar(c_, c.as_bytes(), 0x241); } }
-        sys::gravar(dk::MARCA, b"2", 0x241);
-    }
+    let lido = sys::ler(dk::MARCA, &mut m); // marca '1' = patch 76 (sem Fotos); '2' = sem GBA; '3' = completo
+    if lido == 0 { sys::gravar(dk::MARCA, b"4", 0x241); } // 1a vez: area de trabalho so com a Lixeira (atalhos vem do Iniciar > botao direito > Enviar para a area de trabalho); marcas 1..3 = homes antigos, mantem o que ja tem
     let mut nomes = [[0u8; 48]; dk::ND]; let mut ln = [0usize; dk::ND]; let mut n = 0;
     sys::listar(dk::PASTA, |nm, dir| if !dir && n < dk::ND && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
     let mut c = 0; let mut buf = [0u8; 512];
@@ -131,7 +130,7 @@ fn selecao(t: &mut Tela, est: &Est) {
 }
 fn r_fantasma(c: (i32, i32)) -> Rect { rr(c.0 - 26, c.1 - 26, 52, 52) }
 /// Icone Oxygen do app da janela `i` (barra de tarefas).
-fn tipo_app(i: usize) -> u8 { match &apps()[i] { App::Term(_) => ic::TERMINAL, App::Arq(_) => ic::PASTA, App::Notas(_) => ic::NOTAS, App::Calc(_) => ic::CALC, App::Ajustes(_) => ic::AJUSTES, App::Foto(_) => ic::FOTOS, _ => ic::APP } }
+fn tipo_app(i: usize) -> u8 { match &apps()[i] { App::Term(_) => ic::TERMINAL, App::Arq(_) => ic::PASTA, App::Notas(_) => ic::NOTAS, App::Calc(_) => ic::CALC, App::Ajustes(_) => ic::AJUSTES, App::Foto(_) => ic::FOTOS, App::Gba(_) => ic::GBA, _ => ic::APP } }
 /// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
 fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
@@ -190,14 +189,18 @@ fn r_item(t: &Tela, k: usize) -> Rect {
     else { rr(x0 + 12, py - 64 + 30 * (k - n - 7) as i32, 136, 28) }
 }
 fn item_em(t: &Tela, est: &Est, x: i32, y: i32) -> Option<usize> { (0..nitens(est)).find(|&k| r_item(t, k).tem(x, y)) }
+fn grava_atalho(nm: &str, c: &str) { let mut o = [0u8; 128]; let p = dk::caminho(MENU_DIR, nm.as_bytes(), &mut o); sys::gravar(p, c.as_bytes(), 0x241); }
 /// Le os .desktop de /home/live/.apps (cria os apps embutidos na 1a vez) e ordena por nome.
 fn carregar_menu() {
     sys::mkdir(b"/home/live\0"); sys::mkdir(MENU_DIR);
     let (mut nomes, mut ln, mut n) = ([[0u8; 48]; NM], [0usize; NM], 0usize);
-    for volta in 0..2 {
+    for volta in 0..3 {
         n = 0; sys::listar(MENU_DIR, |nm, dir| if !dir && n < NM && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
-        if n > 0 || volta == 1 { break }
-        let mut o = [0u8; 128]; for (nm, c) in dk::PADRAO.iter().copied().chain([dk::FOTOS, dk::INSTALADOR]) { let p = dk::caminho(MENU_DIR, nm.as_bytes(), &mut o); sys::gravar(p, c.as_bytes(), 0x241); }
+        let tem_gba = (0..n).any(|k| &nomes[k][..ln[k]] == dk::GBA.0.as_bytes());
+        if volta == 2 || (n > 0 && tem_gba) { break }
+        // 1a vez: apps embutidos + GBA; home antigo (ja tem atalhos): so acrescenta GBA.desktop
+        if n == 0 { for (nm, c) in dk::PADRAO.iter().copied().chain([dk::FOTOS, dk::INSTALADOR]) { grava_atalho(nm, c) } }
+        grava_atalho(dk::GBA.0, dk::GBA.1);
     }
     let mut buf = [0u8; 512]; let mut c = 0;
     for k in 0..n {
@@ -265,7 +268,8 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h, acc) = (t.w, t.h, est.acc); let y0 = h - PH;
     t.degrade_alfa(0, y0, w, PH, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200), 170); // meio transparente: mostra o fundo por tras
     t.rect(0, y0, w, 1, mistura(acc, 0xffffff, 70));
-    if est.hi || est.menu { t.degrade_alfa(6, y0 + 2, 40, 36, 0xffffff, 0x9aa2ae, 90) }
+    if est.hi || est.menu { // brilho amarelo no hover (mais forte com o menu aberto), preso a barra
+        let salvo = t.clip(); t.recorte(inter(salvo, [0, y0, 56, h])); t.brilho(26, y0 + PH / 2, 30, 0xffd24a, if est.menu { 235 } else { 190 }); t.recorte(salvo) }
     t.icone(ic::INICIAR, 32, 10, y0 + 4); // logo radioativo do Ferrix (tools/iniciar-ferrix.png)
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let foco = wm.foco();
     for k in 0..n { // um botao por janela da area atual: so o icone, como no Windows 7
@@ -285,16 +289,30 @@ fn painel(t: &mut Tela, wm: &Wm, est: &Est) {
     t.degrade_alfa(u(rm.x), y0 + 1, 15, PH - 1, 0xffffff, 0xffffff, 40); t.rect(u(rm.x), y0 + 4, 1, PH - 8, mistura(acc, 0xffffff, 90));
 }
 
-fn realce(t: &mut Tela, r: Rect, acc: u32) { let (x, y, w, h) = (u(r.x), u(r.y), u(r.w), u(r.h)); t.degrade(x, y, w, h, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60)); let c = mistura(acc, 0xffffff, 150); t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
+fn realce(t: &mut Tela, r: Rect, acc: u32) { let (x, y, w, h) = (u(r.x), u(r.y), u(r.w), u(r.h)); t.degrade_alfa(x, y, w, h, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60), 210); let c = mistura(acc, 0xffffff, 150); t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
+const PW: i32 = 252; const PHH: i32 = 28; // menu de contexto do Iniciar (botao direito num app)
+fn r_popup(est: &Est) -> Option<Rect> { est.ctx.map(|(_, x, y)| rr(x, y, PW, PHH)) }
+fn popup(t: &mut Tela, est: &Est) {
+    let Some(r) = r_popup(est) else { return }; let (x, y, w, h) = (u(r.x), u(r.y), u(r.w), u(r.h));
+    t.degrade_alfa(x, y, w, h, est.acc, est.acc, 225); t.degrade_alfa(x + 1, y + 1, w - 2, h - 2, 0x2a3544, 0x1c2530, 220);
+    t.texto(x + 10, y + 6, "Enviar para a area de trabalho", 0xffffff);
+}
+/// Copia o .desktop do app k do menu para a area de trabalho e recarrega os icones.
+fn enviar_desktop(k: usize) {
+    let e = menu_ap()[k]; let (mut a, mut b, mut buf) = ([0u8; 128], [0u8; 128], [0u8; 512]);
+    let src = dk::caminho(MENU_DIR, e.arq(), &mut a); let l = sys::ler(src, &mut buf);
+    if l > 0 { let dst = dk::caminho(dk::PASTA, e.arq(), &mut b); sys::gravar(dst, &buf[..l], 0x241); carregar_desktop() }
+}
 /// Menu Iniciar (layout do Windows 7: apps a esquerda, atalhos e Desligar a direita) no estilo do rdesk.
 fn menu(t: &mut Tela, est: &Est) {
     let (m, n, acc) = (r_menu(t), menu_n(), est.acc); let (mx, my, mw, mh) = (u(m.x), u(m.y), u(m.w), u(m.h)); let x0 = mx + u(MWL);
-    t.rect(mx, my, mw, mh, acc); t.rect(mx + 1, my + 1, mw - 2, mh - 2, 0x222c3a);
-    t.degrade(mx + 1, my + 1, u(MWL) - 1, mh - 2, 0x2a3544, 0x1c2530);
-    t.degrade(x0, my + 1, u(MWR) - 1, mh - 2, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200)); t.rect(x0, my + 1, 1, mh - 2, mistura(acc, 0xffffff, 60));
+    // vidro como a barra e as janelas: tudo misturado com o que esta por tras (borda ~80%, corpo ~65%)
+    for (bx, by, bw, bh) in [(mx, my, mw, 1), (mx, my + mh - 1, mw, 1), (mx, my, 1, mh), (mx + mw - 1, my, 1, mh)] { t.degrade_alfa(bx, by, bw, bh, acc, acc, 200) }
+    t.degrade_alfa(mx + 1, my + 1, u(MWL) - 1, mh - 2, 0x2a3544, 0x1c2530, 165);
+    t.degrade_alfa(x0, my + 1, u(MWR) - 1, mh - 2, mistura(acc, 0x10151c, 150), mistura(acc, 0x05080c, 200), 170); t.rect(x0, my + 1, 1, mh - 2, mistura(acc, 0xffffff, 60));
     t.texto(x0 + 16, my + 16, "live", 0xffffff); t.texto(x0 + 17, my + 16, "live", 0xffffff); t.rect(x0 + 12, my + 44, u(MWR) - 24, 1, 0x4a5260);
     let rs = r_item(t, n + 3); t.rect(x0 + 12, u(rs.y) - 6, u(MWR) - 24, 1, 0x4a5260);
-    if est.sub { let r = r_item(t, n + 7); t.rect(u(r.x) - 4, u(r.y) - 4, 144, 66, acc); t.rect(u(r.x) - 3, u(r.y) - 3, 142, 64, 0x1c2530) }
+    if est.sub { let r = r_item(t, n + 7); t.degrade_alfa(u(r.x) - 4, u(r.y) - 4, 144, 66, acc, acc, 200); t.degrade_alfa(u(r.x) - 3, u(r.y) - 3, 142, 64, 0x2a3544, 0x1c2530, 190) }
     for k in 0..nitens(est) {
         let r = r_item(t, k); let (x, y, w, h) = (u(r.x), u(r.y), u(r.w), u(r.h)); let sel = est.msel == k;
         if k < n { if sel { realce(t, r, acc) } let e = menu_ap()[k]; t.icone(e.icone, 32, x + 6, y + (h - 32) / 2); t.texto(x + 48, y + (h - 16) / 2, e.nome(), 0xffffff) }
@@ -302,7 +320,7 @@ fn menu(t: &mut Tela, est: &Est) {
             if sel { realce(t, r, acc) } let j = k - n; t.texto(x + 8, y + 6, ["Pasta pessoal", "Imagens", "Lixeira", "Ajustes", "Tema:"][j], 0xffffff);
             if j == 4 { t.texto(x + 8 + 8 * 6, y + 6, TEMAS[est.tema].0, mistura(acc, 0xffffff, 170)) }
         } else {
-            if sel { realce(t, r, acc) } else { t.degrade(x, y, w, h, 0x4a5260, 0x2e343e); let c = 0x6a7280; t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
+            if sel { realce(t, r, acc) } else { t.degrade_alfa(x, y, w, h, 0x4a5260, 0x2e343e, 150); let c = 0x6a7280; t.rect(x, y, w, 1, c); t.rect(x, y + h - 1, w, 1, c); t.rect(x, y, 1, h, c); t.rect(x + w - 1, y, 1, h, c) }
             let s = if k == n + 5 { "Desligar" } else if k == n + 6 { ">" } else { ["Reiniciar", "Sair do rdesk"][k - n - 7] };
             t.texto(x + (w - s.len() * 8) / 2, y + (h - 16) / 2, s, 0xffffff);
         }
@@ -323,7 +341,7 @@ fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
     if !est.inst { icones(t, est); selecao(t, est) } // modo instalador: so o wallpaper + a janela
     for &i in wm.ordem() { if wm.visivel(i) { janela(t, i, wm, est) } }
     if !est.inst { painel(t, wm, est) }
-    if est.menu && !est.inst { menu(t, est) }
+    if est.menu && !est.inst { menu(t, est); popup(t, est) }
     if let Some(s) = est.tab { seletor(t, wm, s, est) }
 }
 
@@ -356,8 +374,9 @@ fn novo_app(tipo: usize, arquivo: Option<&[u8]>, est: &Est) -> App {
         2 => App::Notas(Notas::abrir(arquivo.unwrap_or(NOTAS_ARQ))),
         3 => App::Calc(Calculadora::nova()),
         5 => App::Arq(Arquivos::em("/home/live/.Trash")),
-        6 => match arquivo { Some(c) => App::Foto(Fotos::abrir(c)), None => App::Foto(Fotos::pasta(b"/home/live")) },
+        6 => match arquivo { Some(c) => App::Foto(Fotos::abrir(c)), None => App::Foto(Fotos::novo()) },
         7 => App::Inst(Instalador::novo()),
+        8 => App::Gba(JanelaGba::novo()),
         _ => App::Ajustes(Ajustes::novo(est.pap, est.solido)),
     }
 }
@@ -389,7 +408,13 @@ fn aplicar(ef: Efeito, wm: &mut Wm, est: &mut Est, t: &Tela, i: usize, suj: &mut
         Efeito::Nada => {}
         Efeito::Mudou => marca(suj, wm.w[i].r),
         Efeito::AbrirNotas(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 2, Some(&p[..n])); marca(suj, cheia(t)) }
-        Efeito::AbrirFoto(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 6, Some(&p[..n])); marca(suj, cheia(t)) }
+        Efeito::AbrirFoto(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1;
+            let vazio = (0..MAX).find(|&j| wm.w[j].vivo && matches!(&apps()[j], App::Foto(f) if f.esta_vazio())); // Fotos aberto sem imagem: carrega nele
+            if let Some(j) = vazio { apps()[j] = novo_app(6, Some(&p[..n]), est); wm.focar(j) } else { abrir_app(wm, est, 6, Some(&p[..n])); } marca(suj, cheia(t)) }
+        Efeito::AbrirRom(p) => { // roda `gba CAMINHO` em tela cheia (o shell espera ate sair); depois redesenha tudo e descarta as teclas do jogo
+            let n = p.iter().position(|&c| c == 0).unwrap_or(127).min(123); let mut l = [0u8; 128]; l[..4].copy_from_slice(b"gba "); l[4..4 + n].copy_from_slice(&p[..n]);
+            let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..4 + n], &mut o); marca(suj, cheia(t)) }
+        Efeito::AbrirArquivos => { abrir_app(wm, est, 1, None); marca(suj, cheia(t)) }
         Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, k); gravar_papel(est); marca(suj, cheia(t)) }
         Efeito::Solido(v) => { est.solido = v; gravar_papel(est); marca(suj, cheia(t)) }
         Efeito::Reiniciar => sys::reboot(0x0123_4567),
@@ -433,7 +458,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
     let (ke, me) = (sys::open(b"/dev/input/event0\0", 0), sys::open(b"/dev/input/event1\0", 0));
     let mut p = [PollFd { fd: ke, ev: 1, rev: 0 }, PollFd { fd: me, ev: 1, rev: 0 }];
     let mut wm = Wm::novo(Rect { x: 0, y: 0, w: t.w as i32, h: (t.h - PH) as i32 });
-    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, sel: 0, ult: NADA, dt: 0, rb: None, dr: None, gh: (0, 0), pap: 0, solido: false, inst: false, sub: false };
+    let mut est = Est { ctx: None, acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, sel: 0, ult: NADA, dt: 0, rb: None, dr: None, gh: (0, 0), pap: 0, solido: false, inst: false, sub: false };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 4 });
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
     carregar_fundo(&t, est.pap); carregar_desktop(); carregar_menu();
@@ -457,6 +482,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
         if p[0].rev & 1 != 0 {
             let (mut ev, mut ne) = ([(0u16, 0i32); 16], 0usize);
             eventos(ke, |ty, cd, v| if ty == 1 && ne < 16 { ev[ne] = (cd, v); ne += 1 });
+            if unsafe { DRENAR } { unsafe { DRENAR = false } ne = 0 }
             for &(cd, v) in &ev[..ne] {
                 match cd {
                     29 | 97 => { ctrl = v != 0; continue }
@@ -526,11 +552,12 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
         }
         // mouse
         if p[1].rev & 1 != 0 {
-            let (mut dx, mut dy, mut ax, mut ay, mut press, mut solta, mut roda) = (0i32, 0i32, -1i32, -1i32, false, false, 0i32);
+            let (mut dx, mut dy, mut ax, mut ay, mut press, mut solta, mut roda, mut dpress) = (0i32, 0i32, -1i32, -1i32, false, false, 0i32, false);
             eventos(me, |ty, cd, v| match (ty, cd) {
                 (2, 0) => dx += v, (2, 1) => dy += v, (2, 8) => roda += v,
                 (3, 0) => ax = v, (3, 1) => ay = v, // mouse absoluto (QEMU): 0..65535
                 (1, 0x110) => if v == 1 { press = true } else if v == 0 { solta = true },
+                (1, 0x111) => if v == 1 { dpress = true },
                 _ => {}
             });
             if ax >= 0 { mx = (ax as usize * (t.w - 1) / 65535).min(t.w - 1) }
@@ -552,10 +579,13 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                             let ef = evento_app(i, |a| a.clique(cx - r.x - 2, cy - r.y - TH, cw, ch)); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj); marca(&mut suj, cheia(&t))
                         },
                     }
+                } else if est.menu && est.ctx.is_some() { // popup aberto: clicar nele envia; clicar fora so fecha o popup
+                    let k = est.ctx.map_or(0, |c| c.0); let dentro = r_popup(&est).map_or(false, |r| r.tem(cx, cy)); est.ctx = None;
+                    if dentro { est.menu = false; enviar_desktop(k) } marca(&mut suj, cheia(&t))
                 } else if est.menu {
                     let k = item_em(&t, &est, cx, cy); est.menu = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t));
                     if let Some(k) = k { acao(k, &mut wm, &mut est, &t, &mut suj) }
-                } else if iniciar_em(&t, cx, cy) { est.menu = true; est.msel = NADA; est.sub = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)) }
+                } else if iniciar_em(&t, cx, cy) { est.menu = true; est.ctx = None; est.msel = NADA; est.sub = false; marca(&mut suj, r_menu(&t)); marca(&mut suj, r_iniciar(&t)) }
                 else if let Some(i) = tarefa_em(&t, &wm, cx, cy) { // lista do painel: foca; clicar na que ja tem foco minimiza
                     if wm.foco() == Some(i) { wm.minimizar(i) } else { wm.focar(i) } marca(&mut suj, cheia(&t))
                 }
@@ -600,6 +630,9 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                     if r_ic(&t, LIX).tem(cx, cy) { jogar_fora(est.sel & !bit(LIX)); est.sel = 0 } marca(&mut suj, cheia(&t))
                 }
             }
+            if dpress { // botao direito: num app do menu Iniciar abre "Enviar para a area de trabalho"; em qualquer outro lugar fecha o popup
+                if est.menu { match item_em(&t, &est, cx, cy) { Some(k) if k < menu_n() => { est.ctx = Some((k, cx.min(t.w as i32 - PW), cy.min((t.h - PH) as i32 - PHH))) } _ => est.ctx = None } marca(&mut suj, cheia(&t)) }
+            }
             if roda != 0 {
                 if r_vol(&t).tem(cx, cy) { sys::gravar(b"/proc/volume\0", if roda > 0 { b"up\n" } else { b"down\n" }, 1); if bandeja(&mut est.bj) { marca(&mut suj, r_painel(&t)) } }
                 else if let Alvo::Corpo(i) = wm.alvo(cx, cy) {
@@ -615,5 +648,6 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
         }
         if let Some(d) = suj.take() { refazer(&mut t, &wm, &est, d, (ox, oy), (mx, my)) }
         else if (mx, my) != (ox, oy) { t.apagar_cursor(ox, oy); t.cursor(mx, my) }
+        else if est.inst { t.cursor(mx, my) } // instalando: refaz a seta a cada volta (idempotente), nunca fica sem cursor
     }
 }

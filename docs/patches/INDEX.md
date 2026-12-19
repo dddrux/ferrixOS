@@ -90,3 +90,10 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 | 91 | rdesk: botoes de apps nao focados na barra de tarefas sem degrade/borda (so o icone) | `docs/patches/91-barra-sem-degrade-nao-focado.md` |
 | 92 | login: mouse absoluto (vmmouse) no modo teste | `docs/patches/92-login-mouse-absoluto.md` |
 | 93 | boot padrao verbose: banner e unidades "Starting/Started" na tela | `docs/patches/93-boot-verbose-padrao.md` |
+| 94 | GBA: icone recortado do PNG no .desktop, menu Iniciar e Desktop | `docs/patches/94-gba-icone.md` |
+| 95 | rdesk: menu Iniciar translucido como a barra e as janelas | `docs/patches/95-menu-iniciar-vidro.md` |
+| 96 | instalador: mouse nao some durante a copia (entrega de entrada a cada 64 KiB) | `docs/patches/96-instalador-mouse.md` |
+| 97 | Fotos: abre vazio, barra de ferramentas estilo IrfanView (Oxygen) | `docs/patches/97-fotos-vazio-barra.md` |
+| 98 | Iniciar: brilho amarelo no hover no lugar do quadrado translucido | `docs/patches/98-iniciar-brilho-amarelo.md` |
+| 99 | GBA: janela no rdesk (Abrir ROM...) e duplo clique numa .gba roda o emulador | `docs/patches/99-gba-janela-rom.md` |
+| 100 | Desktop so com a Lixeira por padrao; Iniciar > botao direito > Enviar para a area de trabalho | `docs/patches/100-desktop-so-lixeira-enviar.md` |

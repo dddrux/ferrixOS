@@ -44,6 +44,14 @@ impl Tela {
         for r in 0..h { let j = y + r; if j < y0 || j >= y1 { continue } let c = mistura(a, b, r * 256 / h.max(1));
             for i in x.max(x0)..(x + w).min(x1) { let o = unsafe { *self.buf.add(j * self.w + i) }; self.ponto(i, j, mistura(o, c, alfa)) } }
     }
+    /// Brilho circular (estilo Windows 7): mistura `cor` com o back buffer, mais forte no centro e some na borda (`forca` 0..256 no centro).
+    pub fn brilho(&mut self, cx: usize, cy: usize, r: usize, cor: u32, forca: usize) {
+        let [x0, y0, x1, y1] = self.clip; let r2 = (r * r) as i64;
+        for j in cy.saturating_sub(r).max(y0)..(cy + r + 1).min(y1) { for i in cx.saturating_sub(r).max(x0)..(cx + r + 1).min(x1) {
+            let (dx, dy) = (i as i64 - cx as i64, j as i64 - cy as i64); let d2 = dx * dx + dy * dy; if d2 >= r2 { continue }
+            let f = 256 - (d2 * 256 / r2) as usize; let a = forca * f / 256 * f / 256; // queda quadratica: miolo forte, borda suave
+            let o = unsafe { *self.buf.add(j * self.w + i) }; self.ponto(i, j, mistura(o, cor, a)) } }
+    }
     /// Icone Oxygen `id` (ver `icones::ids`) com transparencia, numa caixa de `lado` x `lado` em (x, y); se o tamanho exato nao existir usa o mais proximo, centralizado.
     pub fn icone(&mut self, id: u8, lado: usize, x: usize, y: usize) {
         let Some(ic) = icones::achar(id, lado) else { return };

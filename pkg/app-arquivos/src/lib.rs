@@ -77,7 +77,7 @@ impl Aplicativo for Arquivos {
         if j >= a.n { return Efeito::Nada }
         if a.dir[j] { if a.entrar(j) { self.listar() } return Efeito::Mudou }
         let mut p = [0u8; 128];
-        if a.caminho_de(j, &mut p) == 0 { Efeito::Nada } else if libferrix::imagem::eh_imagem(&p[..p.iter().position(|&c| c == 0).unwrap_or(127)]) { Efeito::AbrirFoto(p) } else { Efeito::AbrirNotas(p) }
+        if a.caminho_de(j, &mut p) == 0 { Efeito::Nada } else if { let n = p.iter().position(|&c| c == 0).unwrap_or(127); n > 4 && p[n - 4..n].eq_ignore_ascii_case(b".gba") } { Efeito::AbrirRom(p) } else if libferrix::imagem::eh_imagem(&p[..p.iter().position(|&c| c == 0).unwrap_or(127)]) { Efeito::AbrirFoto(p) } else { Efeito::AbrirNotas(p) }
     }
     fn roda(&mut self, sobe: bool) -> Efeito {
         let a = &mut self.a;

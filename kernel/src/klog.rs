@@ -69,8 +69,8 @@ pub fn attach() -> Result<alloc::string::String, &'static str> {
     let parts = fat::mbr_parts(bios::boot_sector()).ok_or("sem tabela de particoes (imagem antiga? rode make e grave de novo)")?;
     let mut sec = [0u8; 512];
     let (mut found, mut part_lba) = (None, 0u64);
-    // imagens antigas listam o log na MBR; nas novas ele fica fora dela, no setor 4096
-    for lba in parts.iter().filter(|p| p.kind == 0x0E || p.kind == 0x06).map(|p| p.lba as u64).chain([4096]) {
+    // imagens antigas listam o log na MBR; nas novas ele fica fora dela, no setor kcore::datapack::PART_LBA (4096 nas antigas)
+    for lba in parts.iter().filter(|p| p.kind == 0x0E || p.kind == 0x06).map(|p| p.lba as u64).chain([kcore::datapack::PART_LBA as u64, 4096]) {
         rd(drive, lba, &mut sec)?;
         if let Some(b) = Bpb::parse(&sec) { found = Some(b); part_lba = lba; break }
     }

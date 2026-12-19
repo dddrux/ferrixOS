@@ -11,7 +11,7 @@ fn max_kernel_sectors() -> usize {
 }
 const MAX_PACK: usize = 0x8000;         // reserva do kernel.ld
 // Particao 1 (FAT16, rotulo FERRIXLOG) com LOG.TXT pre-alocado e contiguo: o kernel grava nele por INT 13h (kernel/src/klog.rs).
-const PART_LBA: u32 = 4096;             // 2 MiB: kernel (setores 1..) + pacote de dados (rx, rdesk) cabem antes
+const PART_LBA: u32 = kcore::datapack::PART_LBA; // 4 MiB: kernel + pacote de dados (rdesk, wall.jpg, firmware, .ko) cabem antes
 const PART_SECTORS: u32 = 32768;        // 16 MiB: 8167 clusters => FAT16 valido
 const SPC: u32 = 4;
 const RESERVED: u32 = 4;

@@ -41,19 +41,18 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     let mut pos = POS.load(SeqCst);
     if pos < blocos {
         let mut v = alloc::vec![0u8; BLOCO as usize * 512];
-        for _ in 0..4 {
+        for _ in 0..2 { // 2 x 64 KiB por chamada, entregando mouse/teclado depois de cada um (a BIOS roda com IRQs mascaradas: bytes do PS/2 se perdiam e o mouse sumia)
             if pos >= blocos { break }
             let ini = (pos * BLOCO).max(1);
             let n = ((pos + 1) * BLOCO).min(home) - ini;
             let v = &mut v[..n as usize * 512];
             if bios::read(src, ini as u64, v).is_err() || bios::write(dst, ini as u64, v).is_err() { return -5 }
             pos += 1;
+            let on = crate::arch::irq_save();
+            for _ in 0..8 { crate::input::service(); }
+            crate::arch::irq_restore(on);
         }
         POS.store(pos, SeqCst);
-        // entrega o que o teclado/mouse mandaram enquanto a BIOS trabalhava
-        let on = crate::arch::irq_save();
-        for _ in 0..8 { crate::input::service(); }
-        crate::arch::irq_restore(on);
         return (pos as u64 * 70 / blocos as u64) as i32;
     }
     let n = ((livre * pct / 100) as u32) & !7;

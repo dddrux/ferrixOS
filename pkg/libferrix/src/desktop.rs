@@ -18,11 +18,11 @@ pub fn icone_idx(n: &[u8]) -> u8 {
     use crate::icones::ids as i;
     match n { b"terminal" | b"utilities-terminal" => i::TERMINAL, b"folder" | b"system-file-manager" => i::PASTA, b"notes" | b"text-editor" | b"accessories-text-editor" => i::NOTAS,
         b"calculator" | b"accessories-calculator" => i::CALC, b"settings" | b"preferences-system" => i::AJUSTES, b"image" | b"image-x-generic" | b"photos" => i::FOTOS,
-        b"user-trash" | b"trash" => i::LIXEIRA, _ => i::APP }
+        b"user-trash" | b"trash" => i::LIXEIRA, b"gba" | b"mgba" | b"gba-emulator" => i::GBA, _ => i::APP }
 }
 /// Tipo de app embutido (0..=4) de um `Exec=rdesk:NOME`.
 pub fn app_de_exec(e: &[u8]) -> Option<usize> {
-    match e { b"rdesk:terminal" => Some(0), b"rdesk:arquivos" => Some(1), b"rdesk:notas" => Some(2), b"rdesk:calculadora" => Some(3), b"rdesk:ajustes" => Some(4), b"rdesk:fotos" => Some(6), b"rdesk:instalador" => Some(7), _ => None }
+    match e { b"rdesk:terminal" => Some(0), b"rdesk:arquivos" => Some(1), b"rdesk:notas" => Some(2), b"rdesk:calculadora" => Some(3), b"rdesk:ajustes" => Some(4), b"rdesk:fotos" => Some(6), b"rdesk:gba" | b"gba" => Some(8), b"rdesk:instalador" => Some(7), _ => None }
 }
 fn copia(o: &mut [u8], v: &[u8]) -> u8 { let n = v.len().min(o.len()); o[..n].copy_from_slice(&v[..n]); n as u8 }
 fn corta(mut v: &[u8]) -> &[u8] { while let [r @ .., b' ' | b'\r' | b'\t'] = v { v = r } while let [b' ' | b'\t', r @ ..] = v { v = r } v }
@@ -55,6 +55,8 @@ pub fn termina_desktop(n: &[u8]) -> bool { n.len() > 8 && &n[n.len() - 8..] == b
 /// Atalhos criados na primeira vez: (arquivo, conteudo).
 pub const FOTOS: (&str, &str) = ("Fotos.desktop", "[Desktop Entry]\nType=Application\nName=Fotos\nExec=rdesk:fotos\nIcon=image\n");
 pub const INSTALADOR: (&str, &str) = ("Instalar Ferrix.desktop", "[Desktop Entry]\nType=Application\nName=Instalar Ferrix\nExec=rdesk:instalador\nIcon=system-software-install\n");
+/// Atalho do emulador (icone proprio recortado de tools/gba.png). Criado tambem em homes antigos (rdesk::carregar_menu).
+pub const GBA: (&str, &str) = ("GBA.desktop", "[Desktop Entry]\nType=Application\nName=GBA\nComment=Emulador de Game Boy Advance\nExec=rdesk:gba\nIcon=gba\n");
 pub const PADRAO: [(&str, &str); 5] = [
     ("Terminal.desktop", "[Desktop Entry]\nType=Application\nName=Terminal\nExec=rdesk:terminal\nIcon=terminal\n"),
     ("Arquivos.desktop", "[Desktop Entry]\nType=Application\nName=Arquivos\nExec=rdesk:arquivos\nIcon=folder\n"),
@@ -74,6 +76,7 @@ pub fn entre(x0: i32, y0: i32, x1: i32, y1: i32) -> (i32, i32, i32, i32) { (x0.m
         assert!(parse(b"[Desktop Entry]\nName=a\nExec=b\nHidden=true\n", b"x").is_none()) }
     #[test] fn exec_externo() { let e = parse(b"[Desktop Entry]\nName=Ls\nExec=ls /home\n", b"ls.desktop").unwrap(); assert_eq!(app_de_exec(e.exec()), None); assert_eq!(e.icone, 5) }
     #[test] fn padroes_validos() { for (n, c) in PADRAO.iter().copied().chain(core::iter::once(FOTOS)) { let e = parse(c.as_bytes(), n.as_bytes()).unwrap(); assert!(app_de_exec(e.exec()).is_some()); assert!(termina_desktop(n.as_bytes())) } }
+    #[test] fn atalho_gba() { let e = parse(GBA.1.as_bytes(), GBA.0.as_bytes()).unwrap(); assert_eq!(e.icone, 19); assert_eq!(app_de_exec(e.exec()), Some(8)); assert_eq!(icone_idx(b"mgba"), 19); assert!(termina_desktop(GBA.0.as_bytes())) }
     #[test] fn caminhos() { let mut o = [0u8; 128]; assert_eq!(caminho(PASTA, b"a.desktop", &mut o), b"/home/live/Desktop/a.desktop\0"); assert!(!termina_desktop(b".desktop")) }
     #[test] fn retangulos() { assert!(cruza((0, 0, 10, 10), (9, 9, 5, 5))); assert!(!cruza((0, 0, 10, 10), (10, 0, 5, 5))); assert_eq!(entre(5, 8, 2, 3), (2, 3, 4, 6)) }
 }

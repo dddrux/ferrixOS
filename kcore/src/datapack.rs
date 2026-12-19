@@ -5,7 +5,9 @@ pub const MAGIC: &[u8; 4] = b"FXDT";
 /// Setor (LBA) onde o pacote comeca: depois do maior kernel possivel (modo alto: 1 + 3327 setores, ~1,6 MiB; modo baixo usa so 1144) e antes da particao 1 (LBA 4096).
 pub const LBA: u64 = 3328;
 /// Setores reservados ate a particao 1 (384 KiB).
-pub const MAX_SECTORS: usize = 4096 - LBA as usize;
+/// Setor onde comeca a particao unica (FAT16 + HOME): 4 MiB. O pacote de dados ocupa LBA..PART_LBA (~2,4 MiB).
+pub const PART_LBA: u32 = 8192;
+pub const MAX_SECTORS: usize = PART_LBA as usize - LBA as usize;
 const HDR: usize = 12;
 /// Monta o pacote (usado pelo mkimage). `Err` se nome longo ou se passar de `MAX_SECTORS`.
 pub fn build(items: &[(&str, &[u8])]) -> Result<Vec<u8>, &'static str> {

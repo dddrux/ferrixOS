@@ -15,6 +15,10 @@ pub enum Efeito {
     AbrirNotas([u8; 128]),
     /// abrir o Fotos com esta imagem (caminho terminado em 0)
     AbrirFoto([u8; 128]),
+    /// abrir o gerenciador de Arquivos (ex.: botao Abrir do Fotos)
+    AbrirArquivos,
+    /// rodar o emulador com esta ROM (caminho terminado em 0)
+    AbrirRom([u8; 128]),
     /// Ajustes: papel de parede escolhido (indice)
     Papel(usize),
     /// Ajustes: alterna cor solida / degrade
