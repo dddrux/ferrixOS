@@ -106,3 +106,11 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 - P01 (VIS): tearing/QEMU 1280x720 (fb.rs dispi_pages, flip; desenho.c blit). fb.rs so passou cargo check com stubs; kernel NAO compilado/testado.
 - 0.3.14: app Arquivos: coluna Tamanho + barra de rolagem; ordenar (F3: nome/tamanho/tipo, pastas antes); busca incremental (digite o comeco do nome); historico Alt+Setas e botao voltar; Ctrl+H mostra ocultos (padrao: escondidos); Ctrl+A. Logica em `pkg/arquivos/src/fmlogic.h` (teste: `tests/fmlogic_test.c`). Sem data de modificacao: o stat do kernel nao devolve mtime. (VIS)
 - 0.3.26: janela do QEMU encolhe e cresce de 800x600 a 1280x720 (`zoom-to-fit=on` no gtk: com `off` o gtk travava o minimo; `kcore::edid::fit_win`); mouse absoluto via vmmouse (`-machine vmport=on`, `input.rs` vm_enable/vm_drain -> EV_ABS, rx `abs_apply`): ponteiro do hospedeiro = ponteiro do Ferrix, sem Ctrl+Alt+G. Hardware real/sem vmport: PS/2 relativo como antes. NAO testado no QEMU. (VIS)
+
+- P64 (universal): `kcore::hwdb` + `lshw [-s]` (perfil HP 2133 x genérico, lacunas de driver); instalador `.epe` (`epe install|list|remove`, duplo clique, `tools/mkepe.py`); `docs/SKILL.md`; `tools/patch.py` acumula em `patch-acumulativo-00.zip`. Plano P65–P74 em `docs/PLANO-UNIVERSAL.md`. Kernel NÃO compilado aqui.
+
+- P65: build corrigido (kernel.ld relativo + guarda `target/.ferrix-root`); `syscall_ext.rs` (futex, getrandom, _llseek, time64...) para binários Rust/musl. Type-check no PC ok; NAO compilado i686 nem testado no hardware.
+
+- P65b: `kcore::uhci` (testado) + `kernel/src/uhci.rs` (enumeração) + `discos::hotplug_idle`. Sem bulk/HID/OHCI ainda. NAO compilado i686.
+
+- P65c: pendrive via UHCI (drives 0xC0+) em `uhci.rs`; `discos.rs` despacha por faixa. NAO compilado i686/testado.

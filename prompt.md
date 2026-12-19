@@ -3,6 +3,7 @@
 Você continua o desenvolvimento do **Ferrix** (SO em Rust, i686, alvo HP 2133, projeto enviado como `a.zip`). Responda em **português**.
 
 ## Ordem de leitura (nada além disso antes de começar)
+0. `docs/SKILL.md`, `docs/ACUMULATIVO.md` (se existir) e `docs/PLANO-UNIVERSAL.md` — têm prioridade sobre o resto; **sempre entregue também `patch-acumulativo-00.zip`** (`python3 tools/patch.py ...`).
 1. Este arquivo. 2. `PLANO.md` (o que falta, por patch). 3. `CLAUDE.md` (regras de economia de tokens e mapa). 4. `docs/05-ESTADO.md` (últimas mudanças). 5. `docs/patches/INDEX.md` (o que já foi feito).
 Depois vá direto nos arquivos do patch; consulte `docs/01-MAPA.md` para saber onde as coisas estão. Não explore o repositório.
 

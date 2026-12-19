@@ -68,3 +68,7 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 - 61 — HP 2133: vsync so em area suja grande (menos CPU no mouse/hover)
 - 62 — visual: sem sublinhados azuis, Personalizar, cantos suaves, arrasto rapido, icones BeOS
 - 63 — teste.sh: QEMU 1280x720 redimensionavel, desktop acompanha a janela
+- 64 — base universal: hwdb/lshw, instalador .epe (duplo clique), docs/SKILL.md, tools/patch.py + patch-acumulativo-00
+| 65 | Build: linker script relativo + guarda de cache; syscalls Rust/musl (futex, getrandom, time64...) | `docs/patches/65-build-syscalls-rust.md` |
+| 66 (65b) | UHCI: enumeração LS/FS + hotplug no laço ocioso | `docs/patches/66-uhci-hotplug.md` |
+| 67 (65c) | Pendrive USB 1.1 sobre UHCI (Bulk-Only/SCSI), drives 0xC0+ | `docs/patches/67-uhci-pendrive.md` |

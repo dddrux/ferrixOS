@@ -1,5 +1,5 @@
 //! ABI de syscalls do Linux i386 (`int 0x80`: eax = numero, args em ebx ecx edx esi edi ebp, retorno em eax, erro = -errno).
-//! Processos, memoria, arquivos (fd.rs), poll/select e sockets AF_UNIX. Ainda sem: sinais, epoll, futex.
+//! Processos, memoria, arquivos (fd.rs), poll/select e sockets AF_UNIX. Extras para Rust/musl em syscall_ext.rs (futex, getrandom, time64...). Ainda sem: sinais, epoll.
 use crate::{kprintln, paging::{Kind, Shm}, task::{self, UFrame}};
 use alloc::{string::String, sync::Arc, vec::Vec};
 
@@ -15,7 +15,7 @@ pub fn uread(p: u32, n: u32) -> Result<alloc::vec::Vec<u8>, i32> {
     b.resize(n as usize, 0);
     if a.get().read(p, &mut b) { Ok(b) } else { Err(EFAULT) }
 }
-fn user_str(p: u32) -> Result<String, i32> {
+pub fn user_str(p: u32) -> Result<String, i32> {
     let a = task::cur().aspace.clone().ok_or(EFAULT)?;
     if p < crate::paging::USER_LO || p >= crate::paging::USER_HI { return Err(EFAULT) }
     let b = a.get().read_cstr(p, 4095).ok_or(EFAULT)?;
@@ -136,12 +136,12 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         122 => sys_uname(a),
         243 => match me.aspace.clone() { Some(x) => match task::tls_from_user(x.get(), a) { Ok(dsc) => { me.tls = dsc; crate::gdt::set_tls(dsc); 0 } Err(e) => e }, None => EFAULT },
         258 => { me.clear_tid = a; me.tid as i32 }
-        174 | 175 | 119 | 186 | 191 => 0,                                         // sigaction/sigprocmask/sigreturn/sigaltstack/ugetrlimit: aceita e ignora (sem entrega de sinais ainda)
+        174 | 175 | 119 | 186 => 0,                                         // sigaction/sigprocmask/sigreturn/sigaltstack: aceita e ignora (sem entrega de sinais ainda)
         // kill: so o proprio dono (ou root) pode sinalizar; sinal 0 so testa existencia/permissao (antes matava o processo).
         37 => { let sg = b as i32 & 0x7F; match task::uid_of(a) { None => ESRCH,
             Some(u) if !kcore::perm::can_signal(me.uid, u) => { crate::klog::event("seguranca", format_args!("kill negado: uid={} pid={} dono={}", me.uid, a, u)); -1 }
             Some(_) => if sg == 0 { 0 } else if a == me.tgid { task::exit_task(sg, true) } else if task::kill_group(a, 128 + sg) { 0 } else { ESRCH } } },
-        n => { kprintln!("[{}] syscall {} nao implementada", me.tid, n); ENOSYS }
+        n => match crate::syscall_ext::dispatch(n, a, b, c, d, e) { Some(r) => r, None => { kprintln!("[{}] syscall {} nao implementada", me.tid, n); ENOSYS } },
     };
     f.tf.eax = r as u32;
 }

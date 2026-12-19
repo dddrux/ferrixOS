@@ -6,7 +6,7 @@ extern crate alloc;
 
 mod home;
 mod discos;
-mod usb;
+mod usb; mod uhci;
 mod arch;
 mod bios;
 mod console;
@@ -25,7 +25,7 @@ mod rtc;
 mod som;
 mod shell;
 mod tty;
-mod fpk;
+mod fpk; mod epe; mod hwprofile;
 mod f3dbench;
 mod power;
 mod accel; mod bochs;
@@ -43,7 +43,7 @@ mod usock;
 mod mem;
 mod net;
 mod paging;
-mod syscall;
+mod syscall; mod syscall_ext;
 mod task;
 mod pic;
 mod pit;
@@ -155,7 +155,7 @@ fn failed(n: &str, e: &str) {
 }
 
 /// Resumo do boot em estilo systemd (so o que de fato aconteceu: autoteste e modulos carregados).
-fn boot_report(st: (u32, u32)) {
+fn boot_report(_st: (u32, u32)) {
     let ok = |m: &str| { console::set_color(7); kprint!("[ "); console::set_color(10); kprint!(" OK "); console::set_color(7); kprintln!(" ] {}", m) };
     let bad = |m: &str| { console::set_color(7); kprint!("[ "); console::set_color(12); kprint!("FAILED"); console::set_color(7); kprintln!(" ] {}", m) };
     kprintln!();

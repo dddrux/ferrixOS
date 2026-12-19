@@ -34,7 +34,7 @@ static BOOT: IrqLock<BootInfo> = IrqLock::new(BootInfo { cmdline: String::new(),
 pub fn set_boot(b: BootInfo) { BOOT.lock(|x| *x = b) }
 pub fn boot() -> BootInfo { BOOT.lock(|x| x.clone()) }
 
-pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "somteste", "echo", "exit", "fpk", "pkg", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
+pub const COMMANDS: &[&str] = &["cat", "cd", "clear", "cp", "date", "ntp", "dhcp", "diag", "dmesg", "somteste", "echo", "exit", "fpk", "pkg", "epe", "lshw", "ventoinha", "acpi", "accel", "f3dbench", "init", "runlevel", "telinit", "free", "halt", "help", "history", "hostname", "id", "ifconfig", "loadkeys", "log", "logout", "ls", "lscpu", "lsmod", "lspci", "mkdir", "mv", "neofetch", "nslookup", "ping", "poweroff", "ps", "pwd", "reboot", "rm", "shutdown", "sleep", "sudo", "top", "startx", "touch", "tty", "uname", "uptime", "usertest", "version", "whoami", "wifi", "wallpaper", "view", "browse"];
 
 pub struct Session { pub uid: u32, pub user: String, pub home: String, pub cwd: String, pub tty: usize, pub hist: Vec<String> }
 #[derive(PartialEq, Eq)] pub enum Flow { Continue, Logout }
@@ -115,6 +115,8 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
         "ventoinha" => crate::power::run(s.uid, &args),
         "acpi" => crate::power::acpi_cmd(),
         "fpk" | "pkg" => crate::fpk::run(s.uid, &s.cwd, &args),
+        "epe" => crate::epe::run(&s.cwd, &args),
+        "lshw" => crate::hwprofile::lshw(args.first() == Some(&"-s")),
         "runlevel" => tprintln!("{}", crate::tty::runlevel()),
         "init" | "telinit" => match args.first().copied() {
             _ if s.uid != 0 => tprintln!("{}: precisa de root (use sudo)", cmd),

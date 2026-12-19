@@ -1,6 +1,6 @@
 # PLANO — Ferrix: o que falta depois do P20
 
-**Próximos:** qualidade/velocidade/GBA em `docs/PLANO-QUALIDADE.md` (patches q01–q05).
+**Plano universal (P64–P74, hardware genérico, USB, Rustcraft, 3D, estabilidade): `docs/PLANO-UNIVERSAL.md`.** **Próximos:** qualidade/velocidade/GBA em `docs/PLANO-QUALIDADE.md` (patches q01–q05).
 
 Esta lista só tem o que **falta**. Ao terminar um patch: apague a seção dele daqui, escreva `docs/patches/NN-nome.md`
 (modelo em `docs/patches/_MODELO.md`) e acrescente uma linha em `docs/patches/INDEX.md`. Regras completas em `prompt.md`.

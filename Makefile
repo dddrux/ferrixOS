@@ -5,8 +5,12 @@ BUILDSTD = -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compile
 # cargos novos exigem -Zjson-target-spec para targets .json; os antigos nao conhecem a flag
 BUILDSTD += $(shell RUSTC_BOOTSTRAP=1 cargo -Z help 2>/dev/null | grep -q json-target-spec && echo -Zjson-target-spec)
 OUT     = out
+# P65: se o projeto mudou de pasta (copiado/movido junto com o target/), o cache do build ficaria apontando para o caminho antigo
+# ("cannot open linker script file ..."): limpa so o cache do alvo i686 (o do host fica). Uma vez por mudanca de pasta.
+_STALE := $(shell [ "$$(cat target/.ferrix-root 2>/dev/null)" = "$(CURDIR)" ] || { rm -rf target/i686-ferrix; mkdir -p target; echo "$(CURDIR)" > target/.ferrix-root; echo limpo; })
+$(if $(_STALE),$(info [ferrix] pasta do projeto mudou: cache do alvo i686 recriado (1x)))
 # fim maximo (fisico) do kernel + reserva de modulos: o boot le em modo real a partir de 0x10000. Fonte unica: repassado ao mkimage (FERRIX_KLIMIT). Maximo aceito: 0x9F000.
-KLIMIT ?= 0x9E000
+KLIMIT ?= 0x9F000
 REL     = target/i686-ferrix/release
 
 all: $(OUT)/ferrix.img

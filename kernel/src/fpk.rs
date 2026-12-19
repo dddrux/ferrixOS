@@ -7,7 +7,7 @@ use kcore::pkgmgr::{self as pm, Dep, Fs, Meta};
 
 const CFG: &str = "/etc/pkg/repo";
 
-struct VfsFs;
+pub(crate) struct VfsFs;
 impl Fs for VfsFs {
     fn read(&self, p: &str) -> Result<Vec<u8>, &'static str> { vfs::read_bytes(p) }
     fn write(&mut self, p: &str, d: &[u8]) -> Result<(), &'static str> { vfs::write_bytes(p, d, false) }

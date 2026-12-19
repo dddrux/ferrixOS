@@ -1,10 +1,10 @@
 // P16: associacoes "Abrir com" (parte pura, sem syscalls: testada no PC por tests/assoc_test.c).
 // Formato dos arquivos /etc/abrir-com (sistema) e /home/live/.config/abrir-com (usuario): uma linha `ext=app`; `#` comenta.
 // O usuario vence o sistema. Precisa de slen/seq/scpy (rx.c).
-enum{AP_NOTAS,AP_GBA,AP_WALL,AP_N}; enum{AC_MAX=24};
-static const char*const ap_id[AP_N]={"notas","gba","papel"};
-static const char*const ap_nm[AP_N]={"Notas","GBA","Papel de parede"};
-static const char*const ap_ex[AP_N]={" txt md c h rs sh conf cfg ini log csv json xml html css py "," gba agb "," ppm "};
+enum{AP_NOTAS,AP_GBA,AP_WALL,AP_EPE,AP_N}; enum{AC_MAX=24};
+static const char*const ap_id[AP_N]={"notas","gba","papel","epe"};
+static const char*const ap_nm[AP_N]={"Notas","GBA","Papel de parede","Instalar app (.epe)"};
+static const char*const ap_ex[AP_N]={" txt md c h rs sh conf cfg ini log csv json xml html css py "," gba agb "," ppm ", " epe "};
 typedef struct{char e[8],a;}AcEnt; typedef struct{AcEnt t[AC_MAX];int n;}AcT; static AcT ac_sys,ac_usr;
 // extensao em minusculas (so [a-z0-9_+-], ate 7); "" se nao houver ou for invalida
 static void ac_ext(const char*nm,char*o){ int l=slen(nm),d=-1; for(int i=l-1;i>0;i--)if(nm[i]=='.'){d=i;break;} o[0]=0; if(d<0||l-d-1<1||l-d-1>7)return;

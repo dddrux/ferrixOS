@@ -1,6 +1,6 @@
 # Ferrix (SO Unix-like em Rust, i686, HP 2133) — LEIA ISTO PRIMEIRO
 
-Responda em português. **Economize tokens**: regras completas em `docs/00-TOKENS.md`.
+Responda em português. **Leia `docs/SKILL.md` primeiro** (mega skill: tokens, mapa, entrega). Regras completas em `docs/00-TOKENS.md`. **Toda entrega = `patch-NN.zip` + `patch-acumulativo-00.zip`** (`tools/patch.py`). Plano atual: `docs/PLANO-UNIVERSAL.md`.
 
 ## Regras de ouro (obrigatórias)
 1. **Nunca leia** `target/`, `out/`, `*.elf`, `*.bin`, `*.img`, `*.ko`, `Cargo.lock`, `pkg/tinygl/`, `userland/img.h`, `userland/icons*.h`, `drivers/viachrome9/src/font_data.rs`. (Bloqueado em `.claude/settings.json`.)

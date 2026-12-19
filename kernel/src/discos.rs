@@ -22,8 +22,8 @@ pub fn map(start: u32) -> Option<(u8, u64)> {
 }
 
 /// Leitura/escrita de setores de qualquer drive: BIOS (< 0xA0) ou USB (>= 0xA0).
-pub fn rd(drive: u8, lba: u64, b: &mut [u8]) -> Result<(), u8> { if drive >= crate::usb::DRIVE0 { crate::usb::read((drive - crate::usb::DRIVE0) as usize, lba, b) } else { bios::read(drive, lba, b) } }
-pub fn wr(drive: u8, lba: u64, b: &[u8]) -> Result<(), u8> { if drive >= crate::usb::DRIVE0 { crate::usb::write((drive - crate::usb::DRIVE0) as usize, lba, b) } else { bios::write(drive, lba, b) } }
+pub fn rd(drive: u8, lba: u64, b: &mut [u8]) -> Result<(), u8> { if drive >= crate::uhci::DRIVE0 { crate::uhci::read((drive - crate::uhci::DRIVE0) as usize, lba, b) } else if drive >= crate::usb::DRIVE0 { crate::usb::read((drive - crate::usb::DRIVE0) as usize, lba, b) } else { bios::read(drive, lba, b) } }
+pub fn wr(drive: u8, lba: u64, b: &[u8]) -> Result<(), u8> { if drive >= crate::uhci::DRIVE0 { crate::uhci::write((drive - crate::uhci::DRIVE0) as usize, lba, b) } else if drive >= crate::usb::DRIVE0 { crate::usb::write((drive - crate::usb::DRIVE0) as usize, lba, b) } else { bios::write(drive, lba, b) } }
 
 fn buf(n: usize) -> Result<Vec<u8>, &'static str> { let mut b = Vec::new(); b.try_reserve_exact(n).map_err(|_| "sem memoria")?; b.resize(n, 0); Ok(b) }
 
@@ -40,6 +40,7 @@ pub fn init(usbnativo: bool) {
     if !usbnativo { crate::kprintln!("usb: EHCI desligado (opcao 'USB nativo' no menu); pendrives pela BIOS") }
     else if crate::bios::boot_fora_do_usb() { crate::usb::init() }
     else { adotar_boot() }
+    if usbnativo { crate::uhci::init() }
     rescan();
 }
 
@@ -71,6 +72,16 @@ fn adotar_boot() {
 /// Refaz a busca no maximo a cada 2 s (chamado ao listar /mnt).
 pub fn maybe_rescan() { if crate::pit::ticks().wrapping_sub(LAST.load(Relaxed)) > 200 { crate::usb::poll(); rescan() } }
 
+/// P65b: hotplug sem abrir /mnt. Chamado do laco ocioso; a cada ~2 s sonda portas EHCI/UHCI e remonta se algo mudou.
+pub fn hotplug_idle() {
+    if !crate::usb::ativo() && !crate::uhci::ativo() { return }
+    let t = crate::pit::ticks();
+    if t.wrapping_sub(HP.load(Relaxed)) < 200 { return }
+    HP.store(t, Relaxed);
+    let a = crate::usb::poll(); let b = crate::uhci::poll();
+    if a || b { LAST.store(t, Relaxed); rescan() }
+}
+static HP: AtomicU32 = AtomicU32::new(0);
 pub fn rescan() {
     LAST.store(crate::pit::ticks(), Relaxed);
     let Ok(mut sec) = buf(512) else { return };
@@ -85,6 +96,11 @@ pub fn rescan() {
         let Some((_, sig)) = crate::usb::info(i) else { continue };
         if sig != 0 { let boot = crate::bios::boot_drive(); drives.retain(|&d| d >= crate::usb::DRIVE0 || d == boot || sigs.get((d - 0x80) as usize) != Some(&sig)) }
         drives.push(crate::usb::DRIVE0 + i as u8);
+    }
+    for i in 0..crate::uhci::slots() {   // UHCI (USB 1.1): mesmo tratamento de duplicados da BIOS
+        let Some((_, sig)) = crate::uhci::info(i) else { continue };
+        if sig != 0 { let boot = crate::bios::boot_drive(); drives.retain(|&d| d >= crate::usb::DRIVE0 || d == boot || sigs.get((d - 0x80) as usize) != Some(&sig)) }
+        drives.push(crate::uhci::DRIVE0 + i as u8);
     }
     for drive in drives {
         if rd(drive, 0, &mut sec).is_err() { continue }
@@ -164,7 +180,7 @@ fn with_fs<T>(path: &str, f: impl FnOnce(&mut fatw::Fs<DevBlk>, &str) -> Result<
     let t = crate::rtc::now(); fs.set_time(t.y as u32, t.mo as u32, t.d as u32, t.h as u32, t.mi as u32, t.s as u32);
     let r = f(&mut fs, &sub);
     let r = r.and_then(|x| fs.sync().map(|_| x));
-    if drive >= crate::usb::DRIVE0 { let _ = crate::usb::sync((drive - crate::usb::DRIVE0) as usize); }
+    if drive >= crate::uhci::DRIVE0 { let _ = crate::uhci::sync((drive - crate::uhci::DRIVE0) as usize); } else if drive >= crate::usb::DRIVE0 { let _ = crate::usb::sync((drive - crate::usb::DRIVE0) as usize); }
     // a arvore do volume muda: tira do VFS e deixa `ensure` ler de novo no proximo acesso
     vfs::unmount(&format!("/mnt/{}", name)); vfs::mount_ro(&format!("/mnt/{}", name), true, 0, Vec::new());
     V.lock(|v| if let Some(m) = v.get_mut(slot) { m.scanned = false });
@@ -190,7 +206,8 @@ pub fn remove(path: &str, recursive: bool) -> Result<(), &'static str> {
 pub fn eject(name: &str) -> Result<(), &'static str> {
     let drive = V.lock(|v| v.iter().find(|m| m.name == name).map(|m| m.drive)).ok_or("No such file or directory")?;
     let names: Vec<String> = V.lock(|v| v.iter().filter(|m| m.drive == drive).map(|m| m.name.clone()).collect());
-    if drive >= crate::usb::DRIVE0 { crate::usb::eject((drive - crate::usb::DRIVE0) as usize).map_err(|_| "Input/output error")? }
+    if drive >= crate::uhci::DRIVE0 { crate::uhci::eject((drive - crate::uhci::DRIVE0) as usize).map_err(|_| "Input/output error")? }
+    else if drive >= crate::usb::DRIVE0 { crate::usb::eject((drive - crate::usb::DRIVE0) as usize).map_err(|_| "Input/output error")? }
     for n in &names { vfs::unmount(&format!("/mnt/{}", n)) }
     V.lock(|v| v.retain(|m| m.drive != drive));
     crate::kprintln!("discos: drive {:#x} ejetado, pode remover", drive); Ok(())
