@@ -15,14 +15,17 @@ fn panico(_: &core::panic::PanicInfo) -> ! { sys::exit(101) }
 const PAINEL: u32 = 0x1c2530;
 const PH: usize = 32; // altura do painel
 const TEMAS: [(&str, u32); 5] = [("Azul", 0x4a6fa5), ("Verde", 0x3f8f5f), ("Roxo", 0x7a5aa6), ("Laranja", 0xc0763a), ("Grafite", 0x5a6270)];
-const ITENS: [&str; 8] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar"];
+const ITENS: [&str; 9] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar"];
 const IH: i32 = 22; const MW: i32 = 184;
 const TEMA_ARQ: &[u8] = b"/home/live/.rdesk-tema\0";
 const NOTAS_ARQ: &[u8] = b"/home/live/notas.txt\0";
 const NADA: usize = 99;
+// Papeis de parede: (nome, cor do topo, cor da base). Salvo em PAPEL_ARQ: [indice, estilo] em ASCII ('0'..); estilo 1 = cor solida.
+const PAPEIS: [(&str, u32, u32); 8] = [("Janelas", 0x2f86d6, 0x0a3b78), ("Oceano", 0x1f9fb0, 0x063a4a), ("Floresta", 0x4fa56a, 0x10382a), ("Entardecer", 0xe8935a, 0x5a2347), ("Ameixa", 0x8b5fc0, 0x2a1450), ("Grafite", 0x6a7380, 0x15181d), ("Rosa", 0xe07aa0, 0x5a1d3c), ("Noite", 0x16202c, 0x0b1017)];
+const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
-enum App { Nada, Info, Calc(Calc), Notas(Editor, [u8; 128]), Term(Term), Arq(Arq) }
+enum App { Nada, Info, Ajustes, Calc(Calc), Notas(Editor, [u8; 128]), Term(Term), Arq(Arq) }
 static mut APPS: *mut App = core::ptr::null_mut(); // um por slot do Wm; vive em memoria anonima (sao uns 50 KB)
 fn apps() -> &'static mut [App; MAX] { unsafe { &mut *(APPS as *mut [App; MAX]) } }
 
@@ -33,7 +36,7 @@ fn marca(s: &mut Option<Rect>, r: Rect) { if r.w > 0 && r.h > 0 { *s = Some(matc
 fn cheia(t: &Tela) -> Rect { rr(0, 0, t.w as i32, t.h as i32) }
 fn inter(a: [usize; 4], b: [usize; 4]) -> [usize; 4] { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]).max(a[0].max(b[0])), a[3].min(b[3]).max(a[1].max(b[1]))] }
 
-struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, dsel: usize, dt: u32 }
+struct Est { acc: u32, claro: u32, tema: usize, menu: bool, msel: usize, hi: bool, hover: Alvo, tab: Option<usize>, bj: Bandeja, agora: u32, ult_bj: u32, dsel: usize, dt: u32, pap: usize, solido: bool }
 fn set_tema(e: &mut Est, n: usize) { e.tema = n % TEMAS.len(); e.acc = TEMAS[e.tema].1; e.claro = mistura(e.acc, 0xffffff, 90) }
 
 // ---------------------------------------------------------------- geometria do painel e dos menus
@@ -49,8 +52,8 @@ fn r_tarefa(t: &Tela, k: usize, n: usize) -> Rect { let bw = ((x_bandeja(t) - 18
 fn tarefas(wm: &Wm, o: &mut [usize; MAX]) -> usize { let mut n = 0; for i in 0..MAX { if wm.w[i].vivo && wm.w[i].ws == wm.atual { o[n] = i; n += 1 } } n }
 fn tarefa_em(t: &Tela, wm: &Wm, x: i32, y: i32) -> Option<usize> { let mut l = [0; MAX]; let n = tarefas(wm, &mut l); (0..n).find(|&k| r_tarefa(t, k, n).tem(x, y)).map(|k| l[k]) }
 // ---- area de trabalho: icones (estilo Windows 7, sem Aero). Clique seleciona; duplo clique (<=1 s) abre o app.
-const NI: usize = 4; const ICW: i32 = 92; const ICH: i32 = 80;
-const ICONES: [&str; NI] = ["Terminal", "Arquivos", "Notas", "Calculadora"];
+const NI: usize = 5; const ICW: i32 = 92; const ICH: i32 = 80;
+const ICONES: [&str; NI] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes"];
 fn r_ic(k: usize) -> Rect { rr(12, 12 + ICH * k as i32, ICW, ICH) }
 fn icones(t: &mut Tela, est: &Est) {
     for k in 0..NI {
@@ -61,6 +64,7 @@ fn icones(t: &mut Tela, est: &Est) {
             0 => { t.rect(a, b + 4, 40, 32, 0x8a96a6); t.rect(a + 1, b + 5, 38, 6, 0x3b6fb6); t.rect(a + 1, b + 11, 38, 24, 0x10141a); t.texto(a + 4, b + 13, ">_", 0x7cfc7c) }
             1 => { t.rect(a + 2, b + 8, 16, 6, 0xd9a53a); t.rect(a + 2, b + 12, 36, 24, 0xe6b94a); t.degrade(a + 2, b + 16, 36, 20, 0xf8dc82, 0xe0a73c); t.rect(a + 2, b + 16, 36, 1, 0xb47f1e) }
             2 => { t.rect(a + 6, b + 1, 28, 38, 0x7a8594); t.rect(a + 7, b + 2, 26, 36, 0xfafafa); t.rect(a + 7, b + 2, 26, 6, 0x4a8ad0); for l in 0..5 { t.rect(a + 11, b + 13 + l * 5, 18, 1, 0x9aa6b4) } }
+            4 => { t.rect(a + 2, b + 4, 36, 32, 0x7a8594); t.rect(a + 3, b + 5, 34, 30, 0xe9eef5); t.rect(a + 3, b + 5, 34, 6, 0x4a8ad0); for l in 0..3 { t.rect(a + 7, b + 17 + l * 7, 26, 2, 0x9aa6b4); t.rect(a + 10 + l * 8, b + 15 + l * 7, 5, 6, 0x2f6fb8) } }
             _ => { t.rect(a + 5, b + 1, 30, 38, 0x3a4150); t.rect(a + 6, b + 2, 28, 36, 0x6b7380); t.rect(a + 9, b + 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { t.rect(a + 9 + c * 8, b + 16 + rw * 6, 6, 4, 0xdde3ea) } } }
         }
         let n = ICONES[k]; let lx = x + (u(r.w) - n.len() * 8) / 2; let ly = y + 52;
@@ -79,6 +83,15 @@ fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
     if cw < 100 || ch < 60 { return }
     match &apps()[i] {
         App::Nada => {}
+        App::Ajustes => {
+            t.rect(cx, cy, cw, ch, 0x222c3a); t.texto(cx + 10, cy + 8, "Plano de fundo", 0xffffff);
+            for (k, p) in PAPEIS.iter().enumerate() {
+                let (x, y) = (cx + 10 + k % 4 * 100, cy + 30 + k / 4 * 76);
+                if est.pap == k { t.rect(x - 2, y - 2, 94, 56, 0xffffff) }
+                t.degrade(x, y, 90, 52, p.1, p.2); t.texto(x + 45 - p.0.len() * 4, y + 56, p.0, 0xdde3ea);
+            }
+            t.rect(cx + 10, cy + 186, 200, 24, est.acc); t.texto(cx + 18, cy + 190, if est.solido { "Estilo: cor solida" } else { "Estilo: degrade" }, 0xffffff);
+        }
         App::Info => {
             t.texto(cx + 10, cy + 10, "Janela de teste do rdesk", 0xffffff);
             t.texto(cx + 10, cy + 34, "Arraste a barra; bordas redimensionam", 0xb0c0d0);
@@ -172,8 +185,8 @@ fn menu(t: &mut Tela, est: &Est) {
         let r = r_item(t, k); let (x, y) = (u(r.x), u(r.y));
         if est.msel == k { t.rect(x, y, u(r.w), u(r.h), est.acc) }
         t.texto(x + 10, y + 3, ITENS[k], 0xffffff);
-        if k == 4 { t.texto(x + 10 + 8 * 6, y + 3, TEMAS[est.tema].0, 0xffffff) }
-        if k == 5 { t.rect(x, y - 1, u(r.w), 1, 0x3a404a) }
+        if k == 5 { t.texto(x + 10 + 8 * 6, y + 3, TEMAS[est.tema].0, 0xffffff) }
+        if k == 6 { t.rect(x, y - 1, u(r.w), 1, 0x3a404a) }
     }
 }
 
@@ -186,7 +199,8 @@ fn seletor(t: &mut Tela, wm: &Wm, sel: usize, est: &Est) { // Alt+Tab
 
 fn desenhar(t: &mut Tela, wm: &Wm, est: &Est) {
     let (w, h) = (t.w, t.h);
-    t.degrade(0, 0, w, h - PH, 0x2f86d6, 0x0a3b78);
+    let (pa, pb) = (PAPEIS[est.pap % PAPEIS.len()].1, PAPEIS[est.pap % PAPEIS.len()].2);
+    if est.solido { t.rect(0, 0, w, h - PH, mistura(pa, pb, 100)) } else { t.degrade(0, 0, w, h - PH, pa, pb) }
     icones(t, est);
     for &i in wm.ordem() { if wm.visivel(i) { janela(t, i, wm, est) } }
     painel(t, wm, est);
@@ -226,7 +240,7 @@ fn notas(caminho: &[u8]) -> App {
 }
 /// 0 Terminal, 1 Arquivos, 2 Notas, 3 Calculadora, 4 janela de teste.
 fn abrir_app(wm: &mut Wm, tipo: usize, arquivo: Option<&[u8]>) {
-    let (tit, w, h) = [("Terminal", 540, 320), ("Arquivos", 420, 320), ("Notas", 480, 320), ("Calculadora", 240, 320), ("rdesk", 360, 220)][tipo];
+    let (tit, w, h) = [("Terminal", 540, 320), ("Arquivos", 420, 320), ("Notas", 480, 320), ("Calculadora", 240, 320), ("Ajustes", 440, 300), ("rdesk", 360, 220)][tipo];
     let n = (wm.ordem().len() % 8) as i32; let a = wm.area; let (w, h) = (w.min(a.w), h.min(a.h));
     let r = rr((40 + 28 * n).min(a.w - w).max(0), (30 + 24 * n).min(a.h - h).max(0), w, h);
     let Some(i) = wm.abrir(tit, r) else { return };
@@ -235,6 +249,7 @@ fn abrir_app(wm: &mut Wm, tipo: usize, arquivo: Option<&[u8]>) {
         1 => { let mut a = Arq::vazio(); a.ir("/home/live"); listar(&mut a); App::Arq(a) }
         2 => notas(arquivo.unwrap_or(NOTAS_ARQ)),
         3 => App::Calc(Calc::nova()),
+        4 => App::Ajustes,
         _ => App::Info,
     };
 }
@@ -269,6 +284,12 @@ fn app_tecla(f: usize, cd: u16, shift: bool, ctrl: bool) -> bool {
 }
 
 /// Clique no corpo da janela `i` em (rx, ry) relativo a area cliente `cw` x `ch`; `true` se mudou algo.
+/// Clique no app Ajustes (rx, ry relativos a area cliente): escolhe o papel de parede ou alterna degrade/solido; grava em PAPEL_ARQ.
+fn ajustes_clique(est: &mut Est, rx: i32, ry: i32) {
+    for k in 0..PAPEIS.len() { let (x, y) = (10 + (k % 4) as i32 * 100, 30 + (k / 4) as i32 * 76); if rx >= x && rx < x + 90 && ry >= y && ry < y + 52 { est.pap = k } }
+    if rx >= 10 && rx < 210 && ry >= 186 && ry < 210 { est.solido = !est.solido }
+    sys::gravar(PAPEL_ARQ, &[b'0' + est.pap as u8, b'0' + est.solido as u8], 0x241);
+}
 fn app_clique(wm: &mut Wm, i: usize, rx: i32, ry: i32, cw: i32, ch: i32) -> bool {
     let mut abrir: Option<[u8; 128]> = None;
     let sujo = match &mut apps()[i] {
@@ -295,11 +316,11 @@ fn bandeja(bj: &mut Bandeja) -> bool {
 
 fn acao(k: usize, wm: &mut Wm, est: &mut Est, t: &Tela, suj: &mut Option<Rect>) {
     match k {
-        0..=3 => abrir_app(wm, k, None),
-        4 => { let n = est.tema + 1; set_tema(est, n); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
-        5 => sys::exit(0),
-        6 => sys::reboot(0x0123_4567),
-        7 => sys::reboot(0x4321_FEDC),
+        0..=4 => abrir_app(wm, k, None),
+        5 => { let n = est.tema + 1; set_tema(est, n); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
+        6 => sys::exit(0),
+        7 => sys::reboot(0x0123_4567),
+        8 => sys::reboot(0x4321_FEDC),
         _ => {}
     }
     marca(suj, cheia(t));
@@ -313,8 +334,9 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
     let (ke, me) = (sys::open(b"/dev/input/event0\0", 0), sys::open(b"/dev/input/event1\0", 0));
     let mut p = [PollFd { fd: ke, ev: 1, rev: 0 }, PollFd { fd: me, ev: 1, rev: 0 }];
     let mut wm = Wm::novo(Rect { x: 0, y: 0, w: t.w as i32, h: (t.h - PH) as i32 });
-    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, dsel: NADA, dt: 0 };
+    let mut est = Est { acc: 0, claro: 0, tema: 0, menu: false, msel: NADA, hi: false, hover: Alvo::Nada, tab: None, bj: Bandeja::nova(), agora: sys::time(), ult_bj: 0, dsel: NADA, dt: 0, pap: 0, solido: false };
     let mut tb = [0u8; 1]; set_tema(&mut est, if sys::ler(TEMA_ARQ, &mut tb) == 1 && tb[0] >= b'0' { (tb[0] - b'0') as usize } else { 0 });
+    let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
     bandeja(&mut est.bj); est.ult_bj = est.agora;
     abrir_app(&mut wm, 0, None);
     let (mut mx, mut my) = (t.w / 2, t.h * 3 / 4);
@@ -428,7 +450,8 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                         Alvo::Fechar(i) => { apps()[i] = App::Nada; marca(&mut suj, cheia(&t)) }
                         Alvo::Corpo(i) => {
                             let r = wm.w[i].r; let (cw, ch) = (r.w - 4, r.h - TH - 2);
-                            app_clique(&mut wm, i, cx - r.x - 2, cy - r.y - TH, cw, ch); marca(&mut suj, cheia(&t))
+                            if matches!(apps()[i], App::Ajustes) { ajustes_clique(&mut est, cx - r.x - 2, cy - r.y - TH) } else { app_clique(&mut wm, i, cx - r.x - 2, cy - r.y - TH, cw, ch); }
+                            marca(&mut suj, cheia(&t))
                         }
                         _ => marca(&mut suj, cheia(&t)),
                     }

@@ -21,7 +21,7 @@ userland:
 	strip -s -R .comment -R .note.gnu.build-id -R .eh_frame -R .note.gnu.property userland/rx.elf
 
 # rx.elf e sempre recompilado: um binario velho deixava o menu Iniciar sem as opcoes novas
-$(OUT)/ferrix.img: FORCE userland
+$(OUT)/ferrix.img: FORCE userland $(OUT)/rdesk
 	@mkdir -p $(OUT)
 	cargo build -q --release -p ferrix-boot --target $(TARGET) $(BUILDSTD)
 	cargo build -q --release -p ferrix-kernel --target $(TARGET) $(BUILDSTD) $(KFEATURES)
@@ -104,10 +104,15 @@ gl:
 	cp $(OUT)/pkg/libgl/bin/gldemo $(OUT)/gldemo
 
 # rdesk (Rust): desktop novo (parte 1); gera out/rdesk
+$(OUT)/rdesk: FORCE
+	@mkdir -p $(OUT)
+	cargo rustc -q --release -p rdesk --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/rdesk $(OUT)/rdesk
+
+# `make rdesk` = testes do libferrix + binario; a imagem (make/all) ja depende de $(OUT)/rdesk
 rdesk:
 	@mkdir -p $(OUT)
 	cargo test -q -p libferrix
-	cargo rustc -q --release -p rdesk --target $(TARGET) $(BUILDSTD)
-	cp $(REL)/rdesk $(OUT)/rdesk
+	$(MAKE) $(OUT)/rdesk
 
 .PHONY: rdesk gl f3d xrandr gba-bin pkg-tinygl pkg-gba userland all test test-image run clean FORCE
