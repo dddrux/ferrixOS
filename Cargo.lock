@@ -24,6 +24,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-fotos"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "app-notas"
 version = "0.1.0"
 dependencies = [
@@ -109,6 +116,7 @@ dependencies = [
  "app-ajustes",
  "app-arquivos",
  "app-calculadora",
+ "app-fotos",
  "app-notas",
  "app-terminal",
  "libferrix",

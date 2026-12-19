@@ -3,6 +3,8 @@
 pub const MAX: usize = 8;
 pub const TH: i32 = 22; // barra de titulo
 pub const BORDA: i32 = 4; // espessura da borda que redimensiona
+/// Botoes de legenda (estilo Windows 7): grupo colado no topo, a 5 px da borda direita. k: 0 minimizar, 1 maximizar, 2 fechar.
+pub fn botao(r: &Rect, k: usize) -> Rect { const W: [i32; 3] = [26, 26, 40]; let x0 = r.x + r.w - 5 - (W[0] + W[1] + W[2]); Rect { x: x0 + W[..k].iter().sum::<i32>(), y: r.y + 1, w: W[k], h: 18 } }
 pub const MIN_W: i32 = 140; pub const MIN_H: i32 = 70;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -65,10 +67,7 @@ impl Wm {
             if !self.visivel(i) || !w.r.tem(x, y) { continue }
             let r = w.r;
             if y < r.y + TH {
-                for (k, a) in [Alvo::Min(i), Alvo::Max(i), Alvo::Fechar(i)].into_iter().enumerate() {
-                    let bx = r.x + r.w - 20 * (3 - k as i32) - 1;
-                    if x >= bx && x < bx + 17 && y >= r.y + 3 && y < r.y + 18 { return a }
-                }
+                for (k, a) in [Alvo::Min(i), Alvo::Max(i), Alvo::Fechar(i)].into_iter().enumerate() { if botao(&r, k).tem(x, y) { return a } }
             }
             if !w.max {
                 let mut b = 0u8;
@@ -143,9 +142,9 @@ mod t {
     #[test] fn alvo_titulo_botoes_corpo_e_borda() {
         let mut m = wm(); let i = m.abrir("a", r(100, 100)).unwrap();
         assert_eq!(m.alvo(200, 110), Alvo::Titulo(i));
-        assert_eq!(m.alvo(100 + 300 - 21 + 2, 105), Alvo::Fechar(i));
-        assert_eq!(m.alvo(100 + 300 - 41 + 2, 105), Alvo::Max(i));
-        assert_eq!(m.alvo(100 + 300 - 61 + 2, 105), Alvo::Min(i));
+        assert_eq!(m.alvo(100 + 300 - 25, 105), Alvo::Fechar(i));
+        assert_eq!(m.alvo(100 + 300 - 60, 105), Alvo::Max(i));
+        assert_eq!(m.alvo(100 + 300 - 85, 105), Alvo::Min(i));
         assert_eq!(m.alvo(200, 200), Alvo::Corpo(i));
         assert_eq!(m.alvo(101, 200), Alvo::Borda(i, 1));
         assert_eq!(m.alvo(398, 299), Alvo::Borda(i, 2 | 8));

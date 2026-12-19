@@ -16,11 +16,11 @@ impl Entrada {
 /// Indice da arte (0 terminal, 1 pasta, 2 notas, 3 calculadora, 4 ajustes, 5 generico) a partir de `Icon=`.
 pub fn icone_idx(n: &[u8]) -> u8 {
     match n { b"terminal" | b"utilities-terminal" => 0, b"folder" | b"system-file-manager" => 1, b"notes" | b"text-editor" | b"accessories-text-editor" => 2,
-        b"calculator" | b"accessories-calculator" => 3, b"settings" | b"preferences-system" => 4, _ => 5 }
+        b"calculator" | b"accessories-calculator" => 3, b"settings" | b"preferences-system" => 4, b"image" | b"image-x-generic" | b"photos" => 8, _ => 5 }
 }
 /// Tipo de app embutido (0..=4) de um `Exec=rdesk:NOME`.
 pub fn app_de_exec(e: &[u8]) -> Option<usize> {
-    match e { b"rdesk:terminal" => Some(0), b"rdesk:arquivos" => Some(1), b"rdesk:notas" => Some(2), b"rdesk:calculadora" => Some(3), b"rdesk:ajustes" => Some(4), _ => None }
+    match e { b"rdesk:terminal" => Some(0), b"rdesk:arquivos" => Some(1), b"rdesk:notas" => Some(2), b"rdesk:calculadora" => Some(3), b"rdesk:ajustes" => Some(4), b"rdesk:fotos" => Some(6), _ => None }
 }
 fn copia(o: &mut [u8], v: &[u8]) -> u8 { let n = v.len().min(o.len()); o[..n].copy_from_slice(&v[..n]); n as u8 }
 fn corta(mut v: &[u8]) -> &[u8] { while let [r @ .., b' ' | b'\r' | b'\t'] = v { v = r } while let [b' ' | b'\t', r @ ..] = v { v = r } v }
@@ -51,6 +51,7 @@ pub fn caminho<'a>(dir: &[u8], nome: &[u8], o: &'a mut [u8; 128]) -> &'a [u8] {
 }
 pub fn termina_desktop(n: &[u8]) -> bool { n.len() > 8 && &n[n.len() - 8..] == b".desktop" }
 /// Atalhos criados na primeira vez: (arquivo, conteudo).
+pub const FOTOS: (&str, &str) = ("Fotos.desktop", "[Desktop Entry]\nType=Application\nName=Fotos\nExec=rdesk:fotos\nIcon=image\n");
 pub const PADRAO: [(&str, &str); 5] = [
     ("Terminal.desktop", "[Desktop Entry]\nType=Application\nName=Terminal\nExec=rdesk:terminal\nIcon=terminal\n"),
     ("Arquivos.desktop", "[Desktop Entry]\nType=Application\nName=Arquivos\nExec=rdesk:arquivos\nIcon=folder\n"),
@@ -69,7 +70,7 @@ pub fn entre(x0: i32, y0: i32, x1: i32, y1: i32) -> (i32, i32, i32, i32) { (x0.m
     #[test] fn rejeita() { assert!(parse(b"Name=a\nExec=b\n", b"x").is_none()); assert!(parse(b"[Desktop Entry]\nName=a\n", b"x").is_none());
         assert!(parse(b"[Desktop Entry]\nName=a\nExec=b\nHidden=true\n", b"x").is_none()) }
     #[test] fn exec_externo() { let e = parse(b"[Desktop Entry]\nName=Ls\nExec=ls /home\n", b"ls.desktop").unwrap(); assert_eq!(app_de_exec(e.exec()), None); assert_eq!(e.icone, 5) }
-    #[test] fn padroes_validos() { for (n, c) in PADRAO { let e = parse(c.as_bytes(), n.as_bytes()).unwrap(); assert!(app_de_exec(e.exec()).is_some()); assert!(termina_desktop(n.as_bytes())) } }
+    #[test] fn padroes_validos() { for (n, c) in PADRAO.iter().copied().chain(core::iter::once(FOTOS)) { let e = parse(c.as_bytes(), n.as_bytes()).unwrap(); assert!(app_de_exec(e.exec()).is_some()); assert!(termina_desktop(n.as_bytes())) } }
     #[test] fn caminhos() { let mut o = [0u8; 128]; assert_eq!(caminho(PASTA, b"a.desktop", &mut o), b"/home/live/Desktop/a.desktop\0"); assert!(!termina_desktop(b".desktop")) }
     #[test] fn retangulos() { assert!(cruza((0, 0, 10, 10), (9, 9, 5, 5))); assert!(!cruza((0, 0, 10, 10), (10, 0, 5, 5))); assert_eq!(entre(5, 8, 2, 3), (2, 3, 4, 6)) }
 }

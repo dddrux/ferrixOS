@@ -13,6 +13,8 @@ pub enum Efeito {
     Mudou,
     /// abrir o app Notas com este arquivo (caminho terminado em 0)
     AbrirNotas([u8; 128]),
+    /// abrir o Fotos com esta imagem (caminho terminado em 0)
+    AbrirFoto([u8; 128]),
     /// Ajustes: papel de parede escolhido (indice)
     Papel(usize),
     /// Ajustes: alterna cor solida / degrade

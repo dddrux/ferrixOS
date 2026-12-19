@@ -2,16 +2,17 @@
 //! Painel: Iniciar, 4 areas de trabalho, lista de janelas, Wi-Fi, volume e relogio. Os apps (Terminal, Arquivos, Notas, Calculadora, Ajustes) vivem em crates proprios (pkg/app-*) e o rdesk so os hospeda (trait `Aplicativo`).
 //! Redesenho so do retangulo que mudou; 5 temas (acento) gravados em /home/live/.rdesk-tema.
 //! Teclado: Alt+Tab (seletor), Alt+F4 fecha, Alt+F1 ou Super abre o Iniciar, Ctrl+Alt+1..4 troca de area, Alt+Shift+1..4 manda a janela para a area,
-//! Ctrl+Alt+T Terminal, F Arquivos, N Notas, C Calculadora, A Ajustes, Ctrl+Alt+Backspace sai.
+//! Ctrl+Alt+T Terminal, F Arquivos, N Notas, C Calculadora, A Ajustes, P Fotos, Ctrl+Alt+Backspace sai.
 #![no_std]
 #![no_main]
 use core::arch::global_asm;
 use app_ajustes::{Ajustes, PAPEIS};
 use app_arquivos::Arquivos;
 use app_calculadora::Calculadora;
+use app_fotos::Fotos;
 use app_notas::{Notas, ARQUIVO_PADRAO as NOTAS_ARQ};
 use app_terminal::Terminal;
-use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
+use libferrix::{app::{Aplicativo, Area, Ctx, Efeito}, apps::{data, hhmm, Bandeja}, cor::mistura, janelas::{botao, Alvo, Rect, Wm, MAX, TH}, desktop::{self as dk, Entrada}, sys::{self, PollFd}, tela::{Tela, CH, CW}};
 
 global_asm!(".globl _start", "_start:", "xor ebp,ebp", "mov eax,esp", "and esp,-16", "sub esp,12", "push eax", "call inicio");
 #[panic_handler]
@@ -19,7 +20,7 @@ fn panico(_: &core::panic::PanicInfo) -> ! { sys::exit(101) }
 
 const PH: usize = 40; // altura da barra de tarefas (igual ao Windows 7)
 const TEMAS: [(&str, u32); 5] = [("Azul", 0x4a6fa5), ("Verde", 0x3f8f5f), ("Roxo", 0x7a5aa6), ("Laranja", 0xc0763a), ("Grafite", 0x5a6270)];
-const ITENS: [&str; 9] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar"];
+const ITENS: [&str; 10] = ["Terminal", "Arquivos", "Notas", "Calculadora", "Ajustes", "Fotos", "Tema:", "Sair do rdesk", "Reiniciar", "Desligar"];
 const IH: i32 = 22; const MW: i32 = 184;
 const TEMA_ARQ: &[u8] = b"/home/live/.rdesk-tema\0";
 const NADA: usize = 99;
@@ -27,10 +28,10 @@ const NADA: usize = 99;
 const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
-enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos) }
+enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos) }
 impl App {
-    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a) } }
-    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a) } }
+    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a) } }
+    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a) } }
 }
 static mut APPS: *mut App = core::ptr::null_mut(); // um por slot do Wm; vive em memoria anonima (sao uns 50 KB)
 fn apps() -> &'static mut [App; MAX] { unsafe { &mut *(APPS as *mut [App; MAX]) } }
@@ -70,9 +71,10 @@ fn ic_em(t: &Tela, x: i32, y: i32) -> Option<usize> { if r_ic(t, LIX).tem(x, y) 
 fn carregar_desktop() {
     sys::mkdir(b"/home/live\0"); sys::mkdir(dk::PASTA); sys::mkdir(dk::LIXEIRA);
     let mut m = [0u8; 1];
-    if sys::ler(dk::MARCA, &mut m) == 0 {
-        let mut o = [0u8; 128]; for (n, c) in dk::PADRAO { let c_ = dk::caminho(dk::PASTA, n.as_bytes(), &mut o); sys::gravar(c_, c.as_bytes(), 0x241); }
-        sys::gravar(dk::MARCA, b"1", 0x241);
+    let lido = sys::ler(dk::MARCA, &mut m); // marca '1' = patch 76 (sem Fotos): so acrescenta o Fotos; '2' = completo
+    if lido == 0 || m[0] == b'1' {
+        let mut o = [0u8; 128]; for (n, c) in dk::PADRAO.iter().copied().chain(core::iter::once(dk::FOTOS)) { if lido == 0 || n == dk::FOTOS.0 { let c_ = dk::caminho(dk::PASTA, n.as_bytes(), &mut o); sys::gravar(c_, c.as_bytes(), 0x241); } }
+        sys::gravar(dk::MARCA, b"2", 0x241);
     }
     let mut nomes = [[0u8; 48]; dk::ND]; let mut ln = [0usize; dk::ND]; let mut n = 0;
     sys::listar(dk::PASTA, |nm, dir| if !dir && n < dk::ND && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
@@ -134,11 +136,12 @@ fn arte(t: &mut Tela, k: usize, a: usize, b: usize, n: usize) {
         2 => { r(t, 6, 1, 28, 38, 0x7a8594); r(t, 7, 2, 26, 36, 0xfafafa); r(t, 7, 2, 26, 6, 0x4a8ad0); for l in 0..5 { r(t, 11, 13 + l * 5, 18, 1, 0x9aa6b4) } }
         3 => { r(t, 5, 1, 30, 38, 0x3a4150); r(t, 6, 2, 28, 36, 0x6b7380); r(t, 9, 5, 22, 8, 0xb8e0b0); for rw in 0..4 { for c in 0..3 { r(t, 9 + c * 8, 16 + rw * 6, 6, 4, 0xdde3ea) } } }
         4 => { r(t, 2, 4, 36, 32, 0x7a8594); r(t, 3, 5, 34, 30, 0xe9eef5); r(t, 3, 5, 34, 6, 0x4a8ad0); for l in 0..3 { r(t, 7, 17 + l * 7, 26, 2, 0x9aa6b4); r(t, 10 + l * 8, 15 + l * 7, 5, 6, 0x2f6fb8) } }
+        8 => { r(t, 2, 6, 36, 28, 0x7a8594); r(t, 4, 8, 32, 24, 0xdbe9f8); t.degrade(a + s(4), b + s(8), s(32), s(14), 0x7fb6ea, 0xcfe4f7); r(t, 27, 11, 5, 5, 0xffe27a); r(t, 4, 24, 14, 8, 0x4f8f5a); r(t, 14, 20, 16, 12, 0x3d7a4c); r(t, 24, 26, 12, 6, 0x5fa56a) }
         6 | 7 => { r(t, 4, 6, 32, 4, 0x9aa6b4); r(t, 14, 3, 12, 4, 0x9aa6b4); r(t, 7, 10, 26, 28, 0x7a8594); t.degrade(a + s(8), b + s(11), s(24), s(26), 0xdde6f0, 0xaab6c6); for l in 0..4 { r(t, 12 + l * 6, 14, 2, 20, 0x7a8594) } if k == 7 { r(t, 9, 8, 8, 5, 0xfafafa); r(t, 20, 7, 10, 6, 0xe6b94a); r(t, 14, 6, 6, 4, 0x4a8ad0) } }
         _ => { r(t, 3, 5, 34, 30, 0x7a8594); r(t, 4, 6, 32, 28, 0xe9eef5); r(t, 4, 6, 32, 6, 0x4a8ad0) }
     }
 }
-fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, _ => 5 } }
+fn tipo_app(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, App::Foto(_) => 8, _ => 5 } }
 /// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
 fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
@@ -176,8 +179,8 @@ fn carregar_fundo(t: &Tela, caminho: &[u8]) {
 fn r_menu(t: &Tela) -> Rect { let h = ITENS.len() as i32 * IH + 8; rr(4, (t.h - PH) as i32 - h - 2, MW, h) }
 fn r_item(t: &Tela, k: usize) -> Rect { let m = r_menu(t); rr(m.x + 4, m.y + 4 + IH * k as i32, m.w - 8, IH) }
 fn item_em(t: &Tela, x: i32, y: i32) -> Option<usize> { (0..ITENS.len()).find(|&k| r_item(t, k).tem(x, y)) }
-fn r_alvo(wm: &Wm, a: Alvo) -> Rect { match a { Alvo::Corpo(i) | Alvo::Titulo(i) | Alvo::Min(i) | Alvo::Max(i) | Alvo::Fechar(i) | Alvo::Borda(i, _) => wm.w[i].r, Alvo::Nada => Rect::default() } }
-fn hov(a: Alvo) -> Alvo { if let Alvo::Fechar(i) = a { Alvo::Fechar(i) } else { Alvo::Nada } } // so o botao fechar muda o desenho
+fn r_alvo(wm: &Wm, a: Alvo) -> Rect { match a { Alvo::Min(i) => botao(&wm.w[i].r, 0), Alvo::Max(i) => botao(&wm.w[i].r, 1), Alvo::Fechar(i) => botao(&wm.w[i].r, 2), Alvo::Corpo(i) | Alvo::Titulo(i) | Alvo::Borda(i, _) => wm.w[i].r, Alvo::Nada => Rect::default() } }
+fn hov(a: Alvo) -> Alvo { match a { Alvo::Min(_) | Alvo::Max(_) | Alvo::Fechar(_) => a, _ => Alvo::Nada } } // so os botoes de legenda mudam o desenho no hover
 
 // ---------------------------------------------------------------- desenho
 fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
@@ -186,18 +189,43 @@ fn conteudo(t: &mut Tela, i: usize, r: Rect, est: &Est) {
     if let Some(a) = apps()[i].r() { a.desenhar(t, Area { x: cx, y: cy, w: cw, h: ch }, &Ctx { acc: est.acc, claro: est.claro }) }
 }
 
+/// Botao de legenda estilo Windows 7: vidro com brilho na metade de cima, cantos de baixo arredondados nas pontas do grupo, icone branco com sombra.
+/// k: 0 minimizar, 1 maximizar/restaurar, 2 fechar (vermelho brilhante).
+fn botao_vidro(t: &mut Tela, b: Rect, k: usize, foco: bool, max: bool, hv: bool, acc: u32) {
+    let (x, y, w, h) = (u(b.x), u(b.y), u(b.w), u(b.h));
+    let (c1, c2, al) = if k == 2 { match (foco, hv) { (_, true) => (0xf8b0a0, 0xe0402c, 235), (true, _) => (0xe8907e, 0xc23a28, 215), _ => (0xb08a84, 0x8a4a44, 150) } }
+        else { (mistura(acc, 0xffffff, if hv { 200 } else if foco { 150 } else { 100 }), mistura(acc, 0x10151c, if foco { 90 } else { 150 }), if hv { 215 } else if foco { 175 } else { 130 }) };
+    let (il, ir) = (if k == 0 { 2 } else { 0 }, if k == 2 { 2 } else { 0 });
+    for row in 0..h - 1 {
+        let (li, ri) = (if row + 2 == h { il / 2 } else { 0 }, if row + 2 == h { ir / 2 } else { 0 });
+        let c = mistura(c1, c2, row * 256 / h); let c = if row < h / 2 { mistura(c, 0xffffff, 45) } else { c };
+        t.degrade_alfa(x + li, y + row, w - li - ri, 1, c, c, al);
+    }
+    let bd = mistura(acc, 0x05080c, 200); t.rect(x + il, y + h - 1, w - il - ir, 1, bd);
+    t.rect(x, y, 1, h - 1, bd); if k == 2 { t.rect(x + w - 1, y, 1, h - 1, bd) }
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    for pass in 0..2usize {
+        let (d, col) = if pass == 0 { (1, mistura(acc, 0, 210)) } else { (0, if foco || k == 2 { 0xffffff } else { 0xd8dee6 }) };
+        match k {
+            0 => t.rect(cx - 5 + d, cy + 2 + d, 10, 3, col),
+            1 if !max => { t.rect(cx - 5 + d, cy - 4 + d, 10, 3, col); t.rect(cx - 5 + d, cy - 1 + d, 1, 5, col); t.rect(cx + 4 + d, cy - 1 + d, 1, 5, col); t.rect(cx - 5 + d, cy + 3 + d, 10, 1, col) }
+            1 => { t.rect(cx - 2 + d, cy - 5 + d, 7, 1, col); t.rect(cx + 4 + d, cy - 5 + d, 1, 5, col); t.rect(cx - 5 + d, cy - 2 + d, 7, 2, col); t.rect(cx - 5 + d, cy + d, 1, 4, col); t.rect(cx + 1 + d, cy + d, 1, 4, col); t.rect(cx - 5 + d, cy + 3 + d, 7, 1, col) }
+            _ => for s in 0..8 { t.rect(cx - 4 + s + d, cy - 4 + s + d, 2, 2, col); t.rect(cx + 3 - s + d, cy - 4 + s + d, 2, 2, col) },
+        }
+    }
+}
 fn janela(t: &mut Tela, i: usize, wm: &Wm, est: &Est) {
     let w = &wm.w[i]; let r = w.r; let foco = wm.foco() == Some(i); let acc = est.acc;
     let (x, y, ww, h) = (u(r.x), u(r.y), u(r.w), u(r.h));
     let salvo = t.clip(); t.recorte(inter(salvo, [x, y, x + ww, y + h])); // nada vaza para fora da janela
-    // moldura de vidro: mesmo tratamento da barra de tarefas (fundo mostra por tras), com brilho no topo e borda clara
-    t.degrade_alfa(x, y, ww, h, mistura(acc, 0x10151c, if foco { 120 } else { 150 }), mistura(acc, 0x05080c, if foco { 170 } else { 200 }), if foco { 185 } else { 160 });
-    if foco { t.degrade_alfa(x + 1, y + 1, ww - 2, u(TH) - 1, mistura(acc, 0xffffff, 110), mistura(acc, 0, 60), 150) } else { t.degrade_alfa(x + 1, y + 1, ww - 2, u(TH) - 1, 0xffffff, 0x808890, 28) }
-    let bc = mistura(acc, 0xffffff, if foco { 90 } else { 50 }); t.rect(x, y, ww, 1, mistura(acc, 0xffffff, 130)); t.rect(x, y + h - 1, ww, 1, bc); t.rect(x, y, 1, h, bc); t.rect(x + ww - 1, y, 1, h, bc);
+    // moldura de vidro (mais leve que a barra: ~55% de opacidade): so as faixas da moldura sao misturadas com o fundo (titulo + 2 px nas laterais/base), nunca a janela inteira
+    let (th, ca, al) = (u(TH), if foco { mistura(acc, 0xffffff, 95) } else { 0x8a929e }, if foco { 140 } else { 112 });
+    let cb = mistura(acc, 0x10151c, if foco { 110 } else { 170 });
+    t.degrade_alfa(x, y, ww, th, ca, cb, al);
+    t.degrade_alfa(x, y + th, 2, h - th, cb, cb, al); t.degrade_alfa(x + ww - 2, y + th, 2, h - th, cb, cb, al); t.degrade_alfa(x + 2, y + h - 2, ww - 4, 2, cb, cb, al);
+    let bc = mistura(acc, 0xffffff, if foco { 100 } else { 55 }); t.rect(x, y, ww, 1, mistura(acc, 0xffffff, 140)); t.rect(x, y + h - 1, ww, 1, bc); t.rect(x, y + 1, 1, h - 2, bc); t.rect(x + ww - 1, y + 1, 1, h - 2, bc);
     t.texto(x + 8, y + 2, w.titulo(), 0xffffff);
-    for k in 0..3 { let bx = x + ww - 20 * (3 - k) - 1; let hv = foco && k == 2 && est.hover == Alvo::Fechar(i);
-        t.degrade_alfa(bx + 1, y + 3, 17, 15, 0xffffff, mistura(acc, 0xffffff, 80), if hv { 120 } else { 36 }); let c = mistura(acc, 0xffffff, if hv { 150 } else { 80 }); t.rect(bx + 1, y + 3, 17, 1, c); t.rect(bx + 1, y + 17, 17, 1, c); t.rect(bx + 1, y + 3, 1, 15, c); t.rect(bx + 17, y + 3, 1, 15, c);
-        t.texto(bx + 5, y + 2, ["_", if w.max { "=" } else { "o" }, "x"][k], 0xffffff) }
+    for k in 0..3 { let al = [Alvo::Min(i), Alvo::Max(i), Alvo::Fechar(i)][k]; botao_vidro(t, botao(&r, k), k, foco, w.max, est.hover == al, acc) }
     t.rect(x + 1, y + u(TH) - 1, ww - 2, 1, mistura(acc, 0xffffff, 60)); t.rect(x + 2, y + u(TH), ww - 4, h - u(TH) - 2, 0x1c2530);
     let c = [x + 2, y + u(TH), x + ww - 2, y + h - 2]; t.recorte(inter(salvo, c));
     conteudo(t, i, r, est);
@@ -237,8 +265,8 @@ fn menu(t: &mut Tela, est: &Est) {
         let r = r_item(t, k); let (x, y) = (u(r.x), u(r.y));
         if est.msel == k { t.rect(x, y, u(r.w), u(r.h), est.acc) }
         t.texto(x + 10, y + 3, ITENS[k], 0xffffff);
-        if k == 5 { t.texto(x + 10 + 8 * 6, y + 3, TEMAS[est.tema].0, 0xffffff) }
-        if k == 6 { t.rect(x, y - 1, u(r.w), 1, 0x3a404a) }
+        if k == 6 { t.texto(x + 10 + 8 * 6, y + 3, TEMAS[est.tema].0, 0xffffff) }
+        if k == 7 { t.rect(x, y - 1, u(r.w), 1, 0x3a404a) }
     }
 }
 
@@ -289,6 +317,7 @@ fn novo_app(tipo: usize, arquivo: Option<&[u8]>, est: &Est) -> App {
         2 => App::Notas(Notas::abrir(arquivo.unwrap_or(NOTAS_ARQ))),
         3 => App::Calc(Calculadora::nova()),
         5 => App::Arq(Arquivos::em("/home/live/.Trash")),
+        6 => match arquivo { Some(c) => App::Foto(Fotos::abrir(c)), None => App::Foto(Fotos::pasta(b"/home/live")) },
         _ => App::Ajustes(Ajustes::novo(est.pap, est.solido)),
     }
 }
@@ -310,6 +339,7 @@ fn aplicar(ef: Efeito, wm: &mut Wm, est: &mut Est, t: &Tela, i: usize, suj: &mut
         Efeito::Nada => {}
         Efeito::Mudou => marca(suj, wm.w[i].r),
         Efeito::AbrirNotas(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 2, Some(&p[..n])); marca(suj, cheia(t)) }
+        Efeito::AbrirFoto(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1; abrir_app(wm, est, 6, Some(&p[..n])); marca(suj, cheia(t)) }
         Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, PAPEIS[k].3); gravar_papel(est); marca(suj, cheia(t)) }
         Efeito::Solido(v) => { est.solido = v; gravar_papel(est); marca(suj, cheia(t)) }
     }
@@ -325,10 +355,11 @@ fn bandeja(bj: &mut Bandeja) -> bool {
 fn acao(k: usize, wm: &mut Wm, est: &mut Est, t: &Tela, suj: &mut Option<Rect>) {
     match k {
         0..=4 => { abrir_app(wm, est, k, None); }
-        5 => { let n = est.tema + 1; set_tema(est, n); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
-        6 => sys::exit(0),
-        7 => sys::reboot(0x0123_4567),
-        8 => sys::reboot(0x4321_FEDC),
+        5 => { abrir_app(wm, est, 6, None); }
+        6 => { let n = est.tema + 1; set_tema(est, n); sys::gravar(TEMA_ARQ, &[b'0' + est.tema as u8], 0x241); }
+        7 => sys::exit(0),
+        8 => sys::reboot(0x0123_4567),
+        9 => sys::reboot(0x4321_FEDC),
         _ => {}
     }
     marca(suj, cheia(t));
@@ -399,6 +430,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! {
                         33 => { abrir_app(&mut wm, &est, 1, None); marca(&mut suj, cheia(&t)) }
                         49 => { abrir_app(&mut wm, &est, 2, None); marca(&mut suj, cheia(&t)) }
                         46 => { abrir_app(&mut wm, &est, 3, None); marca(&mut suj, cheia(&t)) }
+                        25 => { abrir_app(&mut wm, &est, 6, None); marca(&mut suj, cheia(&t)) }
                         30 => { abrir_app(&mut wm, &est, 4, None); marca(&mut suj, cheia(&t)) }
                         _ => {}
                     } }

@@ -86,3 +86,15 @@ global_asm!(
 pub fn mkdir(p: &[u8]) -> i32 { unsafe { ferrix_syscall3(39, p.as_ptr() as u32, 0o755, 0) } }
 pub fn renomear(de: &[u8], para: &[u8]) -> i32 { unsafe { ferrix_syscall3(38, de.as_ptr() as u32, para.as_ptr() as u32, 0) } }
 pub fn apagar(p: &[u8]) -> i32 { unsafe { ferrix_syscall3(10, p.as_ptr() as u32, 0, 0) } }
+pub fn munmap(p: *mut u32, len: usize) { unsafe { ferrix_syscall3(91, p as u32, len as u32, 0); } }
+/// Le o arquivo inteiro (ate `max` bytes) numa memoria anonima nova: (ptr, bytes lidos, bytes mapeados). Libere com `munmap(ptr, mapeados)`.
+pub fn ler_tudo(path: &[u8], max: usize) -> Option<(*mut u32, usize, usize)> {
+    let f = open(path, 0); if f < 0 { return None }
+    let sz = unsafe { ferrix_syscall3(19, f as u32, 0, 2) }; unsafe { ferrix_syscall3(19, f as u32, 0, 0); }
+    if sz <= 0 || sz as usize > max { close(f as u32); return None }
+    let (sz, mapa) = (sz as usize, (sz as usize + 4095) & !4095);
+    let Some(m) = mmap_anon(mapa) else { close(f as u32); return None };
+    let b = unsafe { core::slice::from_raw_parts_mut(m as *mut u8, sz) }; let mut n = 0;
+    while n < sz { let r = read(f as u32, &mut b[n..]); if r <= 0 { break } n += r as usize }
+    close(f as u32); Some((m, n, mapa))
+}

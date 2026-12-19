@@ -76,3 +76,6 @@ b43 · Wi-Fi etapa 1: carrega o microcodigo e loga a resposta · compilado, test
 - 69 apps-separados.md: apps em crates proprios, sem C
 - 70 kernel-alto.md: kernel acima de 1 MiB (make ALTO=1)
 | 76 | rdesk: atalhos .desktop, Lixeira, selecao translucida, janelas de vidro | `docs/patches/76-rdesk-desktop-vidro.md` |
+| 77 | rdesk: visualizador de fotos (JPEG baseline, BMP, PPM) | `docs/patches/77-rdesk-fotos.md` |
+| 78 | rdesk: moldura de vidro mais transparente e leve | `docs/patches/78-rdesk-vidro-leve.md` |
+| 79 | rdesk: botoes de legenda estilo Win7 (vidro, icones novos) | `docs/patches/79-rdesk-botoes-win7.md` |

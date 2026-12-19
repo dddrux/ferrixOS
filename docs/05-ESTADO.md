@@ -115,3 +115,6 @@ Boot BIOS + E820 + kernel · GDT/IDT/PIC/PIT · frames+heap · paginação · pr
 
 - P65c: pendrive via UHCI (drives 0xC0+) em `uhci.rs`; `discos.rs` despacha por faixa. NAO compilado i686/testado.
 - P76: rdesk com atalhos `.desktop` em /home/live/Desktop, Lixeira, selecao translucida e janelas de vidro. NAO compilado i686 (so check no host).
+- P77: app Fotos (pkg/app-fotos) + decodificador libferrix::imagem (JPEG baseline/BMP/PPM). NAO compilado i686 (so check no host).
+- P78: janelas do rdesk: vidro so nas faixas da moldura (mais leve), opacidade menor.
+- P79: botoes minimizar/maximizar/fechar estilo Win7 (grupo colado, vermelho no fechar).

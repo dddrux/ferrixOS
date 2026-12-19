@@ -1,6 +1,7 @@
 //! Syscalls e vídeo do Ferrix para programas de userland (ABI Linux i386).
 #![cfg_attr(not(test), no_std)]
 pub mod desktop;
+pub mod imagem;
 pub mod apps;
 pub mod cor;
 pub mod janelas;

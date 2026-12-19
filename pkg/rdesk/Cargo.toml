@@ -8,6 +8,7 @@ libferrix = { path = "../libferrix" }
 app-ajustes = { path = "../app-ajustes" }
 app-arquivos = { path = "../app-arquivos" }
 app-calculadora = { path = "../app-calculadora" }
+app-fotos = { path = "../app-fotos" }
 app-notas = { path = "../app-notas" }
 app-terminal = { path = "../app-terminal" }
 
