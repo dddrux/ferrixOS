@@ -480,14 +480,14 @@ fn aplicar(ef: Efeito, wm: &mut Wm, est: &mut Est, t: &Tela, i: usize, suj: &mut
             if let Some(j) = vazio { apps()[j] = novo_app(6, Some(&p[..n]), est); wm.focar(j) } else { abrir_app(wm, est, 6, Some(&p[..n])); } marca(suj, cheia(t)) }
         Efeito::AbrirRom(p) => { // roda `gba CAMINHO` (.gba) ou `j2me CAMINHO` (.jar) em tela cheia (o shell espera ate sair); depois redesenha tudo e descarta as teclas do jogo
             let n = p.iter().position(|&c| c == 0).unwrap_or(127).min(122); let jar = n > 4 && p[n - 4..n].eq_ignore_ascii_case(b".jar");
-            let pre: &[u8] = if jar { b"j2me " } else { b"gba " }; let k = pre.len(); let mut l = [0u8; 128]; l[..k].copy_from_slice(pre); l[k..k + n].copy_from_slice(&p[..n]);
-            let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..k + n], &mut o); marca(suj, cheia(t)) }
+            let pre: &[u8] = if jar { b"j2me " } else { b"gba " }; let k = pre.len(); let mut l = [0u8; 136]; l[..k].copy_from_slice(pre); l[k] = b'"'; l[k + 1..k + 1 + n].copy_from_slice(&p[..n]); l[k + 1 + n] = b'"'; // entre aspas: nomes com espacos (o shell separa por espacos)
+            let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..k + n + 2], &mut o); marca(suj, cheia(t)) }
         Efeito::AbrirCom(a, p) => match a { // "Abrir com" do Arquivos: 0 Notas, 1 Fotos, 2 GBA, 3 J2ME (emuladores rodam em tela cheia como no AbrirRom)
             0 => aplicar(Efeito::AbrirNotas(p), wm, est, t, i, suj),
             1 => aplicar(Efeito::AbrirFoto(p), wm, est, t, i, suj),
             _ => { let n = p.iter().position(|&c| c == 0).unwrap_or(127).min(122);
-                let pre: &[u8] = if a == 2 { b"gba " } else { b"j2me " }; let k = pre.len(); let mut l = [0u8; 128]; l[..k].copy_from_slice(pre); l[k..k + n].copy_from_slice(&p[..n]);
-                let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..k + n], &mut o); marca(suj, cheia(t)) } },
+                let pre: &[u8] = if a == 2 { b"gba " } else { b"j2me " }; let k = pre.len(); let mut l = [0u8; 136]; l[..k].copy_from_slice(pre); l[k] = b'"'; l[k + 1..k + 1 + n].copy_from_slice(&p[..n]); l[k + 1 + n] = b'"'; // entre aspas: nomes com espacos (o shell separa por espacos)
+                let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..k + n + 2], &mut o); marca(suj, cheia(t)) } },
         Efeito::AbrirArquivos => { abrir_app(wm, est, 1, None); marca(suj, cheia(t)) }
         Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, k); gravar_papel(est); marca(suj, cheia(t)) }
         Efeito::Solido(v) => { est.solido = v; gravar_papel(est); marca(suj, cheia(t)) }

@@ -22,3 +22,7 @@
 - `tab.rs` (novo): hash de enderecamento aberto; os 6 caches de `vm.rs` (inv/cls/str/sub/slot/est) deixam de ser `BTreeMap` (~190 instr por busca, 185 mil buscas em 150 quadros). PC: VM 0,391 -> 0,307 ms/q (-21%); hash dos quadros identico; 54 testes ok. Nao medido no 2133.
 - `/tmp/j2me.fps` agora tambem mostra `fb=LxA jogo=LxA` (tamanho do framebuffer e da area do jogo): em tela cheia os dois devem ser iguais.
 - Binario i686 recompilado e incluido (pkg/j2me/rootfs/usr/bin/j2me e out/j2me; rustc 1.75 + build-std). Teste da logica de tela cheia com fb falso: 1280x720/1280x768/1024x600 = 0 pixels pretos; rodando o binario real (-w, PC): emu=62 render=62.
+- rdesk: `AbrirRom`/`AbrirCom` montavam `j2me CAMINHO` sem aspas; o shell separa por espacos, entao jars com espaco no nome (ex.: Bounce Tales [...]) nao abriam em tela cheia. Agora o caminho vai entre aspas (rdesk compila para i686).
+## Parte 6 — modo de video menor (60 fps no 2133)
+- A VRAM do 2133 aceita ~65 MB/s: 1280x720x4 = 3,7 MB/quadro = ~17 fps (bate com os 15-20 fps medidos). `j2me` em tela cheia agora troca (ioctl 0x46F1, como o xrandr) para o MENOR modo da lista com largura/altura >= canvas (568x320) quando a tela atual tem > 320k pixels; o painel estica e o jogo preenche a tela. Restaura o modo ao sair. `-n` desliga a troca. `/tmp/j2me.fps` mostra `fb=` (modo usado).
+- Binario i686 recompilado e incluido. Nao testado no 2133 (depende de o painel/driver esticar modos menores).

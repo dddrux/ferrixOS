@@ -55,6 +55,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("j2me: erro interno (panic)\n") 
 fn cstr(p: &str) -> Vec<u8> { let mut v = Vec::with_capacity(p.len() + 1); v.extend_from_slice(p.as_bytes()); v.push(0); v }
 
 /// `win`: modo janela (`-w`): o quadro vai para /tmp/j2me.fb ([u32 contador][pixels]) e as teclas vem de /tmp/j2me.keys (256 bytes, 1 = pressionada; byte 0 != 0 = sair).
+static mut NATIVO: bool = false; // -n: nao troca o modo de video
 static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com bordas); padrao: preenche a tela
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
 struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
@@ -204,7 +205,7 @@ unsafe fn arg(sp: *const u32, i: usize) -> String {
 unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let argc = *sp as usize; let (mut w, mut h, mut i) = (240i32, 320i32, 1usize);
     let win = argc >= 3 && arg(sp, i) == "-w"; if win { i += 1 }
-    if argc >= i + 2 && arg(sp, i) == "-1" { UM = true; i += 1 }
+    while argc >= i + 2 && (arg(sp, i) == "-1" || arg(sp, i) == "-n") { if arg(sp, i) == "-1" { UM = true } else { NATIVO = true } i += 1 }
     if !win { w = 568; h = 320 } // tela cheia: canvas 16:9 de verdade (-t sobrescreve)
     if argc >= i + 2 && arg(sp, i) == "-t" {
         let t = arg(sp, i + 1); let mut it = t.split('x');
@@ -222,6 +223,17 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
         quit(host::executar(&mut fb, &jar, indice, w, h) as u32)
     }
     let fd = sc(5, b"/dev/fb0\0".as_ptr() as u32, 2, 0); if fd < 0 { die("j2me: sem /dev/fb0\n") }
+    // a VRAM do 2133 aceita so ~65 MB/s de escrita: 1280x720x4 = 3,7 MB/quadro = ~17 fps. Troca para o menor modo >= canvas (o painel estica) e restaura ao sair.
+    let mut orig = (0u32, 0u32);
+    if !NATIVO && !win {
+        let mut v0 = [0u32; 40];
+        if sc(54, fd as u32, 0x4600, v0.as_mut_ptr() as u32) >= 0 && v0[0] * v0[1] > 320_000 {
+            let mut lm = [(0u32, 0u32); 8]; sc(54, fd as u32, 0x46F2, lm.as_mut_ptr() as u32);
+            let mut best = (0u32, 0u32);
+            for &(mw, mh) in lm.iter() { if mw >= w as u32 && mh >= h as u32 && mw * mh < v0[0] * v0[1] && (best.0 == 0 || mw * mh < best.0 * best.1) { best = (mw, mh) } }
+            if best.0 != 0 && sc(54, fd as u32, 0x46F1, best.0 | (best.1 << 16)) >= 0 { orig = (v0[0], v0[1]) }
+        }
+    }
     let (mut v, mut f) = ([0u32; 40], [0u32; 17]);
     if sc(54, fd as u32, 0x4600, v.as_mut_ptr() as u32) < 0 || sc(54, fd as u32, 0x4602, f.as_mut_ptr() as u32) < 0 { die("j2me: ioctl do fb falhou\n") }
     let (sw, sh, pitch) = (v[0] as usize, v[1] as usize, f[11] as usize);
@@ -232,6 +244,6 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let me = sc(5, b"/dev/input/event1\0".as_ptr() as u32, 0x800, 0); // mouse/touchpad (absoluto no QEMU, relativo no 2133)
     let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), sp: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
     let c = host::executar(&mut fb, &jar, indice, w, h);
-    core::ptr::write_bytes(fb.ptr, 0, pitch * sh); sc(6, fd as u32, 0, 0);
+    core::ptr::write_bytes(fb.ptr, 0, pitch * sh); if orig.0 != 0 { sc(54, fd as u32, 0x46F1, orig.0 | (orig.1 << 16)); } sc(6, fd as u32, 0, 0);
     quit(c as u32)
 }
