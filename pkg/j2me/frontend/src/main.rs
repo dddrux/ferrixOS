@@ -55,6 +55,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("j2me: erro interno (panic)\n") 
 fn cstr(p: &str) -> Vec<u8> { let mut v = Vec::with_capacity(p.len() + 1); v.extend_from_slice(p.as_bytes()); v.push(0); v }
 
 /// `win`: modo janela (`-w`): o quadro vai para /tmp/j2me.fb ([u32 contador][pixels]) e as teclas vem de /tmp/j2me.keys (256 bytes, 1 = pressionada; byte 0 != 0 = sair).
+static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com bordas); padrao: preenche a tela
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
 struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
 impl Sis for Fb {
@@ -138,8 +139,8 @@ impl Sis for Fb {
         // area 16:9 (maior possivel na tela); o jogo e esticado para preencher toda ela
         let (dw, dh) = if self.sw * h <= self.sh * w { (self.sw, (self.sw * h / w).max(1)) } else { ((self.sh * w / h).max(1), self.sh) }; // maior area com a proporcao do canvas (568x320 ~ 16:9; 320x240 = 4:3)
         // limite de pixels escritos na memoria de video por quadro (no 2133 a VRAM e lenta: 1280x720 = 3,7 MB/quadro nao chega a 60 fps); acima disso reduz mantendo a proporcao, centralizado
-        let (mut dw, mut dh) = (dw, dh); if dw * dh > BUDGET_PX { let mut k = 1000usize; while k > 100 && (dw * k / 1000) * (dh * k / 1000) > BUDGET_PX { k -= 10 } dw = (dw * k / 1000).max(1); dh = (dh * k / 1000).max(1) }
-        if w * h <= BUDGET_PX && dw * dh > w * h * 7 / 10 && w <= self.sw && h <= self.sh { dw = w; dh = h } // sem escala (copia direta)
+        let (mut dw, mut dh) = (dw, dh); if unsafe { UM } && dw * dh > BUDGET_PX { let mut k = 1000usize; while k > 100 && (dw * k / 1000) * (dh * k / 1000) > BUDGET_PX { k -= 10 } dw = (dw * k / 1000).max(1); dh = (dh * k / 1000).max(1) }
+        if unsafe { UM } && w * h <= BUDGET_PX && dw * dh > w * h * 7 / 10 && w <= self.sw && h <= self.sh { dw = w; dh = h } // sem escala (copia direta)
         let (ox, oy) = ((self.sw - dw) / 2, (self.sh - dh) / 2); self.dest = (ox, oy, dw, dh); self.cdim = (w, h);
         // tabela de colunas e linha de trabalho ficam em cache (so refaz se a largura de origem/destino mudar)
         let novo = self.xkey != (dw, w);
@@ -201,6 +202,7 @@ unsafe fn arg(sp: *const u32, i: usize) -> String {
 unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let argc = *sp as usize; let (mut w, mut h, mut i) = (240i32, 320i32, 1usize);
     let win = argc >= 3 && arg(sp, i) == "-w"; if win { i += 1 }
+    if argc >= i + 2 && arg(sp, i) == "-1" { UM = true; i += 1 }
     if !win { w = 568; h = 320 } // tela cheia: canvas 16:9 de verdade (-t sobrescreve)
     if argc >= i + 2 && arg(sp, i) == "-t" {
         let t = arg(sp, i + 1); let mut it = t.split('x');

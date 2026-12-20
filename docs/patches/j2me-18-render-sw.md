@@ -10,7 +10,7 @@
 - `frontend`: grava `/tmp/j2me.fps` (`emu=N render=M`). Medir no 2133: `cat /tmp/j2me.fps` com o jogo aberto. Meta: emu=60. `emu` < 60 = VM/render lentos; `render` < `emu` = pulando video.
 - Testes: 54 ok. Frontend: so type-check. Nao testado no 2133.
 ## Parte 3 — escrita na VRAM (frontend)
-- `BUDGET_PX` 420k -> 181.760: em tela cheia o quadro 568x320 vai 1:1 (sem escala, centralizado) em vez de esticado; ~2,3x menos bytes na VRAM lenta do 2133.
+- `j2me -1 JOGO.jar`: quadro 568x320 1:1 centralizado (com bordas, ~2,3x menos VRAM). Padrao: preenche a tela toda, sem limite (o fb ja e write-combining).
 - Em 1:1 so o trecho da linha que mudou (primeiro..ultimo pixel diferente) e escrito.
 - Se ainda < 60: `cat /tmp/j2me.fps` (emu<60 = VM/render lentos; render<emu = video). Para esticar de novo, suba `BUDGET_PX`.
 - So type-check. Nao testado no 2133. Reverter: frontend/src/main.rs.
