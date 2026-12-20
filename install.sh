@@ -50,13 +50,15 @@ $SUDO cmp -n "$SIZE" "$IMG" "$DEV" || die "a verificacao falhou: grave de novo (
 echo "==> criando particao unica (/ e /home)"
 if [ "${FERRIX_FAT32:-}" = 1 ]; then
 # formato novo, em teste: o kernel so le a partir do patch 2
-X=""; for x in out/gba out/xrandr extras/*.epe; do [ -f "$x" ] && X="$X $x"; done
+X=""; for x in out/gba out/j2me out/xrandr out/neofetch out/uptime out/free out/lscpu out/whoami out/hostname out/id out/version out/lsmod out/lspci out/uname extras/*.epe; do [ -f "$x" ] && X="$X $x"; done
 $SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/pendrive-fat32.py "$DEV" tools/semente $X || die "nao consegui criar a FAT32"
 else
 $SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/esticar-home.py "$DEV" || die "nao consegui esticar o HOME"
 $SUDO python3 tools/home.py "$DEV" semear tools/semente
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba)"; fi
 if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
+if [ -f out/j2me ]; then $SUDO python3 tools/home.py "$DEV" colocar out/j2me; else echo "aviso: out/j2me nao existe (rode make pkg-j2me) - sem ele o app J2ME sai com codigo 127"; fi
+for b in neofetch uptime free lscpu whoami hostname id version lsmod lspci uname; do [ -f "out/$b" ] && $SUDO python3 tools/home.py "$DEV" colocar "out/$b"; done   # comandos do shell (como no make run)
 for e in extras/*.epe; do [ -f "$e" ] && $SUDO python3 tools/home.py "$DEV" colocar "$e"; done   # instaladores .epe (ex.: rustcraft.epe) vao para /home/live
 if [ -d extras ]; then $SUDO python3 tools/home.py "$DEV" extras extras; fi   # TUDO de extras/ (jars, roms, .epe...) vai para /home/live/extras
 fi
