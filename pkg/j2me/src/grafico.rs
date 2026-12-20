@@ -26,7 +26,7 @@ pub fn largura_texto(f: usize, n: usize) -> i32 { fonte(f).w * n as i32 }
 fn mistura(dst: u32, src: u32) -> u32 {
     let a = src >> 24;
     if a == 255 { return src } if a == 0 { return dst }
-    let m = |s: u32, d: u32| (s * a + d * (255 - a)) / 255;
+    let m = |s: u32, d: u32| { let x = s * a + d * (255 - a); (x + 1 + (x >> 8)) >> 8 }; // = x / 255, sem divisao (C7 e lento no div)
     0xFF00_0000 | m((src >> 16) & 255, (dst >> 16) & 255) << 16 | m((src >> 8) & 255, (dst >> 8) & 255) << 8 | m(src & 255, dst & 255)
 }
 /// Escreve um pixel respeitando o clip (em coordenadas do buffer) e o tamanho do buffer.
@@ -105,13 +105,21 @@ pub fn draw_round_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, a
     for (cx, cy, ini) in [(x, y, 90), (x + w - aw, y, 0), (x, y + h - ah, 180), (x + w - aw, y + h - ah, 270)] { draw_arc(img, g, cx, cy, aw, ah, ini, 90) }
 }
 pub fn fill_triangle(img: &mut Img, g: &Gfx, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32) {
-    let (minx, maxx) = (x1.min(x2).min(x3), x1.max(x2).max(x3)); let (miny, maxy) = (y1.min(y2).min(y3), y1.max(y2).max(y3));
     let ar = (x2 - x1) as i64 * (y3 - y1) as i64 - (x3 - x1) as i64 * (y2 - y1) as i64; if ar == 0 { return }
-    for y in miny..=maxy { for x in minx..=maxx {
-        let e = |ax: i32, ay: i32, bx: i32, by: i32| (bx - ax) as i64 * (y - ay) as i64 - (by - ay) as i64 * (x - ax) as i64;
-        let (w0, w1, w2) = (e(x2, y2, x3, y3), e(x3, y3, x1, y1), e(x1, y1, x2, y2));
-        if (ar > 0 && w0 >= 0 && w1 >= 0 && w2 >= 0) || (ar < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0) { put(img, g, x + g.tx, y + g.ty, cor(g)) }
-    } }
+    let sg: i64 = if ar > 0 { 1 } else { -1 };
+    let (lx0, ly0, lx1, ly1) = limites(img, g); let c = cor(g);
+    let (ty0, ty1) = (y1.min(y2).min(y3).max(ly0 - g.ty), y1.max(y2).max(y3).min(ly1 - g.ty - 1));
+    let (tx0, tx1) = (x1.min(x2).min(x3).max(lx0 - g.tx), x1.max(x2).max(x3).min(lx1 - g.tx - 1));
+    // aresta (a->b): e(x,y) = (bx-ax)(y-ay) - (by-ay)(x-ax) = A*x + C; cobre onde sg*e >= 0 (mesma regra de antes, calculada por linha)
+    let ed = [(x2, y2, x3, y3), (x3, y3, x1, y1), (x1, y1, x2, y2)];
+    for y in ty0..=ty1 {
+        let (mut lo, mut hi) = (tx0 as i64, tx1 as i64);
+        for &(ax, ay, bx, by) in &ed {
+            let a = -sg * (by - ay) as i64; let k = sg * ((bx - ax) as i64 * (y - ay) as i64 + (by - ay) as i64 * ax as i64);
+            if a == 0 { if k < 0 { lo = hi + 1 } } else if a > 0 { lo = lo.max((-k).div_euclid(a) + if (-k).rem_euclid(a) != 0 { 1 } else { 0 }) } else { hi = hi.min(k.div_euclid(-a)) }
+        }
+        if lo <= hi { let o = ((y + g.ty) * img.w) as usize; img.px[o + (lo as i32 + g.tx) as usize..=o + (hi as i32 + g.tx) as usize].fill(c) }
+    }
 }
 /// Posicao do canto superior esquerdo para um retangulo `w x h` ancorado em (x, y).
 pub fn ancorar(x: i32, y: i32, w: i32, h: i32, anc: i32, base: i32) -> (i32, i32) {
@@ -144,16 +152,22 @@ pub fn draw_regiao(img: &mut Img, g: &Gfx, src: &Img, sx: i32, sy: i32, w: i32, 
     let x0 = (cx.max(0) - ox).max(0); let x1 = (cx + cw).min(img.w).saturating_sub(ox).min(dw);
     let y0 = (cy.max(0) - oy).max(0); let y1 = (cy + ch).min(img.h).saturating_sub(oy).min(dh);
     if x0 >= x1 || y0 >= y1 { return }
-    let sw = src.w;
-    for dy in y0..y1 {
-        let drow = ((oy + dy) * img.w + ox) as usize;
-        for dx in x0..x1 {
-            let (u, v) = match trans { 1 => (dx, h - 1 - dy), 2 => (w - 1 - dx, dy), 3 => (w - 1 - dx, h - 1 - dy), 4 => (dy, dx), 5 => (dy, h - 1 - dx), 6 => (w - 1 - dy, dx), 7 => (w - 1 - dy, h - 1 - dx), _ => (dx, dy) };
-            let c = src.px[((sy + v) * sw + sx + u) as usize];
-            let a = c >> 24; if a == 0 { continue }
-            let d = &mut img.px[drow + dx as usize];
-            *d = if a == 255 { c } else { mistura(*d, c) };
-        }
+    let sw = src.w as isize;
+    // (u0, v0, ux, uy, vx, vy): u = u0 + ux*dx + uy*dy, v = v0 + vx*dx + vy*dy; o indice na origem vira base + passo_x*dx + passo_y*dy (sem `match` por pixel)
+    let (u0, v0, ux, uy, vx, vy): (i32, i32, i32, i32, i32, i32) = match trans {
+        1 => (0, h - 1, 1, 0, 0, -1), 2 => (w - 1, 0, -1, 0, 0, 1), 3 => (w - 1, h - 1, -1, 0, 0, -1),
+        4 => (0, 0, 0, 1, 1, 0), 5 => (0, h - 1, 0, 1, -1, 0), 6 => (w - 1, 0, 0, -1, 1, 0), 7 => (w - 1, h - 1, 0, -1, -1, 0), _ => (0, 0, 1, 0, 0, 1) };
+    let (px_, py_) = (sw * vx as isize + ux as isize, sw * vy as isize + uy as isize);
+    let base = (sy + v0) as isize * sw + (sx + u0) as isize + px_ * x0 as isize + py_ * y0 as isize;
+    let n = (x1 - x0) as usize; let dpx = img.px.as_mut_ptr(); let spx = src.px.as_ptr();
+    // todos os indices ficam dentro de `src` (regiao validada no inicio) e de `img` (clip limitado ao buffer)
+    for r in 0..(y1 - y0) as isize {
+        let mut si = base + py_ * r; let mut d = unsafe { dpx.add(((oy + y0) as isize + r) as usize * img.w as usize + (ox + x0) as usize) };
+        for _ in 0..n { unsafe {
+            let c = *spx.offset(si); let a = c >> 24;
+            if a == 255 { *d = c } else if a != 0 { *d = mistura(*d, c) }
+            si += px_; d = d.add(1);
+        } }
     }
 }
 /// drawRGB: `dados` com stride `scan`, a partir de `off`; sem alfa os pixels sao opacos.

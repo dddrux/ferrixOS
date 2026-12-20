@@ -530,8 +530,23 @@ fn acao(k: usize, wm: &mut Wm, est: &mut Est, t: &Tela, suj: &mut Option<Rect>) 
 /// argv[0] termina em "instalador" (binario do pkg instalador, patch 6).
 unsafe fn nome_instalador(a: *const u8) -> bool { if a.is_null() { return false } let mut n = 0; while *a.add(n) != 0 { n += 1 } n >= 10 && core::slice::from_raw_parts(a.add(n - 10), 10) == b"instalador" }
 
+static mut SOM_PID: i32 = 0; // processo filho `rdesk -s` tocando o som de inicializacao (0 = nenhum)
+/// `rdesk -s`: toca o som de abertura (/home/live/abertura.raw: PCM s16le estereo 48 kHz, semeado por tools/semente) em /dev/dsp e sai. Roda como processo proprio para nao travar a GUI; sem arquivo ou sem /dev/dsp sai calado.
+fn som_inicio() {
+    let f = sys::open(b"/home/live/abertura.raw\0", 0); if f < 0 { return }
+    let fd = sys::open(b"/dev/dsp\0", 1); if fd < 0 { sys::close(f as u32); return }
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = sys::read(f as u32, &mut buf); if n <= 0 { break }
+        let (mut o, len) = (0usize, (n as usize) & !3);
+        if len == 0 { break }
+        while o < len { let r = sys::write_n(fd as u32, &buf[o..len]); if r < 0 { sys::close(f as u32); sys::close(fd as u32); return } if r > 0 { o += r as usize } if o < len { sys::dormir_ms(10) } }
+    }
+    sys::close(f as u32); sys::dormir_ms(1000); sys::close(fd as u32); // close pausa o DMA: espera o anel esvaziar
+}
 #[no_mangle]
 unsafe extern "C" fn inicio(sp: *const usize) -> ! {
+    if *sp >= 2 && { let a = *sp.add(2) as *const u8; !a.is_null() && *a == b'-' && *a.add(1) == b's' } { som_inicio(); sys::exit(0) }
     let inst_arg = (*sp >= 2 && { let a = *sp.add(2) as *const u8; !a.is_null() && *a == b'-' && *a.add(1) == b'i' }) || nome_instalador(*sp.add(1) as *const u8); // rdesk -i, ou o binario `instalador` (pkg separado): abre direto no modo instalador
     let Some(mut t) = Tela::abrir() else { sys::exit(2) };
     let Some(mem) = sys::mmap_anon(core::mem::size_of::<[App; MAX]>()) else { sys::exit(3) };
@@ -544,7 +559,8 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
     let mut pb = [0u8; 2]; if sys::ler(PAPEL_ARQ, &mut pb) == 2 && pb[0] >= b'0' { est.pap = (pb[0] - b'0') as usize % PAPEIS.len(); est.solido = pb[1] == b'1' }
     carregar_fundo(&t, est.pap); carregar_desktop(); carregar_menu(); carregar_pins();
     bandeja(&mut est.bj); est.ult_bj = est.agora;
-    abrir_app(&mut wm, &est, 0, None);
+    // som de inicializacao: 1x por boot (marca em /tmp evita repetir quando o rdesk se recarrega por troca de resolucao)
+    if !inst_arg && sys::tamanho(b"/tmp/startup.ok\0") == 0 { sys::gravar(b"/tmp/startup.ok\0", b"1", 0x241); SOM_PID = sys::spawn(&[b"/bin/rdesk\0", b"-s\0"]) }
     if inst_arg { entrar_inst(&mut wm, &mut est, &t) }
     let (mut mx, mut my) = (t.w / 2, t.h * 3 / 4);
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
@@ -555,6 +571,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
         sys::poll(&mut p, if rapido { 5 } else { 250 });
         for i in 0..MAX { if wm.w[i].vivo { let ef = evento_app(i, |a| a.tick()); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj) } } // tick dos apps (instalador)
         // relogio e bandeja
+        if SOM_PID > 0 && sys::terminou(SOM_PID).is_some() { SOM_PID = 0 } // colhe o filho do som
         let ag = sys::time();
         if ag / 60 != est.agora / 60 { marca(&mut suj, r_relogio(&t)) }
         est.agora = ag;
@@ -627,7 +644,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                     if est.sel & bit(LIX) != 0 { limpar_lixeira(cd == 19) } else if cd == 111 { jogar_fora(est.sel) }
                     est.sel = 0; marca(&mut suj, cheia(&t)); continue
                 }
-                if cd == 1 { continue } // Esc nao sai mais do rdesk (use o menu Iniciar)
+                if cd == 1 && !wm.foco().map_or(false, |f| matches!(apps()[f], App::Arq(_))) { continue } // Esc nao sai do rdesk; so o Arquivos o recebe (cancela renomear/menu)
                 if let Some(f) = wm.foco() { let ef = evento_app(f, |a| a.tecla(cd, shift, ctrl)); aplicar(ef, &mut wm, &mut est, &t, f, &mut suj) }
             }
         }
@@ -688,7 +705,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                         Alvo::Fechar(i) => { apps()[i] = App::Nada; marca(&mut suj, cheia(&t)) }
                         Alvo::Corpo(i) => {
                             let r = wm.w[i].r; let (cw, ch) = (r.w - 4, r.h - TH - 2);
-                            let ef = evento_app(i, |a| a.clique(cx - r.x - 2, cy - r.y - TH, cw, ch)); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj);
+                            let ef = evento_app(i, |a| a.clique_mod(cx - r.x - 2, cy - r.y - TH, cw, ch, shift, ctrl)); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj);
                             marca(&mut suj, cheia(&t))
                         }
                         _ => marca(&mut suj, cheia(&t)),

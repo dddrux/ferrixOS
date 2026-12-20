@@ -52,12 +52,15 @@ impl Bus {
         let size: u32 = if c & 0x400 != 0 { 4 } else { 2 };
         let step = |m: u16| match m { 1 => 0u32.wrapping_sub(size), 2 => 0, _ => size };
         let (ds, ss) = (step((c >> 5) & 3), step((c >> 7) & 3));
+        let ee = self.rom.len() <= 0x100_0000 && (self.d_dst[ch] >> 24 == 0x0D || self.d_src[ch] >> 24 == 0x0D);
+        if ee && self.d_dst[ch] >> 24 == 0x0D { self.ee_in.clear() }
         let (mut s, mut d) = (self.d_src[ch], self.d_dst[ch]);
         for _ in 0..n {
             if size == 4 { let v = self.read32(s); self.write32(d, v) } else { let v = self.read16(s); self.write16(d, v) }
             s = s.wrapping_add(ss);
             d = d.wrapping_add(ds);
         }
+        if ee && self.d_dst[ch] >> 24 == 0x0D { self.ee_done(n) }
         self.d_src[ch] = s;
         self.d_dst[ch] = if (c >> 5) & 3 == 3 { self.io32(base + 4) & 0x0FFF_FFFF } else { d };
         if c & 0x200 == 0 || (c >> 12) & 3 == 0 { self.set_io16(base + 10, c & 0x7FFF) }

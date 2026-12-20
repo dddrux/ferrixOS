@@ -263,6 +263,13 @@ impl Cpu {
     }
     fn swi(&mut self, bus: &mut Bus, pc: u32, n: u32) -> Result<(), Trap> {
         match n {
+            9 => { let r = crate::bios::arctan(self.r[0] as i32); self.r[0] = r as u32; }
+            10 => { let r = crate::bios::arctan2(self.r[0] as i32, self.r[1] as i32); self.r[0] = r; }
+            13 => self.r[0] = 0xBAAE_187F, // checksum da BIOS do GBA
+            16 => crate::bios::bit_unpack(bus, self.r[0], self.r[1], self.r[2]),
+            19 => crate::bios::huff(bus, self.r[0], self.r[1]),
+            22 | 23 => crate::bios::diff(bus, self.r[0], self.r[1], false, n == 23),
+            24 => crate::bios::diff(bus, self.r[0], self.r[1], true, false),
             1 | 3 | 0x19..=0x2A => {} // reset de RAM, dormir e som: ignorados
             2 => bus.halted = true,
             4 | 5 => {

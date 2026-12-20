@@ -22,6 +22,8 @@ pub trait Sis {
     /// Tamanho de canvas pedido pelo frontend (janela do rdesk); `None` = nao muda.
     fn tamanho(&mut self) -> Option<(i32, i32)> { None }
     fn log(&mut self, msg: &str);
+    /// Uma vez por segundo: quadros emulados (passo da VM) e quadros mostrados na tela. O frontend grava em /tmp/j2me.fps.
+    fn fps(&mut self, _emu: u32, _tela: u32) {}
 }
 
 /// Codigo de tecla Linux (evdev) -> codigo MIDP. Setas = -1..-4 (UP DOWN LEFT RIGHT), fire = Enter/Espaco (-5), F1/F2 = softkeys, digitos, `*` e `#`.
@@ -79,6 +81,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
     if let Err(e) = m.iniciar() { s.log(&alloc::format!("j2me: erro em startApp: {:?}\n", e)); return 1 }
     let (mut codigo, mut ultimo_rms, mut pendente) = (0, s.agora(), false);
     let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32; let mut esc = Img { w: 0, h: 0, px: Vec::new(), mutavel: true };
+    let (mut atrasou, mut c_emu, mut c_tela, mut t_fps) = (false, 0u32, 0u32, s.agora());
     'laco: loop {
         quadros += 1;
         if let Some((nw, nh)) = s.tamanho().filter(|_| fixo.is_none()) {
@@ -104,8 +107,9 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         let agora = s.agora(); let dt = (agora - t).clamp(1, 200); t = agora;
         if let Err(e) = m.passo(dt, 400_000) { s.log(&alloc::format!("j2me: erro: {:?}\n", e)); codigo = 1; break }
         match m.quadro() {
-            Ok(pintou) => if pintou || primeiro {
-                primeiro = false; let (px, tw, th) = m.tela(); let cmds = m.comandos();
+            // como no GBA: se o quadro anterior estourou o orcamento, nao mostra este (so o passo da VM roda), nunca dois seguidos
+            Ok(pintou) => if (pintou || primeiro) && (primeiro || !atrasou) {
+                primeiro = false; c_tela += 1; let (px, tw, th) = m.tela(); let cmds = m.comandos();
                 if cmds.is_empty() { s.mostrar(px, tw, th) } else { esc.w = tw; esc.h = th; esc.px.clear(); esc.px.extend_from_slice(px); barra(&mut esc, &cmds); s.mostrar(&esc.px, tw, th) }
             },
             Err(e) => { s.log(&alloc::format!("j2me: erro em paint: {:?}\n", e)); codigo = 1; break }
@@ -113,7 +117,9 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         if m.vm.destruido { break }
         if m.rms_alterado() { pendente = true }
         if pendente && agora - ultimo_rms >= 2000 { if s.gravar(&rms, &m.exportar_rms()) { pendente = false } ultimo_rms = agora }
-        let gasto = (s.agora() - agora).max(0); if gasto < QUADRO_MS { s.dormir((QUADRO_MS - gasto) as u32) }
+        let gasto = (s.agora() - agora).max(0); atrasou = gasto > QUADRO_MS && !atrasou; c_emu += 1;
+        if agora - t_fps >= 1000 { s.fps(c_emu, c_tela); c_emu = 0; c_tela = 0; t_fps = agora }
+        if gasto < QUADRO_MS { s.dormir((QUADRO_MS - gasto) as u32) }
     }
     if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s), ex.: {}\n", m.vm.ignorados.len(), m.vm.ignorados[0])) }
     let _ = m.destruir();

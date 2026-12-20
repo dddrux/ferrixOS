@@ -75,7 +75,13 @@ impl Sis for Fb {
         sc(6, fd as u32, 0, 0); sc(36, 0, 0, 0); true // 36 = grava a particao HOME
     } }
     fn agora(&mut self) -> i64 { let mut t = [0u32; 2]; unsafe { sc(265, 0, t.as_mut_ptr() as u32, 0); } t[0] as i64 * 1000 + (t[1] / 1_000_000) as i64 }
-    fn dormir(&mut self, ms: u32) { let d = [0u32; 2]; unsafe { sc(168, d.as_ptr() as u32, 0, ms.min(50)); } }
+    // igual ao GBA (patch 01): o sleep do kernel tem tick de 10 ms; so dorme se faltar >= 12 ms, o resto e espera com sched_yield (158) ate o instante exato
+    fn dormir(&mut self, ms: u32) {
+        let us = || { let mut t = [0u32; 2]; unsafe { sc(265, 0, t.as_mut_ptr() as u32, 0); } (t[0] as i64) * 1_000_000 + (t[1] / 1000) as i64 };
+        let fim = us() + ms.min(50) as i64 * 1000;
+        if ms >= 12 { let d = [0u32; 2]; unsafe { sc(168, d.as_ptr() as u32, 0, ms - 2); } }
+        while fim - us() > 0 { unsafe { sc(158, 0, 0, 0); } }
+    }
     fn teclas(&mut self, saida: &mut Vec<(u16, u8)>) {
         if self.win {
             let mut t = [0u8; 256]; unsafe { sc(19, self.inp as u32, 0, 0); }
@@ -141,6 +147,16 @@ impl Sis for Fb {
         self.tam = (w, h); Some((w, h))
     }
     fn log(&mut self, msg: &str) { say(msg) }
+    fn fps(&mut self, emu: u32, tela: u32) { // /tmp/j2me.fps: "emu=N render=M" (meta: emu=60)
+        let mut b = [0u8; 40]; let mut n = 0;
+        for (k, v) in [(&b"emu="[..], emu), (&b" render="[..], tela)] {
+            b[n..n + k.len()].copy_from_slice(k); n += k.len();
+            let mut d = [0u8; 10]; let mut i = 10; let mut x = v; loop { i -= 1; d[i] = b'0' + (x % 10) as u8; x /= 10; if x == 0 { break } }
+            b[n..n + 10 - i].copy_from_slice(&d[i..]); n += 10 - i;
+        }
+        b[n] = b'\n'; n += 1;
+        unsafe { let fd = sc(5, b"/tmp/j2me.fps\0".as_ptr() as u32, 0x241, 0o644); if fd >= 0 { sc(4, fd as u32, b.as_ptr() as u32, n as u32); sc(6, fd as u32, 0, 0); } }
+    }
 }
 
 fn num(s: &str) -> Option<usize> { let mut n = 0usize; if s.is_empty() { return None } for c in s.bytes() { if !c.is_ascii_digit() { return None } n = n * 10 + (c - b'0') as usize } Some(n) }

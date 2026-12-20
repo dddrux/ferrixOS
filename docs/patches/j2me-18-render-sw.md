@@ -1,0 +1,11 @@
+# j2me-18 — render por software (Bounce Tales no HP 2133)
+- Perfil (callgrind, PC, Bounce Tales 568x320): `draw_regiao` 58% do tempo, `fill_triangle` 6%.
+- `grafico.rs`: `draw_regiao` sem `match` por pixel (indice na origem por passo/stride para as 8 transformacoes), sem bounds-check, alfa 255 = copia direta. `fill_triangle` por scanline (extensao x calculada por aresta, `fill` de fatia) em vez de testar todo o bbox com i64 por pixel. `mistura` sem divisao (x/255 = (x+1+(x>>8))>>8; exato).
+- `frontend`: `dormir` como no GBA (sleep so se faltar >=12 ms; resto com sched_yield ate o instante) — o sleep do kernel tem tick de 10 ms e estourava o quadro.
+- `examples/perf.rs`: `cargo run --release -p j2me --example perf -- JOGO.jar [quadros]` (env SIZE) mede VM x paint e imprime hash dos quadros.
+- PC: paint 0,363 -> 0,139 ms/quadro (568x320), 0,175 -> 0,070 (240x320). Hash dos quadros identico ao anterior. `cargo test -p j2me`: 54 ok. Frontend: so type-check. **Nao testado no 2133.**
+- Reverter: restaurar grafico.rs e frontend/src/main.rs.
+## Parte 2 — pular quadro de video e medir (como no GBA)
+- `host.rs`: se um quadro estourou os 16 ms, o seguinte nao e mostrado (a VM continua rodando; nunca dois seguidos = no minimo ~30 imagens/s). Nova `Sis::fps(emu, tela)` chamada 1x/s.
+- `frontend`: grava `/tmp/j2me.fps` (`emu=N render=M`). Medir no 2133: `cat /tmp/j2me.fps` com o jogo aberto. Meta: emu=60. `emu` < 60 = VM/render lentos; `render` < `emu` = pulando video.
+- Testes: 54 ok. Frontend: so type-check. Nao testado no 2133.

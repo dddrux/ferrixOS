@@ -38,6 +38,10 @@ pub fn terminou(pid: i32) -> Option<i32> { let mut st = 0u32; let r = unsafe { f
 pub fn matar(pid: i32) { let mut st = 0u32; unsafe { ferrix_syscall3(37, pid as u32, 9, 0); ferrix_syscall3(114, pid as u32, &mut st as *mut u32 as u32, 0); } }
 pub fn write(fd: u32, b: &[u8]) { unsafe { ferrix_syscall3(4, fd, b.as_ptr() as u32, b.len() as u32); } }
 /// `path` precisa terminar em 0.
+/// Como `write`, mas devolve quantos bytes foram aceitos (ou errno negativo). /dev/dsp nao bloqueia: pode aceitar menos que `b.len()`.
+pub fn write_n(fd: u32, b: &[u8]) -> i32 { unsafe { ferrix_syscall3(4, fd, b.as_ptr() as u32, b.len() as u32) } }
+/// Dorme `ms` milissegundos (nanosleep).
+pub fn dormir_ms(ms: u32) { let t = [ms / 1000, (ms % 1000) * 1_000_000]; unsafe { ferrix_syscall3(162, t.as_ptr() as u32, 0, 0); } }
 pub fn open(path: &[u8], flags: u32) -> i32 { unsafe { ferrix_syscall3(5, path.as_ptr() as u32, flags, 0) } }
 fn ioctl(fd: u32, req: u32, arg: u32) -> i32 { unsafe { ferrix_syscall3(54, fd, req, arg) } }
 /// Segundos desde 1970 (hora do RTC, a mesma do comando `date`).
@@ -140,3 +144,22 @@ pub fn ler_pedaco(f: i32, m: *mut u32, n: usize, sz: usize, max: usize) -> Optio
 }
 /// Instalador do kernel (syscall 500): op 0 = MiB do disco `disco`, op 1 = copia um bloco (0..100, <0 erro), op 2 = 1 se sessao live.
 pub fn instalador(op: u32, disco: u32, arg: u32) -> i32 { unsafe { ferrix_syscall3(500, op, disco, arg) } }
+
+/// rmdir (pasta vazia; caminho terminado em 0). 0 ou -errno.
+pub fn rmdir(p: &[u8]) -> i32 { unsafe { ferrix_syscall3(40, p.as_ptr() as u32, 0, 0) } }
+/// Tamanho do arquivo em bytes (0 se nao abrir; ate 4 GiB). `p` termina em 0.
+pub fn tamanho(p: &[u8]) -> u32 { let f = open(p, 0); if f < 0 { return 0 } let r = unsafe { ferrix_syscall3(19, f as u32, 0, 2) }; close(f as u32); if r < 0 { 0 } else { r as u32 } }
+/// Milissegundos desde o boot (clock_gettime64 -> relogio monotonico), com volta de 32 bits; so serve para medir intervalos curtos (duplo clique).
+pub fn ms() -> u32 { let mut o = [0u8; 16]; unsafe { ferrix_syscall3(403, 1, o.as_mut_ptr() as u32, 0); } u32::from_le_bytes([o[0], o[1], o[2], o[3]]).wrapping_mul(1000).wrapping_add(u32::from_le_bytes([o[8], o[9], o[10], o[11]]) / 1_000_000) }
+/// Copia `de` para `para` (terminados em 0) em blocos de 8 KiB, sem carregar o arquivo inteiro. Se falhar no meio, apaga a copia parcial.
+pub fn copiar(de: &[u8], para: &[u8]) -> bool {
+    let a = open(de, 0); if a < 0 { return false }
+    let b = open(para, 0x241); if b < 0 { close(a as u32); return false }
+    let (mut buf, mut ok) = ([0u8; 8192], true);
+    'l: loop {
+        let r = read(a as u32, &mut buf); if r < 0 { ok = false; break } if r == 0 { break }
+        let (r, mut o) = (r as usize, 0usize);
+        while o < r { let w = unsafe { ferrix_syscall3(4, b as u32, buf[o..].as_ptr() as u32, (r - o) as u32) }; if w <= 0 { ok = false; break 'l } o += w as usize }
+    }
+    close(a as u32); close(b as u32); if !ok { apagar(para); } ok
+}

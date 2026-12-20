@@ -66,7 +66,8 @@ impl Tela {
     pub fn icone(&mut self, id: u8, lado: usize, x: usize, y: usize) {
         let Some(ic) = icones::achar(id, lado) else { return };
         let (x, y, [x0, y0, x1, y1]) = ((x + lado.saturating_sub(ic.lado) / 2), (y + lado.saturating_sub(ic.lado) / 2), self.clip);
-        ic.para_cada(|i, j, c| { let (px, py) = (x + i, y + j);
+        let (sl, big) = (ic.lado, ic.lado > lado && lado > 0); // so ha tamanho maior (ex.: lixeira sem 16): reduz por amostragem para caber na caixa
+        ic.para_cada(|i, j, c| { if big && ((i > 0 && (i - 1) * lado / sl == i * lado / sl) || (j > 0 && (j - 1) * lado / sl == j * lado / sl)) { return } let (i, j) = if big { (i * lado / sl, j * lado / sl) } else { (i, j) }; let (px, py) = (x + i, y + j);
             if px >= x0 && px < x1 && py >= y0 && py < y1 { let o = unsafe { *self.buf.add(py * self.w + px) }; self.ponto(px, py, icones::sobre(o, c)) } });
     }
     pub fn texto(&mut self, x: usize, y: usize, s: &str, c: u32) {

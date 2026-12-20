@@ -44,15 +44,16 @@ pub struct PciAddr { pub bus: u8, pub dev: u8, pub func: u8 }
 
 /// Varre o PCI atrás do controlador HD Audio (ID conhecido ou classe 0x0403 da VIA).
 pub fn probe<H: Hal>(h: &H) -> Option<PciAddr> {
+    let mut outro = None; // 1o controlador HDA (classe 0x0403) de outro fabricante (ex.: Intel ICH6 do QEMU); a VIA tem prioridade
     for bus in 0..=255u8 { for dev in 0..32u8 {
         let id = h.pci_read32(bus, dev, 0, 0);
-        if id & 0xFFFF != VIA_VENDOR as u32 { continue; }
+        if id & 0xFFFF == 0xFFFF { continue; }
         let class = h.pci_read32(bus, dev, 0, 0x08) >> 16;
-        if (id >> 16) as u16 == VX800_HDA || class == 0x0403 {
-            return Some(PciAddr { bus, dev, func: 0 });
-        }
+        if id & 0xFFFF == VIA_VENDOR as u32 {
+            if (id >> 16) as u16 == VX800_HDA || class == 0x0403 { return Some(PciAddr { bus, dev, func: 0 }); }
+        } else if class == 0x0403 && outro.is_none() { outro = Some(PciAddr { bus, dev, func: 0 }); }
     }}
-    None
+    outro
 }
 
 #[cfg(test)]

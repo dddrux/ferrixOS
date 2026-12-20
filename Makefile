@@ -45,6 +45,8 @@ QRAM ?= 128
 # VGA do QEMU: edid=on faz o QEMU avisar o tamanho da janela ao guest (xres/yres = tamanho inicial); teste.sh passa 1280x720
 QVGA ?= VGA,edid=on,vgamem_mb=64
 QEXTRA ?=
+# som: HDA emulado (intel-hda + hda-duplex) no 1o backend de audio que o QEMU tiver; `make run QSOM=` desliga
+QSOM ?= $(shell b=; for x in pipewire pa alsa sdl oss; do qemu-system-i386 -audiodev help 2>&1 | grep -qw $$x && { b=$$x; break; }; done; [ -n "$$b" ] && echo "-audiodev $$b,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0")
 # vmport=on: mouse absoluto (vmmouse): o ponteiro do hospedeiro e o do Ferrix andam juntos, sem Ctrl+Alt+G
 QMACH ?= -machine vmport=on
 test-image: KF += qemu-exit
@@ -72,7 +74,7 @@ run: all gba-bin j2me-bin xrandr neofetch cmds
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lspci
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uname
 	@if [ -d extras ]; then python3 tools/home.py $(OUT)/ferrix.img extras extras; fi
-	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QEXTRA) $(QACC)
+	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QSOM) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
 publicar: all

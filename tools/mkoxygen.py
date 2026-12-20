@@ -18,7 +18,7 @@ ICONS = [
  ("WIFI_ON", "network-wireless", (22,)), ("WIFI_BUSCA", "network-connect", (22,)), ("WIFI_OFF", "network-disconnect", (22,)),
  ("VOL_ALTO", "audio-volume-high", (22,)), ("VOL_MEDIO", "audio-volume-medium", (22,)), ("VOL_BAIXO", "audio-volume-low", (22,)), ("VOL_MUDO", "audio-volume-muted", (22,)),
  ("INICIAR", "@iniciar-ferrix.png", (32,)),
- ("ARQUIVO", "text-x-generic", (16,)), ("SUBIR", "go-up", (16,)),
+ ("ARQUIVO", "application-x-zerosize", (48, 32, 16)), ("SUBIR", "go-up", (16,)),
  ("GBA", "@gba.png", (128, 48, 32)),
  ("ABRIR", "@oxy/document-open.png", (22,)), ("ANTERIOR", "@oxy/go-previous.png", (22,)), ("PROXIMA", "@oxy/go-next.png", (22,)),
  ("ZOOM_MAIS", "@oxy/zoom-in.png", (22,)), ("ZOOM_MENOS", "@oxy/zoom-out.png", (22,)), ("AJUSTAR", "@oxy/zoom-fit-best.png", (22,)), ("J2ME", "@j2me.png", (128, 48, 32)),  # barra do Fotos (Oxygen 22 px, tools/oxy)

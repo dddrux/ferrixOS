@@ -47,6 +47,8 @@ pub trait Aplicativo {
     fn tecla_solta(&mut self, _cd: u16) {}
     /// clique em (rx, ry) relativo a area cliente de tamanho cw x ch
     fn clique(&mut self, _rx: i32, _ry: i32, _cw: i32, _ch: i32) -> Efeito { Efeito::Nada }
+    /// Como `clique`, com os modificadores (Shift/Ctrl) no momento do clique. Quem nao precisa deles so implementa `clique`.
+    fn clique_mod(&mut self, rx: i32, ry: i32, cw: i32, ch: i32, _shift: bool, _ctrl: bool) -> Efeito { self.clique(rx, ry, cw, ch) }
     /// botao direito em (rx, ry) relativo a area cliente de tamanho cw x ch (menu de contexto do proprio app)
     fn clique_direito(&mut self, _rx: i32, _ry: i32, _cw: i32, _ch: i32) -> Efeito { Efeito::Nada }
     /// roda do mouse: `sobe` = para cima

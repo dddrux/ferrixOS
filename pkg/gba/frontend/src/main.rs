@@ -59,12 +59,25 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("gba: erro interno (panic)\n") }
 
 fn open(path: *const u8, flags: u32) -> i32 { unsafe { sc(5, path as u32, flags, 0) } }
 
+/// Save em `ROM.sav` (mesma pasta da ROM). `caminho` termina em 0.
+unsafe fn salvar(g: &mut Gba, caminho: &[u8]) {
+    let Some(d) = g.save_take() else { return };
+    let fd = sc(5, caminho.as_ptr() as u32, 0x241, 0o644); if fd < 0 { return }
+    let mut o = 0; while o < d.len() { let n = sc(4, fd as u32, d.as_ptr().add(o) as u32, (d.len() - o) as u32); if n <= 0 { break } o += n as usize }
+    sc(6, fd as u32, 0, 0); sc(36, 0, 0, 0); // 36 = grava a particao HOME
+}
+unsafe fn carregar_save(g: &mut Gba, caminho: &[u8]) {
+    let fd = sc(5, caminho.as_ptr() as u32, 0, 0); if fd < 0 { return }
+    let mut v: Vec<u8> = alloc::vec![0; 0x10001]; let mut n = 0usize;
+    loop { let r = sc(3, fd as u32, v.as_mut_ptr().add(n) as u32, (v.len() - n) as u32); if r <= 0 { break } n += r as usize; if n >= v.len() { break } }
+    sc(6, fd as u32, 0, 0); g.save_load(&v[..n]);
+}
 fn key_bit(code: u16) -> u16 {
     match code { 44 => key::A, 45 => key::B, 14 => key::SELECT, 28 => key::START, 106 => key::RIGHT, 105 => key::LEFT, 103 => key::UP, 108 => key::DOWN, _ => 0 }
 }
 
 /// Modo janela: o desktop desenha o quadro (240x160, 32 bpp) e manda as teclas por arquivos em /tmp.
-unsafe fn janela(mut g: Gba) -> ! {
+unsafe fn janela(mut g: Gba, sav: Vec<u8>) -> ! {
     let out = open(b"/tmp/gba.fb\0".as_ptr(), 1);
     let inp = open(b"/tmp/gba.keys\0".as_ptr(), 0);
     if out < 0 || inp < 0 { die("gba: sem os arquivos da janela\n") }
@@ -75,11 +88,12 @@ unsafe fn janela(mut g: Gba) -> ! {
         sc(19, inp as u32, 0, 0);
         sc(3, inp as u32, keys.as_mut_ptr() as u32, 2);
         let keys = u16::from_le_bytes(keys);
-        if keys & 0x8000 != 0 { quit(0) }
+        if keys & 0x8000 != 0 { salvar(&mut g, &sav); quit(0) }
         g.set_keys(keys);
         frame = frame.wrapping_add(1);
         g.draw = frame % 3 == 0;
-        if g.run_frame().is_err() { die("gba: parou em instrucao ou SWI nao implementada\n") }
+        if g.run_frame().is_err() { salvar(&mut g, &sav); die("gba: parou em instrucao ou SWI nao implementada\n") }
+        if frame % 60 == 0 { salvar(&mut g, &sav) } // ~1x/s, so se o jogo gravou
         if !g.draw { continue }
         for (d, &p) in px.iter_mut().zip(g.fb.iter()) {
             let p = p as u32;
@@ -99,7 +113,9 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     if *sp < 2 { say("uso: gba ROM.gba\n"); quit(2) }
     let arg = *sp.add(2) as *const u8;
     let win = *sp >= 3 && *arg == b'-' && *arg.add(1) == b'w';
-    let rom_fd = open(if win { *sp.add(3) as *const u8 } else { arg }, 0);
+    let rom_p = if win { *sp.add(3) as *const u8 } else { arg };
+    let mut sav: Vec<u8> = Vec::new(); { let mut i = 0; while *rom_p.add(i) != 0 { sav.push(*rom_p.add(i)); i += 1 } } sav.extend_from_slice(b".sav\0");
+    let rom_fd = open(rom_p, 0);
     if rom_fd < 0 { die("gba: nao abriu a ROM\n") }
     let size = sc(19, rom_fd as u32, 0, 2);
     sc(19, rom_fd as u32, 0, 0);
@@ -113,7 +129,8 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     sc(6, rom_fd as u32, 0, 0);
     let mut g = match Gba::new(&rom) { Ok(g) => g, Err(_) => die("gba: ROM invalida (cabecalho)\n") };
     drop(rom);
-    if win { janela(g) }
+    carregar_save(&mut g, &sav);
+    if win { janela(g, sav) }
 
     let fb_fd = open(b"/dev/fb0\0".as_ptr(), 2);
     if fb_fd < 0 { die("gba: sem /dev/fb0\n") }
@@ -144,7 +161,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
                     let (ty, code) = (u16::from_le_bytes([buf[o + 8], buf[o + 9]]), u16::from_le_bytes([buf[o + 10], buf[o + 11]]));
                     let val = i32::from_le_bytes([buf[o + 12], buf[o + 13], buf[o + 14], buf[o + 15]]);
                     if ty == 1 {
-                        if code == 1 && val == 1 { sc(6, fb_fd as u32, 0, 0); quit(0) }
+                        if code == 1 && val == 1 { salvar(&mut g, &sav); sc(6, fb_fd as u32, 0, 0); quit(0) }
                         if val != 0 { keys |= key_bit(code) } else { keys &= !key_bit(code) }
                     }
                     o += 16;
@@ -154,7 +171,9 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
         g.set_keys(keys);
         frame = frame.wrapping_add(1);
         g.draw = frame % 3 == 0; // desenha 1 de cada 3 quadros
-        if let Err(t) = g.run_frame() {
+        let r = g.run_frame();
+        if frame % 60 == 0 || r.is_err() { salvar(&mut g, &sav) } // ~1x/s, so se o jogo gravou
+        if let Err(t) = r {
             match t {
                 gba::Trap::Unimpl { pc, op } => { say("gba: instrucao nao implementada, pc="); hex(pc); say(" op="); hex(op) }
                 gba::Trap::Swi { pc, n } => { say("gba: SWI nao implementada, pc="); hex(pc); say(" n="); hex(n) }

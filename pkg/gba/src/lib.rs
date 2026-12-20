@@ -29,6 +29,20 @@ impl Gba {
         cart::parse(rom)?;
         Ok(Gba { cpu: cpu::Cpu::new(), bus: bus::Bus::new(rom), fb: alloc::vec![0; W * H], draw: true })
     }
+    /// Carrega um save (`ROM.sav`): 512 ou 8192 bytes = EEPROM, 65536 = SRAM. Outros tamanhos sao ignorados.
+    pub fn save_load(&mut self, d: &[u8]) {
+        match d.len() {
+            0x200 | 0x2000 => { self.bus.ee[..d.len()].copy_from_slice(d); self.bus.ee_size = d.len(); self.bus.ee_used = true }
+            0x10000 => self.bus.sram.copy_from_slice(d),
+            _ => {}
+        }
+    }
+    /// Se o jogo gravou algo desde a ultima chamada, devolve o conteudo para gravar em `ROM.sav`.
+    pub fn save_take(&mut self) -> Option<Vec<u8>> {
+        if !self.bus.save_dirty { return None }
+        self.bus.save_dirty = false;
+        Some(if self.bus.ee_used { self.bus.ee[..self.bus.ee_size].to_vec() } else { self.bus.sram.clone() })
+    }
     pub fn set_keys(&mut self, pressed: u16) { self.bus.set_io16(bus::KEYINPUT, !pressed & 0x03FF) }
     fn run(&mut self, cycles: u32) -> Result<(), Trap> {
         let mut left = cycles;
@@ -82,6 +96,17 @@ impl Gba {
         assert_eq!(g.run_frame(), Ok(()));
         assert_eq!(g.cpu.r[15], 0x0800_0000);
         assert_eq!(g.bus.io16(bus::VCOUNT), 227);
+    }
+    #[test] fn save_eeprom_ida_e_volta() {
+        let mut g = Gba::new(&rom(&[0xEAFF_FFFE])).unwrap();
+        assert_eq!(g.save_take(), None);
+        g.bus.ee_in = alloc::vec![1, 0, 0, 0, 0, 0, 0, 1]; g.bus.ee_in.extend([0u8; 64]); g.bus.ee_in.push(0); g.bus.ee_done(73);
+        let s = g.save_take().unwrap(); assert_eq!(s.len(), 512); assert_eq!((&s[0..8], &s[8..16]), (&[0xFFu8; 8][..], &[0u8; 8][..]));
+        let mut h = Gba::new(&rom(&[0xEAFF_FFFE])).unwrap(); h.save_load(&s); assert_eq!(h.bus.ee[..512], s[..]); assert_eq!(h.save_take(), None);
+    }
+    #[test] fn save_sram() {
+        let mut g = Gba::new(&rom(&[0xEAFF_FFFE])).unwrap(); g.bus.write8(0x0E00_0010, 0x42);
+        let s = g.save_take().unwrap(); assert_eq!((s.len(), s[0x10]), (0x10000, 0x42));
     }
     #[test] fn rom_invalida_e_trap() {
         assert!(Gba::new(&[0; 16]).is_err());
