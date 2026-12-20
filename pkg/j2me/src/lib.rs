@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), no_std)]
 extern crate alloc;
 
+pub mod api;
 pub mod class;
 pub mod compat;
 pub mod dados;

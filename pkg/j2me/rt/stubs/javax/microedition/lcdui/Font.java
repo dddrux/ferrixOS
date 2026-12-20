@@ -1,0 +1,1 @@
+package javax.microedition.lcdui; public class Font { public static final int FACE_SYSTEM=0,STYLE_PLAIN=0,STYLE_BOLD=1,SIZE_MEDIUM=0; public static Font getDefaultFont(){return null;} public static Font getFont(int a,int b,int c){return null;} public int getHeight(){return 0;} public int stringWidth(String s){return 0;} public int charWidth(char c){return 0;} }

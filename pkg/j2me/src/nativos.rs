@@ -6,6 +6,7 @@ type Rs = Result<Option<Valor>, Th>;
 const SIOOBE: Th = Th::Throw("java/lang/StringIndexOutOfBoundsException");
 
 pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
+    if let Some(f) = crate::api::procurar(cls, nome, desc) { return Some(f) }
     let f: Nat = match (cls, nome, desc) {
         ("java/lang/Object", "<init>", "()V") | ("java/lang/String", "<init>", "()V") | ("java/lang/StringBuffer", "<init>", "()V") | ("java/lang/Throwable", "<init>", "()V")
         | ("java/lang/StringBuffer", "<init>", "(I)V") | ("java/lang/System", "gc", "()V") => nop,

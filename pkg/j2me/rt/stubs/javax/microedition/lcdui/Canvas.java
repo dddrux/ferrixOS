@@ -1,0 +1,1 @@
+package javax.microedition.lcdui; public abstract class Canvas extends Displayable { public static final int UP=1,LEFT=2,RIGHT=5,DOWN=6,FIRE=8; protected abstract void paint(Graphics g); protected void keyPressed(int k){} protected void keyRepeated(int k){} public void repaint(){} public int getGameAction(int k){return 0;} }

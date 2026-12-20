@@ -83,3 +83,18 @@ fn mutf8_nul_e_invalido() {
     assert_eq!(mutf8(&[0xc0, 0x80]).unwrap(), "\0");
     assert_eq!(mutf8(&[0xff]), Err(Erro::Utf8));
 }
+
+#[test]
+fn api_nova_rt_e_stub() {
+    let mut v = crate::vm::Vm::novo(crate::vm::fonte_jar(include_bytes!("../tests/api.jar").to_vec()));
+    let r = v.chamar("T", "run", "()I", &[]).unwrap().unwrap().i();
+    assert_eq!(r, 1023, "bits ausentes: {:b}", 1023 ^ r);
+}
+
+#[test]
+fn telas_form_list_alert() {
+    let mut v = crate::vm::Vm::novo(crate::vm::fonte_jar(include_bytes!("../tests/ui.jar").to_vec()));
+    v.definir_tela(240, 320);
+    let r = v.chamar("U", "run", "()I", &[]).unwrap().unwrap().i();
+    assert_eq!(r, 15);
+}

@@ -156,8 +156,10 @@ impl Sis for Fb {
             if y != ult {
                 let src = &px[y * w..y * w + w];
                 let old = &self.ant[y * w..y * w + w];
-                mud = forcar || src != old;
-                if mud && !forcar { let i0 = src.iter().zip(old).position(|(a, b)| a != b).unwrap_or(0); let i1 = w - src.iter().rev().zip(old.iter().rev()).position(|(a, b)| a != b).unwrap_or(0); self.sp = (i0, i1) }
+                // um passe em u32 (o memcmp do compiler_builtins compara byte a byte: ~700 KB por quadro): acha o 1o e o ultimo pixel diferente
+                let d0 = if forcar { Some(0) } else { src.iter().zip(old).position(|(a, b)| a != b) };
+                mud = d0.is_some();
+                if let (true, Some(i0)) = (mud && !forcar, d0) { let i1 = w - src.iter().rev().zip(old.iter().rev()).position(|(a, b)| a != b).unwrap_or(0); self.sp = (i0, i1) }
                 if mud {
                     if dw == w { self.linha.copy_from_slice(src) } else { for (d, &m) in self.linha.iter_mut().zip(self.xmap.iter()) { *d = unsafe { *src.get_unchecked(m as usize) } } }
                     self.ant[y * w..y * w + w].copy_from_slice(src);

@@ -26,3 +26,5 @@
 ## Parte 6 — modo de video menor (60 fps no 2133)
 - A VRAM do 2133 aceita ~65 MB/s: 1280x720x4 = 3,7 MB/quadro = ~17 fps (bate com os 15-20 fps medidos). `j2me` em tela cheia agora troca (ioctl 0x46F1, como o xrandr) para o MENOR modo da lista com largura/altura >= canvas (568x320) quando a tela atual tem > 320k pixels; o painel estica e o jogo preenche a tela. Restaura o modo ao sair. `-n` desliga a troca. `/tmp/j2me.fps` mostra `fb=` (modo usado).
 - Binario i686 recompilado e incluido. Nao testado no 2133 (depende de o painel/driver esticar modos menores).
+## Parte 7 — comparacao de linhas
+- `mostrar`: `src != old` virava memcmp do compiler_builtins (byte a byte, ~700 KB/quadro). Agora um passe em u32 que ja acha o 1o/ultimo pixel diferente. Teste no PC (fb falso, 3 modos, 60 quadros aleatorios): atualizacao incremental == render completo. Binario recompilado.
