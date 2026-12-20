@@ -182,8 +182,9 @@ impl Sis for Fb {
     }
     fn log(&mut self, msg: &str) { say(msg) }
     fn fps(&mut self, emu: u32, tela: u32) { // /tmp/j2me.fps: "emu=N render=M" (meta: emu=60)
-        let mut b = [0u8; 40]; let mut n = 0;
-        for (k, v) in [(&b"emu="[..], emu), (&b" render="[..], tela)] {
+        let mut b = [0u8; 120]; let mut n = 0;
+        let (fw_, fh_, dw_, dh_) = (self.sw as u32, self.sh as u32, self.dest.2 as u32, self.dest.3 as u32);
+        for (k, v) in [(&b"emu="[..], emu), (&b" render="[..], tela), (&b" fb="[..], fw_), (&b"x"[..], fh_), (&b" jogo="[..], dw_), (&b"x"[..], dh_)] {
             b[n..n + k.len()].copy_from_slice(k); n += k.len();
             let mut d = [0u8; 10]; let mut i = 10; let mut x = v; loop { i -= 1; d[i] = b'0' + (x % 10) as u8; x /= 10; if x == 0 { break } }
             b[n..n + 10 - i].copy_from_slice(&d[i..]); n += 10 - i;

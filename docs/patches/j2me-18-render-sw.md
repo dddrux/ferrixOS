@@ -16,3 +16,8 @@
 - So type-check. Nao testado no 2133. Reverter: frontend/src/main.rs.
 - Tela cheia agora ocupa a tela inteira (sem tarjas; estica um pouco se a tela nao for 16:9). `-1` mantem proporcao/1:1.
 - Janela do rdesk (`app-j2me`): o quadro agora preenche toda a area da janela (canvas largo) ou escala mantendo a proporcao (240x320), em vez de ficar com tarjas. Nao compilado aqui (impl com cfg x86); revisado a mao.
+## Parte 4 — draw_regiao: linha opaca = copia direta
+- `grafico.rs`: para trans 0/1, se a linha de origem e toda opaca (testa pontas e depois AND dos pixels), usa `copy_nonoverlapping` (rep movs) em vez do laco por pixel. PC: paint 0,371 -> 0,286 ms/q (inclui ~0,23 de hash do teste). Hash dos quadros identico; 54 testes ok. Nao medido no 2133.
+## Parte 5 — caches da VM em tabela hash
+- `tab.rs` (novo): hash de enderecamento aberto; os 6 caches de `vm.rs` (inv/cls/str/sub/slot/est) deixam de ser `BTreeMap` (~190 instr por busca, 185 mil buscas em 150 quadros). PC: VM 0,391 -> 0,307 ms/q (-21%); hash dos quadros identico; 54 testes ok. Nao medido no 2133.
+- `/tmp/j2me.fps` agora tambem mostra `fb=LxA jogo=LxA` (tamanho do framebuffer e da area do jogo): em tela cheia os dois devem ser iguais.

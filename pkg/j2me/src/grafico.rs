@@ -163,6 +163,14 @@ pub fn draw_regiao(img: &mut Img, g: &Gfx, src: &Img, sx: i32, sy: i32, w: i32, 
     // todos os indices ficam dentro de `src` (regiao validada no inicio) e de `img` (clip limitado ao buffer)
     for r in 0..(y1 - y0) as isize {
         let mut si = base + py_ * r; let mut d = unsafe { dpx.add(((oy + y0) as isize + r) as usize * img.w as usize + (ox + x0) as usize) };
+        // linha de origem contigua (trans 0/1) e toda opaca (fundos, tiles): copia direta (rep movs) em vez de testar pixel a pixel
+        if px_ == 1 { unsafe {
+            let sp = spx.offset(si);
+            if *sp >> 24 == 255 && *sp.add(n - 1) >> 24 == 255 {
+                let mut acc = 0xFFFF_FFFFu32; for k in 0..n { acc &= *sp.add(k) }
+                if acc >> 24 == 255 { core::ptr::copy_nonoverlapping(sp, d, n); continue }
+            }
+        } }
         for _ in 0..n { unsafe {
             let c = *spx.offset(si); let a = c >> 24;
             if a == 255 { *d = c } else if a != 0 { *d = mistura(*d, c) }
