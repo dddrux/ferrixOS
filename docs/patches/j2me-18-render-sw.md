@@ -14,3 +14,4 @@
 - Em 1:1 so o trecho da linha que mudou (primeiro..ultimo pixel diferente) e escrito.
 - Se ainda < 60: `cat /tmp/j2me.fps` (emu<60 = VM/render lentos; render<emu = video). Para esticar de novo, suba `BUDGET_PX`.
 - So type-check. Nao testado no 2133. Reverter: frontend/src/main.rs.
+- Tela cheia agora ocupa a tela inteira (sem tarjas; estica um pouco se a tela nao for 16:9). `-1` mantem proporcao/1:1.
