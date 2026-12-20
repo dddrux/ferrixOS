@@ -110,6 +110,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         if pendente && agora - ultimo_rms >= 2000 { if s.gravar(&rms, &m.exportar_rms()) { pendente = false } ultimo_rms = agora }
         let gasto = (s.agora() - agora).max(0); if gasto < 50 { s.dormir((50 - gasto) as u32) }
     }
+    if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s), ex.: {}\n", m.vm.ignorados.len(), m.vm.ignorados[0])) }
     let _ = m.destruir();
     if m.rms_alterado() || pendente { if !s.gravar(&rms, &m.exportar_rms()) { s.log("j2me: nao gravou o RMS\n") } }
     codigo

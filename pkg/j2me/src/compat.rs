@@ -12,6 +12,12 @@ pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
     let f: Nat = match (cls, nome, desc) {
         ("java/lang/System", "getProperty", "(Ljava/lang/String;)Ljava/lang/String;") => sys_prop,
         ("java/lang/System", "exit", "(I)V") => sair,
+        ("java/lang/String", "<init>", "([B)V") | ("java/lang/String", "<init>", "([BLjava/lang/String;)V") => s_init_b,
+        ("java/lang/String", "<init>", "([BII)V") | ("java/lang/String", "<init>", "([BIILjava/lang/String;)V") => s_init_b3,
+        ("java/lang/String", "compareTo", "(Ljava/lang/String;)I") => s_cmp,
+        ("java/lang/StringBuffer", "append", "(Z)Ljava/lang/StringBuffer;") => sb_app_z,
+        ("java/lang/Integer", "byteValue", "()B") => int_byte,
+        ("java/lang/Integer", "shortValue", "()S") => int_short,
         ("java/lang/String", "trim", "()Ljava/lang/String;") => s_trim,
         ("java/lang/String", "indexOf", "(Ljava/lang/String;)I") => s_idx_s,
         ("java/lang/String", "startsWith", "(Ljava/lang/String;)Z") => s_starts,
@@ -93,3 +99,28 @@ fn sb_app_f(vm: &mut Vm, a: &[Valor]) -> Rs { let t: Vec<u16> = fmt_real(a[1].f(
 /// Threads cooperativas: `wait` vira um `sleep` curto (despertar espúrio é válido em Java; quem espera uma condição reavalia em laço).
 fn espera(vm: &mut Vm, a: &[Valor]) -> Rs { let ms = a[1].l(); vm.dormir(if ms <= 0 { 10 } else { ms.min(1000) }); Ok(None) }
 fn espera0(vm: &mut Vm, _: &[Valor]) -> Rs { vm.dormir(10); Ok(None) }
+
+// ---- String(byte[]) / compareTo / append(boolean) / Integer.byteValue (usados por jogos Gameloft etc.) ----
+fn decodificar(b: &[i8]) -> Vec<u16> {
+    let u: Vec<u8> = b.iter().map(|&x| x as u8).collect();
+    match core::str::from_utf8(&u) { Ok(t) => t.encode_utf16().collect(), Err(_) => u.iter().map(|&c| c as u16).collect() } // senao ISO-8859-1
+}
+fn s_init_b(vm: &mut Vm, a: &[Valor]) -> Rs {
+    let c = match vm.obj(a[1].r())? { Obj::Bs(v) => decodificar(v), _ => return Err(NPE) };
+    *vm.obj_mut(a[0].r())? = Obj::Str(c); Ok(None)
+}
+fn s_init_b3(vm: &mut Vm, a: &[Valor]) -> Rs {
+    let (off, n) = (a[2].i(), a[3].i());
+    let c = match vm.obj(a[1].r())? { Obj::Bs(v) => { if off < 0 || n < 0 || (off as usize + n as usize) > v.len() { return Err(Th::Throw("java/lang/ArrayIndexOutOfBoundsException")) } decodificar(&v[off as usize..(off + n) as usize]) } _ => return Err(NPE) };
+    *vm.obj_mut(a[0].r())? = Obj::Str(c); Ok(None)
+}
+fn s_cmp(vm: &mut Vm, a: &[Valor]) -> Rs {
+    if a[1].r() == 0 { return Err(NPE) }
+    let (x, y) = (txt(vm, a[0])?, txt(vm, a[1])?);
+    for (p, q) in x.iter().zip(y.iter()) { if p != q { return Ok(Some(Valor::I(*p as i32 - *q as i32))) } }
+    Ok(Some(Valor::I(x.len() as i32 - y.len() as i32)))
+}
+fn sb_app_z(vm: &mut Vm, a: &[Valor]) -> Rs { let t: Vec<u16> = (if a[1].i() != 0 { "true" } else { "false" }).encode_utf16().collect(); anexar(vm, a[0], &t) }
+fn int_valor(vm: &Vm, r: u32) -> Result<i32, Th> { match vm.obj(r)? { Obj::Inst { f, .. } if !f.is_empty() => Ok(f[0].i()), _ => Err(NPE) } }
+fn int_byte(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(int_valor(vm, a[0].r())? as i8 as i32))) }
+fn int_short(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(int_valor(vm, a[0].r())? as i16 as i32))) }

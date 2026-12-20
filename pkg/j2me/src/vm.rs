@@ -121,6 +121,7 @@ pub struct Vm {
     pub rastro: Vec<String>,
     /// Diagnóstico: último método que o MIDlet chamou e a VM não tem ("classe.nome(desc) em chamador@pc").
     pub ausente: String,
+    pub ignorados: Vec<String>, // metodos de API ausentes que foram ignorados (diagnostico)
     /// Diagnóstico: as primeiras exceções que o próprio MIDlet capturou ("Classe em metodo@pc"); jogos costumam engolir erros.
     pub capturadas: Vec<String>,
 }
@@ -128,7 +129,7 @@ pub struct Vm {
 impl Vm {
     pub fn novo(fonte: Fonte) -> Vm {
         let mut vm = Vm { fonte, classes: Vec::new(), mapa: BTreeMap::new(), objs: Vec::new(), marcas: Vec::new(), livres: Vec::new(), bytes: 0, limite: 8 * 1024 * 1024,
-            internadas: BTreeMap::new(), frames: Vec::new(), falha: None, rastro: Vec::new(), ausente: String::new(), capturadas: Vec::new(), tracar: false, contagem: BTreeMap::new(), saida: String::new(), tempo: 0, fios: Vec::new(), ceder: None, em_fio: false, raiz_fio: 0, props: BTreeMap::new(), tela: crate::grafico::Img::nova(240, 320, 0xFF000000), imagens: Vec::new(), gfx: Vec::new(), atual: 0, display: 0, gfx_tela: 0, sujo: false, ks: (0, 0), comandos: Vec::new(), px_imagens: 0, raizes: Vec::new(), destruido: false, pausado: false, c_obj: 0, c_str: 0, c_sb: 0, out_obj: 0, ext: Default::default() };
+            internadas: BTreeMap::new(), frames: Vec::new(), falha: None, rastro: Vec::new(), ausente: String::new(), ignorados: Vec::new(), capturadas: Vec::new(), tracar: false, contagem: BTreeMap::new(), saida: String::new(), tempo: 0, fios: Vec::new(), ceder: None, em_fio: false, raiz_fio: 0, props: BTreeMap::new(), tela: crate::grafico::Img::nova(240, 320, 0xFF000000), imagens: Vec::new(), gfx: Vec::new(), atual: 0, display: 0, gfx_tela: 0, sujo: false, ks: (0, 0), comandos: Vec::new(), px_imagens: 0, raizes: Vec::new(), destruido: false, pausado: false, c_obj: 0, c_str: 0, c_sb: 0, out_obj: 0, ext: Default::default() };
         for &(n, s) in BUILTIN {
             let super_ = if s.is_empty() { None } else { Some(vm.mapa[s]) };
             let mut padrao = match super_ { Some(i) => vm.classes[i].padrao.clone(), None => Vec::new() };
@@ -462,6 +463,17 @@ impl Vm {
             None => {
                 let m = &self.classes[cur.cls].metodos[cur.met];
                 self.ausente = format!("{}.{}{} (receptor {}) em {}.{}{}@{}", cls, nome, desc, self.classes[c].nome, self.classes[cur.cls].nome, m.nome, m.desc, cur.pc);
+                // metodo de API da plataforma que esta VM nao implementa (java/javax/com.nokia/siemens/...): nao derruba o jogo, devolve o valor padrao
+                let plat = ["java/", "javax/", "com/nokia/", "com/siemens/", "com/motorola/", "com/samsung/", "com/sonyericsson/", "com/mascotcapsule/", "com/vodafone/", "org/microedition/"].iter().any(|p| cls.starts_with(p));
+                if plat {
+                    if self.ignorados.len() < 64 && !self.ignorados.contains(&self.ausente) { let a = self.ausente.clone(); self.ignorados.push(a) }
+                    match desc.rsplit(')').next().unwrap_or("V").as_bytes()[0] {
+                        b'V' => {}
+                        b'J' => cur.pil.push(Valor::L(0)), b'F' => cur.pil.push(Valor::F(0.0)), b'D' => cur.pil.push(Valor::D(0.0)),
+                        _ => cur.pil.push(Valor::I(0)), // I/Z/B/C/S e referencias (0 = null)
+                    }
+                    return Ok(Fluxo::Normal)
+                }
                 self.falha = Some(VmErro::SemMetodo); Err(Th::Fatal("metodo"))
             }
         }

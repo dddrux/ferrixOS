@@ -58,6 +58,7 @@ $SUDO python3 tools/home.py "$DEV" semear tools/semente
 if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba)"; fi
 if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
 for e in extras/*.epe; do [ -f "$e" ] && $SUDO python3 tools/home.py "$DEV" colocar "$e"; done   # instaladores .epe (ex.: rustcraft.epe) vao para /home/live
+if [ -d extras ]; then $SUDO python3 tools/home.py "$DEV" extras extras; fi   # TUDO de extras/ (jars, roms, .epe...) vai para /home/live/extras
 fi
 $SUDO sync
 $SUDO partprobe "$DEV" 2>/dev/null || true

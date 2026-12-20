@@ -50,8 +50,7 @@ impl<'a> Zip<'a> {
             let (nl, el, cl) = (u16le(d, c + 28)? as usize, u16le(d, c + 30)? as usize, u16le(d, c + 32)? as usize);
             let off = u32le(d, c + 42)? as usize;
             let nome = d.get(c + 46..c + 46 + nl).ok_or(Erro::Truncado)?;
-            let nome = core::str::from_utf8(nome).map_err(|_| Erro::Utf8)?;
-            entradas.push(Entrada { nome, metodo, crc, comprimido: comp, tamanho: tam, off });
+            if let Ok(nome) = core::str::from_utf8(nome) { entradas.push(Entrada { nome, metodo, crc, comprimido: comp, tamanho: tam, off }) } // nome fora de UTF-8: ignora so essa entrada
             c += 46 + nl + el + cl;
         }
         Ok(Zip { d, entradas })
