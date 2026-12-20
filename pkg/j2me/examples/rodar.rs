@@ -6,7 +6,7 @@ fn main() {
     let jar = std::fs::read(&a[1]).unwrap();
     let n: usize = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(300);
     let mut m = match Midlet::abrir(jar, None, 0) { Ok(m) => m, Err(e) => { println!("abrir: {:?}", e); return } };
-    m.tamanho_tela(240, 320);
+    let (tw, th): (i32, i32) = std::env::var("SIZE").ok().and_then(|s| { let (a, b) = s.split_once('x')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((240, 320)); m.tamanho_tela(tw, th);
     println!("abrir ok: {}", m.nome);
     if let Err(e) = m.iniciar() { println!("startApp: {:?}\n  rastro: {:#?}\n  capturadas: {:#?}", e, m.vm.rastro, m.vm.capturadas); return }
     println!("startApp ok");

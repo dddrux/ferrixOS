@@ -44,7 +44,7 @@ impl Obj {
 }
 
 #[derive(Clone)]
-pub enum Oc { Nulo, Int(i32), Float(f32), Long(i64), Double(f64), Str(String), Classe(String), Ref { cls: String, nome: String, desc: String } }
+pub enum Oc { Nulo, Int(i32), Float(f32), Long(i64), Double(f64), Str(Rc<str>), Classe(Rc<str>), Ref { cls: Rc<str>, nome: Rc<str>, desc: Rc<str> } }
 
 pub struct Metodo { pub nome: String, pub desc: String, pub acesso: u16, pub params: Vec<u8>, pub max_locais: usize, pub max_pilha: usize, pub cod: Rc<Vec<u8>>, pub exc: Vec<Excecao> }
 impl Metodo { fn tem_codigo(&self) -> bool { !self.cod.is_empty() } }
@@ -56,11 +56,12 @@ pub struct Frame { cls: usize, met: usize, cod: Rc<Vec<u8>>, pc: usize, loc: Vec
 pub struct Fio { cur: Option<Frame>, pilha: Vec<Frame>, acorda: i64, pub obj: u32, pub fim: bool }
 enum Est { Passos, Cedeu(i64), Fim }
 enum Fluxo { Normal, Chamar(Frame), Retornar(Option<Valor>), Lancar(u32) }
+#[derive(Clone, Copy)]
 enum Alvo { Bytecode(usize, usize), Nativo(Nat) }
 
 const BUILTIN: &[(&str, &str)] = &[
     ("java/lang/Object", ""), ("java/lang/String", "java/lang/Object"), ("java/lang/StringBuffer", "java/lang/Object"), ("java/lang/Integer", "java/lang/Object"),
-    ("java/lang/Math", "java/lang/Object"), ("java/lang/System", "java/lang/Object"), ("java/io/PrintStream", "java/lang/Object"), ("java/lang/Runnable", "java/lang/Object"),
+    ("java/lang/Math", "java/lang/Object"), ("java/lang/System", "java/lang/Object"), ("java/lang/Runtime", "java/lang/Object"), ("java/io/PrintStream", "java/lang/Object"), ("java/lang/Runnable", "java/lang/Object"),
     ("java/lang/Throwable", "java/lang/Object"), ("java/lang/Exception", "java/lang/Throwable"), ("java/lang/Error", "java/lang/Throwable"),
     ("java/lang/RuntimeException", "java/lang/Exception"), ("java/lang/InterruptedException", "java/lang/Exception"), ("java/io/IOException", "java/lang/Exception"),
     ("java/lang/OutOfMemoryError", "java/lang/Error"), ("java/lang/ArithmeticException", "java/lang/RuntimeException"),
@@ -94,6 +95,18 @@ const BUILTIN: &[(&str, &str)] = &[
     ("com/nokia/mid/ui/FullCanvas", "javax/microedition/lcdui/Canvas"),
 ];
 
+pub fn nparams(desc: &str) -> usize {
+    let b = desc.as_bytes(); let mut n = 0; let mut i = 1;
+    while i < b.len() && b[i] != b')' {
+        match b[i] {
+            b'L' => { while b[i] != b';' { i += 1 } }
+            b'[' => { while b[i] == b'[' { i += 1 } if b[i] == b'L' { while b[i] != b';' { i += 1 } } }
+            _ => {}
+        }
+        n += 1; i += 1;
+    }
+    n
+}
 pub fn params(desc: &str) -> Vec<u8> {
     let b = desc.as_bytes(); let mut v = Vec::new(); let mut i = 1;
     while i < b.len() && b[i] != b')' {
@@ -111,7 +124,7 @@ fn raiz(v: &Valor, p: &mut Vec<u32>) { if let Valor::R(r) = *v { if r != 0 { p.p
 
 pub struct Vm {
     fonte: Fonte, pub classes: Vec<Cls>, mapa: BTreeMap<String, usize>, objs: Vec<Option<Obj>>, marcas: Vec<bool>, livres: Vec<u32>,
-    pub bytes: usize, pub limite: usize, internadas: BTreeMap<String, u32>, frames: Vec<Frame>, falha: Option<VmErro>,
+    pub bytes: usize, pub limite: usize, internadas: BTreeMap<String, u32>, cache_inv: BTreeMap<(usize, usize, usize), (Alvo, usize)>, cache_cls: BTreeMap<usize, usize>, vpool: Vec<Vec<Valor>>, cache_str: BTreeMap<usize, u32>, cache_sub: BTreeMap<(usize, usize), bool>, cache_slot: BTreeMap<(usize, usize, usize), usize>, cache_est: BTreeMap<(usize, usize), (usize, usize)>, frames: Vec<Frame>, falha: Option<VmErro>,
     pub tracar: bool, pub contagem: BTreeMap<String, u32>, pub saida: String, pub tempo: i64, fios: Vec<Option<Fio>>, ceder: Option<i64>, em_fio: bool, raiz_fio: u32,
     /// Propriedades do MIDlet (manifesto + JAD) lidas por `getAppProperty`; `raizes` = objetos que o host mantem vivos; flags de `notifyDestroyed/notifyPaused`.
     /// lcdui: tela do host (ARGB), imagens e estados de Graphics, Displayable atual e comandos registrados.
@@ -129,7 +142,7 @@ pub struct Vm {
 impl Vm {
     pub fn novo(fonte: Fonte) -> Vm {
         let mut vm = Vm { fonte, classes: Vec::new(), mapa: BTreeMap::new(), objs: Vec::new(), marcas: Vec::new(), livres: Vec::new(), bytes: 0, limite: 8 * 1024 * 1024,
-            internadas: BTreeMap::new(), frames: Vec::new(), falha: None, rastro: Vec::new(), ausente: String::new(), ignorados: Vec::new(), capturadas: Vec::new(), tracar: false, contagem: BTreeMap::new(), saida: String::new(), tempo: 0, fios: Vec::new(), ceder: None, em_fio: false, raiz_fio: 0, props: BTreeMap::new(), tela: crate::grafico::Img::nova(240, 320, 0xFF000000), imagens: Vec::new(), gfx: Vec::new(), atual: 0, display: 0, gfx_tela: 0, sujo: false, ks: (0, 0), comandos: Vec::new(), px_imagens: 0, raizes: Vec::new(), destruido: false, pausado: false, c_obj: 0, c_str: 0, c_sb: 0, out_obj: 0, ext: Default::default() };
+            internadas: BTreeMap::new(), cache_inv: BTreeMap::new(), cache_cls: BTreeMap::new(), vpool: Vec::new(), cache_str: BTreeMap::new(), cache_sub: BTreeMap::new(), cache_slot: BTreeMap::new(), cache_est: BTreeMap::new(), frames: Vec::new(), falha: None, rastro: Vec::new(), ausente: String::new(), ignorados: Vec::new(), capturadas: Vec::new(), tracar: false, contagem: BTreeMap::new(), saida: String::new(), tempo: 0, fios: Vec::new(), ceder: None, em_fio: false, raiz_fio: 0, props: BTreeMap::new(), tela: crate::grafico::Img::nova(240, 320, 0xFF000000), imagens: Vec::new(), gfx: Vec::new(), atual: 0, display: 0, gfx_tela: 0, sujo: false, ks: (0, 0), comandos: Vec::new(), px_imagens: 0, raizes: Vec::new(), destruido: false, pausado: false, c_obj: 0, c_str: 0, c_sb: 0, out_obj: 0, ext: Default::default() };
         for &(n, s) in BUILTIN {
             let super_ = if s.is_empty() { None } else { Some(vm.mapa[s]) };
             let mut padrao = match super_ { Some(i) => vm.classes[i].padrao.clone(), None => Vec::new() };
@@ -257,12 +270,12 @@ impl Vm {
         for k in 0..c.pool.len() {
             pool.push(match c.pool[k] {
                 Const::Int(v) => Oc::Int(v), Const::Float(v) => Oc::Float(v), Const::Long(v) => Oc::Long(v), Const::Double(v) => Oc::Double(v),
-                Const::Str(i) => Oc::Str(mutf8(c.utf8(i).ok_or(Erro::Indice)?)?),
-                Const::Classe(i) => Oc::Classe(mutf8(c.utf8(i).ok_or(Erro::Indice)?)?),
+                Const::Str(i) => Oc::Str(Rc::from(mutf8(c.utf8(i).ok_or(Erro::Indice)?)?)),
+                Const::Classe(i) => Oc::Classe(Rc::from(mutf8(c.utf8(i).ok_or(Erro::Indice)?)?)),
                 Const::Campo(a, b) | Const::Metodo(a, b) | Const::IMetodo(a, b) => {
-                    let cls = mutf8(c.nome_classe(a).ok_or(Erro::Indice)?)?;
+                    let cls: Rc<str> = Rc::from(mutf8(c.nome_classe(a).ok_or(Erro::Indice)?)?);
                     let (n, d) = match c.pool.get(b as usize) { Some(Const::NomeTipo(n, d)) => (*n, *d), _ => return Err(Erro::Indice.into()) };
-                    Oc::Ref { cls, nome: mutf8(c.utf8(n).ok_or(Erro::Indice)?)?, desc: mutf8(c.utf8(d).ok_or(Erro::Indice)?)? }
+                    Oc::Ref { cls, nome: Rc::from(mutf8(c.utf8(n).ok_or(Erro::Indice)?)?), desc: Rc::from(mutf8(c.utf8(d).ok_or(Erro::Indice)?)?) }
                 }
                 _ => Oc::Nulo,
             });
@@ -322,13 +335,17 @@ impl Vm {
         }
         None
     }
-    fn quadro(&self, c: usize, m: usize, args: &[Valor]) -> Frame {
+    fn vec_novo(&mut self, cap: usize) -> Vec<Valor> { let mut v = self.vpool.pop().unwrap_or_default(); v.clear(); v.reserve(cap); v }
+    fn reciclar(&mut self, f: Frame) { if self.vpool.len() < 128 { self.vpool.push(f.loc); self.vpool.push(f.pil) } }
+    fn quadro(&mut self, c: usize, m: usize, args: &[Valor]) -> Frame {
+        let (nl, mp, acesso, cod) = { let me = &self.classes[c].metodos[m]; (me.max_locais.max(args.len() * 2), me.max_pilha, me.acesso, me.cod.clone()) };
+        let mut loc = self.vec_novo(nl); loc.resize(nl, Valor::I(0));
+        let pil = self.vec_novo(mp);
         let me = &self.classes[c].metodos[m];
-        let mut loc = vec![Valor::I(0); me.max_locais.max(args.len() * 2)];
         let mut it = args.iter(); let mut idx = 0;
-        if me.acesso & 8 == 0 { if let Some(v) = it.next() { loc[0] = *v } idx = 1 }
+        if acesso & 8 == 0 { if let Some(v) = it.next() { loc[0] = *v } idx = 1 }
         for &p in &me.params { if let Some(v) = it.next() { loc[idx] = *v } idx += if p == b'J' || p == b'D' { 2 } else { 1 }; }
-        Frame { cls: c, met: m, cod: me.cod.clone(), pc: 0, loc, pil: Vec::with_capacity(me.max_pilha) }
+        Frame { cls: c, met: m, cod, pc: 0, loc, pil }
     }
     fn init_passo(&mut self, c: usize) -> Option<Frame> {
         if self.classes[c].init == 2 { return None }
@@ -363,7 +380,7 @@ impl Vm {
                 Ok(Fluxo::Chamar(nf)) => { let old = core::mem::replace(&mut cur, nf); self.frames.push(old); }
                 Ok(Fluxo::Retornar(v)) => {
                     if self.frames.len() == base { return Ok(v) }
-                    if let Some(f) = self.frames.pop() { cur = f }
+                    if let Some(f) = self.frames.pop() { let old = core::mem::replace(&mut cur, f); self.reciclar(old) }
                     if let Some(v) = v { cur.pil.push(v) }
                 }
                 Ok(Fluxo::Lancar(e)) => self.desviar(&mut cur, e, base)?,
@@ -450,17 +467,32 @@ impl Vm {
         }
     }
 
+    /// Indice da classe de uma referencia do pool (cache por ponteiro do nome: o `Rc<str>` do pool e estavel).
+    fn cls_rc(&mut self, n: &Rc<str>) -> Result<usize, Th> {
+        let k = n.as_ptr() as usize;
+        if let Some(&c) = self.cache_cls.get(&k) { return Ok(c) }
+        let c = self.cls(n)?; self.cache_cls.insert(k, c); Ok(c)
+    }
     fn invocar(&mut self, cur: &mut Frame, ref_: &Oc, virt: bool, estat: bool) -> Result<Fluxo, Th> {
         let Oc::Ref { cls, nome, desc } = ref_ else { return Err(Th::Fatal("ref invalida")) };
-        let n = params(desc).len() + if estat { 0 } else { 1 };
+        let c = if virt {
+            // receptor: o numero de argumentos vem do cache; sem cache, calcula pelo descritor
+            let n = nparams(desc) + 1;
+            if cur.pil.len() < n { return Err(Th::Fatal("pilha")) }
+            let r = cur.pil[cur.pil.len() - n].r(); self.obj(r)?; self.cls_de(r)
+        } else { self.cls_rc(cls)? };
+        let chave = (c, nome.as_ptr() as usize, desc.as_ptr() as usize);
+        let (alvo, n) = match self.cache_inv.get(&chave) {
+            Some(&(a, n)) => (Some(a), n),
+            None => { let n = nparams(desc) + if estat { 0 } else { 1 }; let a = self.resolver(c, nome, desc); if let Some(a) = a { self.cache_inv.insert(chave, (a, n)); } (a, n) }
+        };
         if cur.pil.len() < n { return Err(Th::Fatal("pilha")) }
-        let args = cur.pil.split_off(cur.pil.len() - n);
-        let mut c = self.cls(cls)?;
-        if virt { let r = args[0].r(); self.obj(r)?; c = self.cls_de(r); }
-        match self.resolver(c, nome, desc) {
-            Some(Alvo::Bytecode(k, m)) => Ok(Fluxo::Chamar(self.quadro(k, m, &args))),
-            Some(Alvo::Nativo(f)) => { if self.tracar { *self.contagem.entry(format!("{}.{}{}", cls, nome, desc)).or_insert(0) += 1; } if let Some(v) = f(self, &args)? { cur.pil.push(v) } Ok(Fluxo::Normal) }
+        let ini = cur.pil.len() - n;
+        match alvo {
+            Some(Alvo::Bytecode(k, m)) => { let f = self.quadro(k, m, &cur.pil[ini..]); cur.pil.truncate(ini); Ok(Fluxo::Chamar(f)) }
+            Some(Alvo::Nativo(f)) => { if self.tracar { *self.contagem.entry(format!("{}.{}{}", cls, nome, desc)).or_insert(0) += 1; } let r = f(self, &cur.pil[ini..]); cur.pil.truncate(ini); if let Some(v) = r? { cur.pil.push(v) } Ok(Fluxo::Normal) }
             None => {
+                cur.pil.truncate(ini);
                 let m = &self.classes[cur.cls].metodos[cur.met];
                 self.ausente = format!("{}.{}{} (receptor {}) em {}.{}{}@{}", cls, nome, desc, self.classes[c].nome, self.classes[cur.cls].nome, m.nome, m.desc, cur.pc);
                 // metodo de API da plataforma que esta VM nao implementa (java/javax/com.nokia/siemens/...): nao derruba o jogo, devolve o valor padrao
@@ -504,7 +536,7 @@ impl Vm {
                 let i = if op == 18 { u1!() as usize } else { u2!() as usize };
                 match self.classes[cur.cls].pool[i].clone() {
                     Oc::Int(v) => push!(Valor::I(v)), Oc::Float(v) => push!(Valor::F(v)), Oc::Long(v) => push!(Valor::L(v)), Oc::Double(v) => push!(Valor::D(v)),
-                    Oc::Str(s) => { let r = self.interna(&s); push!(Valor::R(r)) }
+                    Oc::Str(s) => { let k = s.as_ptr() as usize; let r = match self.cache_str.get(&k) { Some(&r) => r, None => { let r = self.interna(&s); self.cache_str.insert(k, r); r } }; push!(Valor::R(r)) }
                     _ => return Err(Th::Fatal("ldc nao suportado")),
                 }
             }
@@ -567,16 +599,19 @@ impl Vm {
             177 => return Ok(Fluxo::Retornar(None)),
             178 | 179 => {
                 let i = u2!() as usize; let Oc::Ref { cls, nome, desc } = self.classes[cur.cls].pool[i].clone() else { return Err(Th::Fatal("ref")) };
-                if op == 178 && cls == "java/lang/System" && (nome == "out" || nome == "err") { push!(Valor::R(self.out_obj)); return Ok(Fluxo::Normal) }
-                let c = self.cls(&cls)?; init!(c);
-                let (k, p) = self.estatico(c, &nome, &desc).ok_or(Th::Fatal("campo estatico"))?;
+                if op == 178 && &*cls == "java/lang/System" && (&*nome == "out" || &*nome == "err") { push!(Valor::R(self.out_obj)); return Ok(Fluxo::Normal) }
+                let ke = (nome.as_ptr() as usize, desc.as_ptr() as usize);
+                let (k, p) = match self.cache_est.get(&ke) { Some(&kp) => kp, None => {
+                    let c = self.cls_rc(&cls)?; init!(c);
+                    let kp = self.estatico(c, &nome, &desc).ok_or(Th::Fatal("campo estatico"))?; self.cache_est.insert(ke, kp); kp } };
                 if op == 178 { push!(self.classes[k].estaticos[p].2) } else { let v = pop!(); self.classes[k].estaticos[p].2 = v }
             }
             180 | 181 => {
                 let i = u2!() as usize; let Oc::Ref { cls: cref, nome, desc } = &self.classes[cur.cls].pool[i] else { return Err(Th::Fatal("ref")) }; let (cref, nome, desc) = (cref.clone(), nome.clone(), desc.clone());
                 let v = if op == 181 { Some(pop!()) } else { None }; let r = pop!().r(); self.obj(r)?;
                 // JVMS 5.4.3.2: o campo e resolvido a partir da classe da referencia (uma subclasse pode sombrear `a:S` da super com outro `a:S`).
-                let cr = self.cls(&cref)?; let s = self.slot(cr, &nome, &desc).or_else(|| self.slot(self.cls_de(r), &nome, &desc)).ok_or(Th::Fatal("campo"))?;
+                let rc = self.cls_de(r); let ks = (rc, nome.as_ptr() as usize, desc.as_ptr() as usize);
+                let s = match self.cache_slot.get(&ks) { Some(&s) => s, None => { let cr = self.cls_rc(&cref)?; let s = self.slot(cr, &nome, &desc).or_else(|| self.slot(rc, &nome, &desc)).ok_or(Th::Fatal("campo"))?; self.cache_slot.insert(ks, s); s } };
                 match self.obj_mut(r)? { Obj::Inst { f, .. } => match v { Some(v) => f[s] = v, None => { let x = f[s]; push!(x) } }, _ => return Err(Th::Fatal("getfield")) }
             }
             182 | 185 => { let i = u2!() as usize; if op == 185 { cur.pc += 2 } let r = self.classes[cur.cls].pool[i].clone(); return self.invocar(cur, &r, true, false) }
@@ -585,8 +620,8 @@ impl Vm {
             187 => {
                 let i = u2!() as usize; let Oc::Classe(n) = self.classes[cur.cls].pool[i].clone() else { return Err(Th::Fatal("new")) };
                 self.reservar(cur, 64)?;
-                let r = match n.as_str() { "java/lang/String" => self.alloc(Obj::Str(Vec::new())), "java/lang/StringBuffer" => self.alloc(Obj::Sb(Vec::new())),
-                    _ => { let c = self.cls(&n)?; init!(c); let f = self.classes[c].padrao.clone(); self.alloc(Obj::Inst { cls: c, f }) } };
+                let r = match &*n { "java/lang/String" => self.alloc(Obj::Str(Vec::new())), "java/lang/StringBuffer" => self.alloc(Obj::Sb(Vec::new())),
+                    _ => { let c = self.cls_rc(&n)?; init!(c); let f = self.classes[c].padrao.clone(); self.alloc(Obj::Inst { cls: c, f }) } };
                 push!(Valor::R(r))
             }
             188 => { let t = u1!(); let n = pop!().i(); self.reservar(cur, n.max(0) as usize * 8)?; let r = self.novo_array(match t { 4 => b'Z', 5 => b'C', 6 => b'F', 7 => b'D', 8 => b'B', 9 => b'S', 10 => b'I', _ => b'J' }, n)?; push!(Valor::R(r)) }
@@ -596,7 +631,7 @@ impl Vm {
             192 | 193 => {
                 let i = u2!() as usize; let Oc::Classe(n) = self.classes[cur.cls].pool[i].clone() else { return Err(Th::Fatal("cast")) };
                 let r = pop!().r();
-                let ok = if r == 0 { op == 192 } else if n.starts_with('[') { !matches!(self.obj(r)?, Obj::Inst { .. } | Obj::Str(_) | Obj::Sb(_) | Obj::Col { .. }) } else { self.sub(self.cls_de(r), &n) };
+                let ok = if r == 0 { op == 192 } else if n.starts_with('[') { !matches!(self.obj(r)?, Obj::Inst { .. } | Obj::Str(_) | Obj::Sb(_) | Obj::Col { .. }) } else { let rc = self.cls_de(r); let k = (rc, n.as_ptr() as usize); match self.cache_sub.get(&k) { Some(&b) => b, None => { let b = self.sub(rc, &n); self.cache_sub.insert(k, b); b } } };
                 if op == 193 { push!(Valor::I(ok as i32)) } else if ok { push!(Valor::R(r)) } else { return Err(Th::Throw("java/lang/ClassCastException")) }
             }
             194 | 195 => { pop!(); }

@@ -62,21 +62,26 @@ fn base(p: &str) -> &str { p.rsplit('/').next().unwrap_or(p) }
 pub fn caminho_rms(jar: &str, indice: usize) -> String { alloc::format!("{}.{}.rms", jar, indice) }
 
 /// Roda o MIDlet `indice` de `jar` ate ele sair (`destroyApp`/Esc/erro). Retorna o codigo de saida (0 ok).
+/// Duracao alvo de um quadro (ms): ~60 quadros/s; se a VM demorar mais, nao dorme.
+const QUADRO_MS: i64 = 16;
+/// Jogos que desenham num tamanho fixo (o codigo ignora getWidth/getHeight): (MIDlet-Name, largura, altura).
+const FIXOS: &[(&str, i32, i32)] = &[("LittleBigCity", 320, 240)];
 pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i32 {
     let Some(dados) = s.ler(jar) else { s.log(&alloc::format!("j2me: nao abriu {}\n", jar)); return 1 };
     let jad = s.ler(&alloc::format!("{}.jad", jar.strip_suffix(".jar").unwrap_or(jar))).and_then(|b| String::from_utf8(b).ok());
     let mut m = match Midlet::abrir(dados.clone(), jad.as_deref(), indice) { Ok(m) => m, Err(e) => { s.log(&alloc::format!("j2me: jar invalido ({:?})\n", e)); return 1 } };
     let rms = caminho_rms(jar, indice);
     if let Some(d) = s.ler(&rms) { if m.importar_rms(&d).is_err() { s.log("j2me: RMS salvo ilegivel, ignorado\n") } }
-    let (w, h) = s.tamanho().unwrap_or((w, h)); // janela: ja inicia no tamanho pedido pelo rdesk
+    let fixo = FIXOS.iter().find(|f| f.0 == m.nome).map(|f| (f.1, f.2));
+    let (w, h) = fixo.or_else(|| s.tamanho()).unwrap_or((w, h)); // janela: ja inicia no tamanho pedido pelo rdesk (jogo de tamanho fixo ignora)
     m.tamanho_tela(w, h);
     s.log(&alloc::format!("j2me: {} ({})\n", m.nome, base(jar)));
     if let Err(e) = m.iniciar() { s.log(&alloc::format!("j2me: erro em startApp: {:?}\n", e)); return 1 }
     let (mut codigo, mut ultimo_rms, mut pendente) = (0, s.agora(), false);
-    let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32;
+    let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32; let mut esc = Img { w: 0, h: 0, px: Vec::new(), mutavel: true };
     'laco: loop {
         quadros += 1;
-        if let Some((nw, nh)) = s.tamanho() {
+        if let Some((nw, nh)) = s.tamanho().filter(|_| fixo.is_none()) {
             if quadros < 4 { match m.redimensionar(nw, nh) { Ok(()) => primeiro = true, Err(e) => s.log(&alloc::format!("j2me: erro em sizeChanged: {:?}\n", e)) } }
             else { // o jogo ja montou o mundo no tamanho antigo e nao o refaz: reinicia o MIDlet no tamanho novo (RMS preservado)
                 let rms_atual = m.exportar_rms();
@@ -101,14 +106,14 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         match m.quadro() {
             Ok(pintou) => if pintou || primeiro {
                 primeiro = false; let (px, tw, th) = m.tela(); let cmds = m.comandos();
-                if cmds.is_empty() { s.mostrar(px, tw, th) } else { let mut i = Img { w: tw, h: th, px: px.to_vec(), mutavel: true }; barra(&mut i, &cmds); s.mostrar(&i.px, tw, th) }
+                if cmds.is_empty() { s.mostrar(px, tw, th) } else { esc.w = tw; esc.h = th; esc.px.clear(); esc.px.extend_from_slice(px); barra(&mut esc, &cmds); s.mostrar(&esc.px, tw, th) }
             },
             Err(e) => { s.log(&alloc::format!("j2me: erro em paint: {:?}\n", e)); codigo = 1; break }
         }
         if m.vm.destruido { break }
         if m.rms_alterado() { pendente = true }
         if pendente && agora - ultimo_rms >= 2000 { if s.gravar(&rms, &m.exportar_rms()) { pendente = false } ultimo_rms = agora }
-        let gasto = (s.agora() - agora).max(0); if gasto < 50 { s.dormir((50 - gasto) as u32) }
+        let gasto = (s.agora() - agora).max(0); if gasto < QUADRO_MS { s.dormir((QUADRO_MS - gasto) as u32) }
     }
     if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s), ex.: {}\n", m.vm.ignorados.len(), m.vm.ignorados[0])) }
     let _ = m.destruir();

@@ -35,6 +35,11 @@ fn put(img: &mut Img, g: &Gfx, x: i32, y: i32, c: u32) {
     if x < cx || y < cy || x >= cx + cw || y >= cy + ch || x < 0 || y < 0 || x >= img.w || y >= img.h { return }
     let i = (y * img.w + x) as usize; img.px[i] = mistura(img.px[i], c);
 }
+/// Limites absolutos (x0, y0, x1, y1; fim exclusivo) em que se pode escrever: clip do Gfx com translate, dentro do buffer.
+fn limites(img: &Img, g: &Gfx) -> (i32, i32, i32, i32) {
+    let (cx, cy, cw, ch) = g.clip; let (cx, cy) = (cx + g.tx, cy + g.ty);
+    (cx.max(0), cy.max(0), (cx + cw).min(img.w), (cy + ch).min(img.h))
+}
 fn cor(g: &Gfx) -> u32 { g.cor | 0xFF00_0000 }
 
 pub fn fill_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32) {
@@ -43,7 +48,7 @@ pub fn fill_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32) {
     let x0 = x.max(cx + g.tx).max(0); let y0 = y.max(cy + g.ty).max(0);
     let x1 = (x + w).min(cx + g.tx + cw).min(img.w); let y1 = (y + h).min(cy + g.ty + ch).min(img.h);
     let c = cor(g);
-    for yy in y0..y1 { for xx in x0..x1 { img.px[(yy * img.w + xx) as usize] = c } }
+    if x0 < x1 { for yy in y0..y1 { let o = (yy * img.w) as usize; img.px[o + x0 as usize..o + x1 as usize].fill(c) } }
 }
 pub fn draw_line(img: &mut Img, g: &Gfx, x0: i32, y0: i32, x1: i32, y1: i32) {
     let (mut x, mut y) = (x0 + g.tx, y0 + g.ty); let (xe, ye) = (x1 + g.tx, y1 + g.ty);
@@ -116,10 +121,16 @@ pub fn ancorar(x: i32, y: i32, w: i32, h: i32, anc: i32, base: i32) -> (i32, i32
 }
 pub fn draw_texto(img: &mut Img, g: &Gfx, s: &[u16], x: i32, y: i32, anc: i32) {
     let f = fonte(g.fonte); let (mut px, py) = ancorar(x, y, f.w * s.len() as i32, f.h, anc, f.base); px += g.tx; let py = py + g.ty;
-    for &c in s {
-        let gl = f.glifo(c as u32);
-        for (ry, &linha) in gl.iter().enumerate() { if linha == 0 { continue }
-            for rx in 0..f.w { if linha >> (15 - rx) & 1 != 0 { put(img, g, px + rx, py + ry as i32, cor(g)) } } }
+    let (lx0, ly0, lx1, ly1) = limites(img, g); let c = cor(g); let w = img.w;
+    for &ch in s {
+        if px + f.w > lx0 && px < lx1 {
+            let gl = f.glifo(ch as u32);
+            for (ry, &linha) in gl.iter().enumerate() {
+                let yy = py + ry as i32; if linha == 0 || yy < ly0 || yy >= ly1 { continue }
+                let o = (yy * w) as usize;
+                for rx in 0..f.w { let xx = px + rx; if linha >> (15 - rx) & 1 != 0 && xx >= lx0 && xx < lx1 { img.px[o + xx as usize] = c } }
+            }
+        }
         px += f.w;
     }
 }
@@ -128,18 +139,37 @@ pub fn draw_regiao(img: &mut Img, g: &Gfx, src: &Img, sx: i32, sy: i32, w: i32, 
     if w <= 0 || h <= 0 || sx < 0 || sy < 0 || sx + w > src.w || sy + h > src.h { return }
     let gira = matches!(trans, 4 | 5 | 6 | 7); let (dw, dh) = if gira { (h, w) } else { (w, h) };
     let (ox, oy) = ancorar(x, y, dw, dh, anc, 0); let (ox, oy) = (ox + g.tx, oy + g.ty);
-    for dy in 0..dh { for dx in 0..dw {
-        let (u, v) = match trans { 1 => (dx, h - 1 - dy), 2 => (w - 1 - dx, dy), 3 => (w - 1 - dx, h - 1 - dy), 4 => (dy, dx), 5 => (dy, h - 1 - dx), 6 => (w - 1 - dy, dx), 7 => (w - 1 - dy, h - 1 - dx), _ => (dx, dy) };
-        put(img, g, ox + dx, oy + dy, src.pega(sx + u, sy + v));
-    } }
+    // clip calculado uma vez (antes: teste de clip + match por pixel)
+    let (cx, cy, cw, ch) = g.clip; let (cx, cy) = (cx + g.tx, cy + g.ty);
+    let x0 = (cx.max(0) - ox).max(0); let x1 = (cx + cw).min(img.w).saturating_sub(ox).min(dw);
+    let y0 = (cy.max(0) - oy).max(0); let y1 = (cy + ch).min(img.h).saturating_sub(oy).min(dh);
+    if x0 >= x1 || y0 >= y1 { return }
+    let sw = src.w;
+    for dy in y0..y1 {
+        let drow = ((oy + dy) * img.w + ox) as usize;
+        for dx in x0..x1 {
+            let (u, v) = match trans { 1 => (dx, h - 1 - dy), 2 => (w - 1 - dx, dy), 3 => (w - 1 - dx, h - 1 - dy), 4 => (dy, dx), 5 => (dy, h - 1 - dx), 6 => (w - 1 - dy, dx), 7 => (w - 1 - dy, h - 1 - dx), _ => (dx, dy) };
+            let c = src.px[((sy + v) * sw + sx + u) as usize];
+            let a = c >> 24; if a == 0 { continue }
+            let d = &mut img.px[drow + dx as usize];
+            *d = if a == 255 { c } else { mistura(*d, c) };
+        }
+    }
 }
 /// drawRGB: `dados` com stride `scan`, a partir de `off`; sem alfa os pixels sao opacos.
 pub fn draw_rgb(img: &mut Img, g: &Gfx, dados: &[i32], off: i32, scan: i32, x: i32, y: i32, w: i32, h: i32, alfa: bool) {
-    for j in 0..h { for i in 0..w {
-        let k = off + j * scan + i; let Some(&v) = (if k >= 0 { dados.get(k as usize) } else { None }) else { continue };
-        let c = if alfa { v as u32 } else { v as u32 | 0xFF00_0000 };
-        put(img, g, x + i + g.tx, y + j + g.ty, c);
-    } }
+    let (lx0, ly0, lx1, ly1) = limites(img, g); let (ox, oy) = (x + g.tx, y + g.ty);
+    let (i0, i1) = ((lx0 - ox).max(0), (lx1 - ox).min(w)); let (j0, j1) = ((ly0 - oy).max(0), (ly1 - oy).min(h));
+    if i0 >= i1 || j0 >= j1 { return }
+    for j in j0..j1 {
+        let drow = ((oy + j) * img.w + ox) as usize;
+        for i in i0..i1 {
+            let k = off + j * scan + i; let Some(&v) = (if k >= 0 { dados.get(k as usize) } else { None }) else { continue };
+            let c = if alfa { v as u32 } else { v as u32 | 0xFF00_0000 };
+            let a = c >> 24; if a == 0 { continue }
+            let d = &mut img.px[drow + i as usize]; *d = if a == 255 { c } else { mistura(*d, c) };
+        }
+    }
 }
 
 fn fabs(x: f32) -> f32 { if x < 0.0 { -x } else { x } }

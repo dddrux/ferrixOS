@@ -89,6 +89,7 @@ pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
         ("Graphics", "drawChar", "(CIII)V") => g_char,
         ("Graphics", "drawChars", "([CIIIII)V") => g_chars,
         ("Graphics", "drawImage", "(Ljavax/microedition/lcdui/Image;III)Z") => g_img,
+        ("Graphics", "drawImage", "(Ljavax/microedition/lcdui/Image;III)V") => g_img_v, // MIDP 2.0: void (LittleBigCity)
         ("Graphics", "drawRegion", "(Ljavax/microedition/lcdui/Image;IIIIIIII)V") => g_regiao,
         ("Graphics", "drawRGB", "([IIIIIIIZ)V") => g_rgb,
         _ => return crate::jogo::procurar(cls, nome, desc),
@@ -254,6 +255,7 @@ fn g_img(vm: &mut Vm, a: &[Valor]) -> Rs {
     let (x, y, c) = (a[2].i(), a[3].i(), a[4].i());
     com_src(vm, a[0], a[1], |d, s, src| g::draw_regiao(d, s, src, 0, 0, src.w, src.h, 0, x, y, c))?; Ok(Some(Valor::I(1)))
 }
+fn g_img_v(vm: &mut Vm, a: &[Valor]) -> Rs { g_img(vm, a)?; Ok(None) }
 fn g_regiao(vm: &mut Vm, a: &[Valor]) -> Rs {
     if a[1].r() == 0 { return Err(Th::Throw("java/lang/NullPointerException")) }
     let v: Vec<i32> = a[2..10].iter().map(|x| x.i()).collect(); // sx sy w h transform x y anchor

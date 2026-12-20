@@ -47,3 +47,9 @@ panic = "abort"
 opt-level = "s"
 lto = true
 codegen-units = 1
+
+# j2me: velocidade (o perfil global "s" prioriza tamanho; o interpretador e o rasterizador precisam de opt-level 3)
+[profile.release.package.j2me]
+opt-level = 3
+[profile.release.package.j2me-fe]
+opt-level = 3

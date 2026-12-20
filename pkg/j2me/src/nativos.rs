@@ -33,6 +33,10 @@ pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
         ("java/lang/Math", "min", "(II)I") => m_min,
         ("java/lang/Math", "max", "(II)I") => m_max,
         ("java/lang/System", "currentTimeMillis", "()J") => agora,
+        ("java/lang/Runtime", "getRuntime", "()Ljava/lang/Runtime;") => rt_get,
+        ("java/lang/Runtime", "freeMemory", "()J") => rt_livre,
+        ("java/lang/Runtime", "totalMemory", "()J") => rt_total,
+        ("java/lang/Runtime", "gc", "()V") => nop,
         ("java/lang/System", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V") => arraycopy,
         ("java/io/PrintStream", "println", "()V") => pr_ln0,
         ("java/io/PrintStream", "println", "(Ljava/lang/String;)V") | ("java/io/PrintStream", "println", "(Ljava/lang/Object;)V") => pr_lns,
@@ -148,6 +152,9 @@ fn parse_int(vm: &mut Vm, a: &[Valor]) -> Rs {
 }
 fn m_abs(_: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(a[0].i().wrapping_abs()))) }
 fn m_min(_: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(a[0].i().min(a[1].i())))) }
+fn rt_get(vm: &mut Vm, _: &[Valor]) -> Rs { let r = vm.novo_obj("java/lang/Runtime").map_err(|_| Th::Fatal("Runtime"))?; Ok(Some(Valor::R(r))) }
+fn rt_livre(vm: &mut Vm, _: &[Valor]) -> Rs { Ok(Some(Valor::L(vm.limite.saturating_sub(vm.bytes) as i64))) }
+fn rt_total(vm: &mut Vm, _: &[Valor]) -> Rs { Ok(Some(Valor::L(vm.limite as i64))) }
 fn m_max(_: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(a[0].i().max(a[1].i())))) }
 fn agora(vm: &mut Vm, _: &[Valor]) -> Rs { vm.tempo += 1; Ok(Some(Valor::L(vm.tempo))) } // o host pode atualizar `vm.tempo` com o relogio real
 fn arraycopy(vm: &mut Vm, a: &[Valor]) -> Rs {
