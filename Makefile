@@ -53,11 +53,12 @@ test-image: $(OUT)/ferrix.img
 test:
 	@sh tests/run.sh
 
-run: all gba-bin xrandr neofetch cmds
+run: all gba-bin j2me-bin xrandr neofetch cmds
 	truncate -s 96M $(OUT)/ferrix.img
 	python3 tools/esticar-home.py $(OUT)/ferrix.img
 	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
+	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/j2me
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/neofetch
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uptime
@@ -70,7 +71,8 @@ run: all gba-bin xrandr neofetch cmds
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lsmod
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lspci
 	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uname
-	qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QEXTRA) $(QACC)
+	@if [ -d extras ]; then python3 tools/home.py $(OUT)/ferrix.img extras extras; fi
+	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
 publicar: all
@@ -115,6 +117,17 @@ gba-bin:
 	cargo rustc -q --release -p gba-fe --target $(TARGET) $(BUILDSTD)
 	cp $(REL)/gba $(OUT)/gba
 
+# pacote j2me (Rust: nucleo+host pkg/j2me + frontend pkg/j2me/frontend): testa no PC e gera out/j2me
+j2me-bin:
+	@mkdir -p $(OUT)
+	cargo rustc -q --release -p j2me-fe --target $(TARGET) $(BUILDSTD)
+	cp $(REL)/j2me $(OUT)/j2me
+
+pkg-j2me: j2me-bin
+	cargo test -q -p j2me
+	cp $(OUT)/j2me pkg/j2me/rootfs/usr/bin/j2me
+	python3 tools/mkfpk.py pkg/j2me $(OUT)/pkg/j2me.fpk
+
 pkg-gba: gba-bin
 	cargo test -q -p gba
 	cp $(OUT)/gba pkg/gba/rootfs/usr/bin/gba
@@ -136,4 +149,8 @@ rdesk:
 tamanho:
 	@sh tools/tamanho.sh
 
-.PHONY: tamanho rdesk xrandr neofetch cmds pkg-instalador gba-bin pkg-gba all test test-image run clean FORCE
+.PHONY: tamanho rdesk xrandr neofetch cmds pkg-instalador gba-bin pkg-gba j2me-bin pkg-j2me all test test-image run clean FORCE
+
+.PHONY: j2me-test
+j2me-test:
+	cargo test -q -p j2me

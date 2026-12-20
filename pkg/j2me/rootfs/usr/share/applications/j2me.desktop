@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Java ME
+Name[pt_BR]=Java ME
+GenericName=MIDlet Runner
+Comment=Executa jogos e aplicativos Java ME (.jar)
+Exec=j2me %f
+Icon=j2me
+Terminal=false
+Categories=Game;
+MimeType=application/java-archive;

@@ -11,6 +11,7 @@ use app_arquivos::Arquivos;
 use app_calculadora::Calculadora;
 use app_fotos::Fotos;
 use app_gba::JanelaGba;
+use app_j2me::JanelaJ2me;
 use app_instalador::Instalador;
 use app_notas::{Notas, ARQUIVO_PADRAO as NOTAS_ARQ};
 use app_terminal::Terminal;
@@ -30,10 +31,10 @@ const NADA: usize = 99;
 const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
-enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos), Inst(Instalador), Gba(JanelaGba) }
+enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos), Inst(Instalador), Gba(JanelaGba), J2me(JanelaJ2me) }
 impl App {
-    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::Inst(a) => Some(a) } }
-    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::Inst(a) => Some(a) } }
+    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::J2me(a) => Some(a), App::Inst(a) => Some(a) } }
+    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::J2me(a) => Some(a), App::Inst(a) => Some(a) } }
 }
 static mut DRENAR: bool = false; // apos rodar o gba: ignora as teclas que o jogo deixou na fila do teclado
 static mut APPS: *mut App = core::ptr::null_mut(); // um por slot do Wm; vive em memoria anonima (sao uns 50 KB)
@@ -69,7 +70,7 @@ static mut PINS: [[u8; 48]; NPIN] = [[0; 48]; NPIN]; static mut PINL: [u8; NPIN]
 static mut TBC: Option<(Option<usize>, Option<usize>, i32)> = None; // popup "Fixar/Desafixar" (botao direito no painel)
 fn pin_nome(p: usize) -> &'static [u8] { unsafe { let (ps, pl) = (&*core::ptr::addr_of!(PINS), &*core::ptr::addr_of!(PINL)); &ps[p][..pl[p] as usize] } }
 fn pin_entrada(p: usize) -> Option<Entrada> { let n = pin_nome(p); menu_ap().iter().find(|e| e.arq() == n).copied() }
-fn tipo_n(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, App::Foto(_) => 6, App::Inst(_) => 7, App::Gba(_) => 8, _ => 99 } }
+fn tipo_n(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, App::Foto(_) => 6, App::Inst(_) => 7, App::Gba(_) => 8, App::J2me(_) => 9, _ => 99 } }
 fn pin_possivel(ti: usize) -> bool { menu_ap().iter().any(|e| dk::app_de_exec(e.exec()) == Some(ti)) }
 fn slots(wm: &Wm, o: &mut [Slot; NS]) -> usize {
     let mut l = [0usize; MAX]; let nw = tarefas(wm, &mut l); let mut usado = [false; MAX]; let mut n = 0;
@@ -182,7 +183,7 @@ fn selecao(t: &mut Tela, est: &Est) {
 }
 fn r_fantasma(c: (i32, i32)) -> Rect { rr(c.0 - 26, c.1 - 26, 52, 52) }
 /// Icone Oxygen do app da janela `i` (barra de tarefas).
-fn tipo_app(i: usize) -> u8 { match &apps()[i] { App::Term(_) => ic::TERMINAL, App::Arq(_) => ic::PASTA, App::Notas(_) => ic::NOTAS, App::Calc(_) => ic::CALC, App::Ajustes(_) => ic::AJUSTES, App::Foto(_) => ic::FOTOS, App::Gba(_) => ic::GBA, _ => ic::APP } }
+fn tipo_app(i: usize) -> u8 { match &apps()[i] { App::Term(_) => ic::TERMINAL, App::Arq(_) => ic::PASTA, App::Notas(_) => ic::NOTAS, App::Calc(_) => ic::CALC, App::Ajustes(_) => ic::AJUSTES, App::Foto(_) => ic::FOTOS, App::Gba(_) => ic::GBA, App::J2me(_) => ic::J2ME, _ => ic::APP } }
 /// Botao da ponta direita: minimiza todas as janelas da area; se ja estao todas minimizadas, traz de volta.
 fn mostrar_desktop(wm: &mut Wm) {
     let mut l = [0usize; MAX]; let n = tarefas(wm, &mut l); let alguma = (0..n).any(|k| !wm.w[l[k]].min);
@@ -252,10 +253,11 @@ fn carregar_menu() {
     for volta in 0..3 {
         n = 0; sys::listar(MENU_DIR, |nm, dir| if !dir && n < NM && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
         let tem_gba = (0..n).any(|k| &nomes[k][..ln[k]] == dk::GBA.0.as_bytes());
-        if volta == 2 || (n > 0 && tem_gba) { break }
-        // 1a vez: apps embutidos + GBA; home antigo (ja tem atalhos): so acrescenta GBA.desktop
+        let tem_j2me = (0..n).any(|k| &nomes[k][..ln[k]] == dk::J2ME.0.as_bytes());
+        if volta == 2 || (n > 0 && tem_gba && tem_j2me) { break }
+        // 1a vez: apps embutidos + GBA + J2ME; home antigo (ja tem atalhos): so acrescenta GBA.desktop e J2ME.desktop
         if n == 0 { for (nm, c) in dk::PADRAO.iter().copied().chain([dk::FOTOS]).chain(if live() { Some(dk::INSTALADOR) } else { None }) { grava_atalho(nm, c) } }
-        grava_atalho(dk::GBA.0, dk::GBA.1);
+        grava_atalho(dk::GBA.0, dk::GBA.1); grava_atalho(dk::J2ME.0, dk::J2ME.1);
     }
     let mut buf = [0u8; 512]; let mut c = 0;
     for k in 0..n {
@@ -432,6 +434,7 @@ fn novo_app(tipo: usize, arquivo: Option<&[u8]>, est: &Est) -> App {
         6 => match arquivo { Some(c) => App::Foto(Fotos::abrir(c)), None => App::Foto(Fotos::novo()) },
         7 => App::Inst(Instalador::novo()),
         8 => App::Gba(JanelaGba::novo()),
+        9 => { let mut j = JanelaJ2me::novo(); if let Some(c) = arquivo { j.abrir(c) } App::J2me(j) }
         _ => App::Ajustes(Ajustes::novo(est.pap, est.solido, est.tema)),
     }
 }
@@ -444,6 +447,14 @@ fn abrir_app_i(wm: &mut Wm, est: &Est, tipo: usize, arquivo: Option<&[u8]>) -> O
     let r = rr((40 + 28 * n).min(a.w - w).max(0), (30 + 24 * n).min(a.h - h).max(0), w, h);
     let i = wm.abrir(tit, r)?;
     apps()[i] = app; Some(i)
+}
+/// `.jar`: roda dentro de uma janela J2ME (reaproveita a ja aberta); o processo `j2me -w` desenha em /tmp/j2me.fb e le as teclas de /tmp/j2me.keys.
+fn abrir_jar(wm: &mut Wm, est: &Est, p: &[u8; 128]) {
+    let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1;
+    match (0..MAX).find(|&j| wm.w[j].vivo && matches!(&apps()[j], App::J2me(_))) {
+        Some(j) => { if let App::J2me(a) = &mut apps()[j] { a.abrir(&p[..n]) } wm.focar(j) }
+        None => { abrir_app(wm, est, 9, Some(&p[..n])); }
+    }
 }
 fn fechar(wm: &mut Wm, i: usize) { wm.fechar(i); apps()[i] = App::Nada }
 fn gravar_papel(est: &Est) { sys::gravar(PAPEL_ARQ, &[b'0' + est.pap as u8, b'0' + est.solido as u8], 0x241); }
@@ -466,9 +477,18 @@ fn aplicar(ef: Efeito, wm: &mut Wm, est: &mut Est, t: &Tela, i: usize, suj: &mut
         Efeito::AbrirFoto(p) => { let n = p.iter().position(|&c| c == 0).unwrap_or(127) + 1;
             let vazio = (0..MAX).find(|&j| wm.w[j].vivo && matches!(&apps()[j], App::Foto(f) if f.esta_vazio())); // Fotos aberto sem imagem: carrega nele
             if let Some(j) = vazio { apps()[j] = novo_app(6, Some(&p[..n]), est); wm.focar(j) } else { abrir_app(wm, est, 6, Some(&p[..n])); } marca(suj, cheia(t)) }
-        Efeito::AbrirRom(p) => { // roda `gba CAMINHO` em tela cheia (o shell espera ate sair); depois redesenha tudo e descarta as teclas do jogo
-            let n = p.iter().position(|&c| c == 0).unwrap_or(127).min(123); let mut l = [0u8; 128]; l[..4].copy_from_slice(b"gba "); l[4..4 + n].copy_from_slice(&p[..n]);
-            let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..4 + n], &mut o); marca(suj, cheia(t)) }
+        Efeito::AbrirRom(p) if { let n = p.iter().position(|&c| c == 0).unwrap_or(127); n > 4 && p[n - 4..n].eq_ignore_ascii_case(b".jar") } => { abrir_jar(wm, est, &p); marca(suj, cheia(t)) }
+        Efeito::AbrirRom(p) => { // roda `gba CAMINHO` (.gba) ou `j2me CAMINHO` (.jar) em tela cheia (o shell espera ate sair); depois redesenha tudo e descarta as teclas do jogo
+            let n = p.iter().position(|&c| c == 0).unwrap_or(127).min(122); let jar = n > 4 && p[n - 4..n].eq_ignore_ascii_case(b".jar");
+            let pre: &[u8] = if jar { b"j2me " } else { b"gba " }; let k = pre.len(); let mut l = [0u8; 128]; l[..k].copy_from_slice(pre); l[k..k + n].copy_from_slice(&p[..n]);
+            let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..k + n], &mut o); marca(suj, cheia(t)) }
+        Efeito::AbrirCom(a, p) => match a { // "Abrir com" do Arquivos: 0 Notas, 1 Fotos, 2 GBA, 3 J2ME (emuladores rodam em tela cheia como no AbrirRom)
+            0 => aplicar(Efeito::AbrirNotas(p), wm, est, t, i, suj),
+            1 => aplicar(Efeito::AbrirFoto(p), wm, est, t, i, suj),
+            3 => { abrir_jar(wm, est, &p); marca(suj, cheia(t)) }
+            _ => { let n = p.iter().position(|&c| c == 0).unwrap_or(127).min(122);
+                let pre: &[u8] = if a == 2 { b"gba " } else { b"j2me " }; let k = pre.len(); let mut l = [0u8; 128]; l[..k].copy_from_slice(pre); l[k..k + n].copy_from_slice(&p[..n]);
+                let mut o = [0u8; 64]; unsafe { DRENAR = true } sys::shell(&l[..k + n], &mut o); marca(suj, cheia(t)) } },
         Efeito::AbrirArquivos => { abrir_app(wm, est, 1, None); marca(suj, cheia(t)) }
         Efeito::Papel(k) => { est.pap = k; carregar_fundo(t, k); gravar_papel(est); marca(suj, cheia(t)) }
         Efeito::Solido(v) => { est.solido = v; gravar_papel(est); marca(suj, cheia(t)) }
@@ -557,7 +577,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                     }
                     _ => {}
                 }
-                if v == 0 { continue }
+                if v == 0 { if let Some(f) = wm.foco() { evento_app(f, |a| { a.tecla_solta(cd); Efeito::Nada }); } continue }
                 let nova = v == 1; // v == 2 e repeticao (so vale para digitar)
                 if cd == 14 && ctrl && alt { sys::exit(0) } // Ctrl+Alt+Backspace
                 if est.inst { if nova { if let Some(f) = wm.foco() { let ef = evento_app(f, |a| a.tecla(cd, shift, ctrl)); aplicar(ef, &mut wm, &mut est, &t, f, &mut suj) } } continue } // modo instalador: sem atalhos do desktop
@@ -695,6 +715,9 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
             if dpress { // botao direito: num app do menu Iniciar abre "Enviar para a area de trabalho"; em qualquer outro lugar fecha o popup
                 unsafe { TBC = None } if !est.menu { if let Some((p, wi)) = slot_em(&t, &wm, cx, cy) { if p.is_some() || wi.map_or(false, |i| pin_possivel(tipo_n(i))) { unsafe { TBC = Some((p, wi, cx.min(t.w as i32 - PW))) } marca(&mut suj, cheia(&t)) } } }
                 if est.menu { match item_em(&t, &est, cx, cy) { Some(k) if k < menu_n() => { est.ctx = Some((k, cx.min(t.w as i32 - PW), cy.min((t.h - PH) as i32 - PHH))) } _ => est.ctx = None } marca(&mut suj, cheia(&t)) }
+                if !est.menu { if let Alvo::Corpo(i) = wm.alvo(cx, cy) { // botao direito no corpo de um app: menu de contexto do app (Arquivos > Abrir com)
+                    wm.focar(i); let r = wm.w[i].r; let (cw, ch) = (r.w - 4, r.h - TH - 2);
+                    let ef = evento_app(i, |a| a.clique_direito(cx - r.x - 2, cy - r.y - TH, cw, ch)); aplicar(ef, &mut wm, &mut est, &t, i, &mut suj); marca(&mut suj, cheia(&t)) } }
             }
             if roda != 0 {
                 if r_vol(&t).tem(cx, cy) { sys::gravar(b"/proc/volume\0", if roda > 0 { b"up\n" } else { b"down\n" }, 1); if bandeja(&mut est.bj) { marca(&mut suj, r_painel(&t)) } }

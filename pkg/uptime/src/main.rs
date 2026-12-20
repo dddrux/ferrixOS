@@ -21,7 +21,7 @@ unsafe extern "C" fn inicio(_sp: *const usize) -> ! { let mut o = Saida { b: [0;
 fn rodar(o: &mut Saida, _sp: *const usize) -> u32 {
     let mut b = [0u8; 64]; let t = proc(b"/proc/uptime\0", &mut b);
     let s: u32 = t.split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0);
-    let _ = writeln!(o, "up {} min {} s", s / 60, s %% 60); 0
+    let _ = writeln!(o, "up {} min {} s", s / 60, s % 60); 0
 }
 #[panic_handler]
 fn panico(_: &core::panic::PanicInfo) -> ! { sys::exit(1) }

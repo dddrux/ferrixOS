@@ -38,6 +38,16 @@ impl Tela {
         let [x0, y0, x1, y1] = self.clip; let (i0, i1) = (x.max(x0), (x + w).min(x1)); if i0 >= i1 { return }
         for j in y.max(y0)..(y + h).min(y1) { unsafe { core::ptr::copy_nonoverlapping(src.add((j - y) * w + (i0 - x)), self.buf.add(j * self.w + i0), i1 - i0) } }
     }
+    /// Como `copiar`, mas estica o bloco sw*sh para dw*dh (vizinho mais proximo, com recorte).
+    pub fn copiar_esc(&mut self, x: usize, y: usize, dw: usize, dh: usize, sw: usize, sh: usize, src: *const u32) {
+        let [x0, y0, x1, y1] = self.clip; let (i0, i1) = (x.max(x0), (x + dw).min(x1));
+        if i0 >= i1 || dw == 0 || dh == 0 || sw == 0 || sh == 0 { return }
+        let step = ((sw << 16) / dw) as u32; let fx0 = ((i0 - x) as u32).wrapping_mul(step);
+        for j in y.max(y0)..(y + dh).min(y1) {
+            let row = unsafe { src.add(((j - y) * sh / dh).min(sh - 1) * sw) }; let d = unsafe { self.buf.add(j * self.w) }; let mut fx = fx0;
+            for i in i0..i1 { unsafe { *d.add(i) = *row.add(((fx >> 16) as usize).min(sw - 1)) } fx = fx.wrapping_add(step) }
+        }
+    }
     /// Degrade vertical de `a` para `b` misturado com o que ja esta no back buffer (`alfa` 0..256 = opacidade): vidro fosco simples.
     pub fn degrade_alfa(&mut self, x: usize, y: usize, w: usize, h: usize, a: u32, b: u32, alfa: usize) {
         let [x0, y0, x1, y1] = self.clip;

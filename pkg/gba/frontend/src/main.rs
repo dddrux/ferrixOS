@@ -1,4 +1,4 @@
-//! /usr/bin/gba: frontend do emulador (Ferrix i686, sem libc). Uso: `gba ROM.gba`. Video: /dev/fb0 (32 bpp, escala inteira, centralizado);
+//! /usr/bin/gba: frontend do emulador (Ferrix i686, sem libc). Uso: `gba ROM.gba`. Video: /dev/fb0 (32 bpp, tela cheia em 16:9, centralizado);
 //! teclado: /dev/input/event0 (Z=A X=B Enter=Start Backspace=Select setas, Esc sai). Build: `make pkg-gba`.
 #![no_std]
 #![no_main]
@@ -124,11 +124,14 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let fb = mmap_fd((pitch * sh) as u32, fb_fd);
     if fb < 0 && fb > -4096 { die("gba: mmap do fb falhou\n") }
     let fb = fb as usize as *mut u8;
-    let s = (sw / W).min(sh / H).max(1);
-    let (ox, oy) = (sw.saturating_sub(W * s) / 2, sh.saturating_sub(H * s) / 2);
+    // area 16:9 (maior possivel na tela); o jogo e esticado para preencher toda ela
+    let (dw, dh) = if sw * 9 <= sh * 16 { (sw, (sw * 9 / 16).max(1)) } else { ((sh * 16 / 9).max(1), sh) };
+    let (ox, oy) = ((sw - dw) / 2, (sh - dh) / 2);
+    let xmap: Vec<usize> = (0..dw).map(|x| x * W / dw).collect();
     core::ptr::write_bytes(fb, 0, pitch * sh);
     let ev = open(b"/dev/input/event0\0".as_ptr(), 0x800); // O_NONBLOCK
-    let mut line: Vec<u32> = alloc::vec![0; W * s];
+    let mut line: Vec<u32> = alloc::vec![0; dw];
+    let mut conv: Vec<u32> = alloc::vec![0; W];
     let (mut keys, mut buf) = (0u16, [0u8; 16 * 16]);
     let (mut frame, mut due) = (0u32, now());
     loop {
@@ -159,16 +162,19 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
             die("\n")
         }
         if !g.draw { continue }
-        for y in 0..H {
-            for x in 0..W {
-                let p = g.fb[y * W + x] as u32;
-                let e = |c: u32| (c << 3) | (c >> 2);
-                let px = (e(p & 31) << 16) | (e((p >> 5) & 31) << 8) | e((p >> 10) & 31);
-                for k in 0..s { line[x * s + k] = px }
+        let mut ult = usize::MAX;
+        for dy in 0..dh {
+            let y = dy * H / dh;
+            if y != ult {
+                for x in 0..W {
+                    let p = g.fb[y * W + x] as u32;
+                    let e = |c: u32| (c << 3) | (c >> 2);
+                    conv[x] = (e(p & 31) << 16) | (e((p >> 5) & 31) << 8) | e((p >> 10) & 31);
+                }
+                for x in 0..dw { line[x] = conv[xmap[x]] }
+                ult = y;
             }
-            for k in 0..s {
-                core::ptr::copy_nonoverlapping(line.as_ptr() as *const u8, fb.add((oy + y * s + k) * pitch + ox * 4), W * s * 4);
-            }
+            core::ptr::copy_nonoverlapping(line.as_ptr() as *const u8, fb.add((oy + dy) * pitch + ox * 4), dw * 4);
         }
         let dummy = [0u32; 2];
         // 3 quadros = 50 ms: so dorme se estiver adiantado

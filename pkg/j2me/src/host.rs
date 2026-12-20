@@ -1,0 +1,116 @@
+//! Host do MIDlet: loop de quadros, teclado -> codigos MIDP, softkeys (Command), barra de comandos e persistencia do RMS.
+//! Tudo atras do trait `Sis` (syscalls no frontend `pkg/j2me/frontend`, simulado nos testes).
+use crate::grafico::{self as g, Gfx, Img};
+use crate::midlet::Midlet;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+pub const SOFT_ESQ: i32 = -6;
+pub const SOFT_DIR: i32 = -7;
+
+/// Servicos do sistema que o host precisa.
+pub trait Sis {
+    fn ler(&mut self, caminho: &str) -> Option<Vec<u8>>;
+    fn gravar(&mut self, caminho: &str, dados: &[u8]) -> bool;
+    /// Relogio monotonico em ms.
+    fn agora(&mut self) -> i64;
+    fn dormir(&mut self, ms: u32);
+    /// Eventos pendentes de teclado: (codigo Linux, 0 solta / 1 aperta / 2 repete).
+    fn teclas(&mut self, saida: &mut Vec<(u16, u8)>);
+    /// Mostra um quadro ARGB w x h (o frontend escala e centraliza).
+    fn mostrar(&mut self, px: &[u32], w: i32, h: i32);
+    /// Tamanho de canvas pedido pelo frontend (janela do rdesk); `None` = nao muda.
+    fn tamanho(&mut self) -> Option<(i32, i32)> { None }
+    fn log(&mut self, msg: &str);
+}
+
+/// Codigo de tecla Linux (evdev) -> codigo MIDP. Setas = -1..-4 (UP DOWN LEFT RIGHT), fire = Enter/Espaco (-5), F1/F2 = softkeys, digitos, `*` e `#`.
+pub fn tecla_midp(linux: u16) -> Option<i32> {
+    Some(match linux {
+        103 => -1, 108 => -2, 105 => -3, 106 => -4, 28 | 57 | 96 => -5, 59 => SOFT_ESQ, 60 => SOFT_DIR,
+        2..=10 => 49 + (linux as i32 - 2), 11 => 48, // 1..9, 0
+        79..=81 => 49 + (linux as i32 - 79), 75..=77 => 52 + (linux as i32 - 75), 71..=73 => 55 + (linux as i32 - 71), 82 => 48, // teclado numerico
+        55 | 13 => 42, 78 | 12 => 35, // KP* ou '=' -> *, KP+ ou '-' -> #
+        _ => return None,
+    })
+}
+
+/// Tipos de Command (MIDP): SCREEN 1, BACK 2, CANCEL 3, OK 4, HELP 5, STOP 6, EXIT 7, ITEM 8.
+fn tipo_direita(t: i32) -> bool { matches!(t, 2 | 3 | 6 | 7) }
+/// Escolhe (esquerda, direita) entre os comandos `(id, rotulo, tipo, prioridade)`: BACK/CANCEL/STOP/EXIT na direita, o resto por prioridade (menor = mais importante) na esquerda;
+/// sem comando "de saida", o segundo da lista vai para a direita.
+pub fn softkeys(c: &[(u32, String, i32, i32)]) -> (Option<usize>, Option<usize>) {
+    let mut idx: Vec<usize> = (0..c.len()).collect(); idx.sort_by_key(|&i| (c[i].3, i));
+    let dir = idx.iter().copied().find(|&i| tipo_direita(c[i].2));
+    let mut resto = idx.into_iter().filter(|&i| Some(i) != dir);
+    let esq = resto.next();
+    (esq, dir.or_else(|| resto.next()))
+}
+
+/// Desenha a barra de softkeys (rotulos) na base de `img`.
+pub fn barra(img: &mut Img, c: &[(u32, String, i32, i32)]) {
+    let (e, d) = softkeys(c); if e.is_none() && d.is_none() { return }
+    let (w, h) = (img.w, img.h); let f = g::fonte(0); let bh = f.h + 2; let mut gf = Gfx::novo(0, w, h);
+    gf.cor = 0xFF000000; g::fill_rect(img, &gf, 0, h - bh, w, bh);
+    gf.cor = 0xFFFFFFFF; gf.fonte = 0; let max = ((w / 2) / f.w.max(1)).max(1) as usize;
+    let corta = |s: &str| -> Vec<u16> { s.encode_utf16().take(max).collect() };
+    if let Some(i) = e { g::draw_texto(img, &gf, &corta(&c[i].1), 2, h - bh + 1, 20) }
+    if let Some(i) = d { let t = corta(&c[i].1); g::draw_texto(img, &gf, &t, w - 2, h - bh + 1, 24) } // TOP|RIGHT
+}
+
+fn base(p: &str) -> &str { p.rsplit('/').next().unwrap_or(p) }
+pub fn caminho_rms(jar: &str, indice: usize) -> String { alloc::format!("{}.{}.rms", jar, indice) }
+
+/// Roda o MIDlet `indice` de `jar` ate ele sair (`destroyApp`/Esc/erro). Retorna o codigo de saida (0 ok).
+pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i32 {
+    let Some(dados) = s.ler(jar) else { s.log(&alloc::format!("j2me: nao abriu {}\n", jar)); return 1 };
+    let jad = s.ler(&alloc::format!("{}.jad", jar.strip_suffix(".jar").unwrap_or(jar))).and_then(|b| String::from_utf8(b).ok());
+    let mut m = match Midlet::abrir(dados.clone(), jad.as_deref(), indice) { Ok(m) => m, Err(e) => { s.log(&alloc::format!("j2me: jar invalido ({:?})\n", e)); return 1 } };
+    let rms = caminho_rms(jar, indice);
+    if let Some(d) = s.ler(&rms) { if m.importar_rms(&d).is_err() { s.log("j2me: RMS salvo ilegivel, ignorado\n") } }
+    let (w, h) = s.tamanho().unwrap_or((w, h)); // janela: ja inicia no tamanho pedido pelo rdesk
+    m.tamanho_tela(w, h);
+    s.log(&alloc::format!("j2me: {} ({})\n", m.nome, base(jar)));
+    if let Err(e) = m.iniciar() { s.log(&alloc::format!("j2me: erro em startApp: {:?}\n", e)); return 1 }
+    let (mut codigo, mut ultimo_rms, mut pendente) = (0, s.agora(), false);
+    let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32;
+    'laco: loop {
+        quadros += 1;
+        if let Some((nw, nh)) = s.tamanho() {
+            if quadros < 4 { match m.redimensionar(nw, nh) { Ok(()) => primeiro = true, Err(e) => s.log(&alloc::format!("j2me: erro em sizeChanged: {:?}\n", e)) } }
+            else { // o jogo ja montou o mundo no tamanho antigo e nao o refaz: reinicia o MIDlet no tamanho novo (RMS preservado)
+                let rms_atual = m.exportar_rms();
+                if let Ok(mut n) = Midlet::abrir(dados.clone(), jad.as_deref(), indice) {
+                    let _ = n.importar_rms(&rms_atual); n.tamanho_tela(nw, nh);
+                    if n.iniciar().is_ok() { let _ = m.destruir(); m = n; primeiro = true; quadros = 0; pendente = false }
+                }
+            }
+        }
+        ev.clear(); s.teclas(&mut ev);
+        for &(c, estado) in &ev {
+            if c == 1 { if estado == 1 { break 'laco } continue } // Esc sai
+            let Some(k) = tecla_midp(c) else { continue };
+            let r = if (k == SOFT_ESQ || k == SOFT_DIR) && estado == 1 {
+                let cmds = m.comandos(); let (e, d) = softkeys(&cmds);
+                match if k == SOFT_ESQ { e } else { d } { Some(i) => m.acionar_comando(cmds[i].0), None => m.tecla_pressionada(k) }
+            } else { match estado { 1 => m.tecla_pressionada(k), 2 => m.tecla_repetida(k), _ => m.tecla_solta(k) } };
+            if let Err(e) = r { s.log(&alloc::format!("j2me: erro no evento de tecla: {:?}\n", e)); codigo = 1; break 'laco }
+        }
+        let agora = s.agora(); let dt = (agora - t).clamp(1, 200); t = agora;
+        if let Err(e) = m.passo(dt, 400_000) { s.log(&alloc::format!("j2me: erro: {:?}\n", e)); codigo = 1; break }
+        match m.quadro() {
+            Ok(pintou) => if pintou || primeiro {
+                primeiro = false; let (px, tw, th) = m.tela(); let cmds = m.comandos();
+                if cmds.is_empty() { s.mostrar(px, tw, th) } else { let mut i = Img { w: tw, h: th, px: px.to_vec(), mutavel: true }; barra(&mut i, &cmds); s.mostrar(&i.px, tw, th) }
+            },
+            Err(e) => { s.log(&alloc::format!("j2me: erro em paint: {:?}\n", e)); codigo = 1; break }
+        }
+        if m.vm.destruido { break }
+        if m.rms_alterado() { pendente = true }
+        if pendente && agora - ultimo_rms >= 2000 { if s.gravar(&rms, &m.exportar_rms()) { pendente = false } ultimo_rms = agora }
+        let gasto = (s.agora() - agora).max(0); if gasto < 50 { s.dormir((50 - gasto) as u32) }
+    }
+    let _ = m.destruir();
+    if m.rms_alterado() || pendente { if !s.gravar(&rms, &m.exportar_rms()) { s.log("j2me: nao gravou o RMS\n") } }
+    codigo
+}

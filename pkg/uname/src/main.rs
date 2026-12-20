@@ -23,7 +23,7 @@ fn rodar(o: &mut Saida, sp: *const usize) -> u32 {
     let (mut a, mut r, mut m, mut n) = (false, false, false, false);
     let argc = unsafe { *sp };
     for i in 1..argc { let p = unsafe { core::ffi::CStr::from_ptr(*sp.add(1 + i) as *const core::ffi::c_char) }.to_bytes(); if p.first() == Some(&b'-') { for &c in &p[1..] { match c { b'a' => a = true, b'r' => r = true, b'm' => m = true, b'n' => n = true, _ => {} } } } }
-    if a { let _ = writeln!(o, "Ferrix ferrix {} #1 Live i686 Ferrix", v) } else if r { let _ = writeln!(o, "{}", v) } else if m { let _ = writeln!(o, "i686") } else if n { let _ = writeln!(o, "ferrix") } else { let _ = writeln!(o, "Ferrix") }
+    if a { let _ = writeln!(o, "Ferrix ferrix {} #1 Live i686 Ferrix", v); } else if r { let _ = writeln!(o, "{}", v); } else if m { let _ = writeln!(o, "i686"); } else if n { let _ = writeln!(o, "ferrix"); } else { let _ = writeln!(o, "Ferrix"); }
     0
 }
 #[panic_handler]

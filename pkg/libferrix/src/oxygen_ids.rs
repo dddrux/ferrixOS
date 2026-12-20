@@ -26,4 +26,5 @@ pub const PROXIMA: u8 = 22;
 pub const ZOOM_MAIS: u8 = 23;
 pub const ZOOM_MENOS: u8 = 24;
 pub const AJUSTAR: u8 = 25;
-pub const N_ICONES: u8 = 26;
+pub const J2ME: u8 = 26;
+pub const N_ICONES: u8 = 27;

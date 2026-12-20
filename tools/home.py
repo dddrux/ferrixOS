@@ -3,9 +3,10 @@
   sudo tools/home.py /dev/sdX listar
   sudo tools/home.py /dev/sdX colocar jogo.gba pasta ...   (vai para /home/live; substitui se ja existir)
   sudo tools/home.py /dev/sdX semear tools/semente         (copia para /home/live so o que ainda nao existe)
+  sudo tools/home.py /dev/sdX extras extras/               (copia a pasta para /home/live/extras; nomes saneados: sem espaco/parenteses, ate 63 bytes)
   sudo tools/home.py /dev/sdX extrair destino/
 HOME no formato antigo (tar): listar/extrair funcionam; para gravar, ligue o Ferrix uma vez (ele converte)."""
-import os, struct, sys, zlib
+import os, re, struct, sys, zlib
 
 KIND, MAGIC, OLD = 0xDA, b"FERRIXFS1\n\0\0", b"FERRIXHOME1\n"
 
@@ -116,6 +117,13 @@ def gravar(f, g, seq, slot, idx, novos):
     f.seek(at + 512); f.write(d); f.flush(); os.fsync(f.fileno())
     f.seek(at); f.write((MAGIC + struct.pack("<III", seq + 1, len(d), zlib.adler32(d))).ljust(512, b"\0")); f.flush(); os.fsync(f.fileno())
 
+def sanear(n):
+    """Nome seguro para o Ferrix: o shell separa por espaco e o HOME aceita ate 63 bytes. Espaco/parenteses/colchetes viram '_'; a extensao e mantida."""
+    b, e = os.path.splitext(n)
+    b = re.sub(r"[^A-Za-z0-9._-]+", "_", b).strip("_") or "arquivo"
+    e = re.sub(r"[^A-Za-z0-9.]+", "", e)[:12]
+    return b[:63 - len(e)] + e
+
 def juntar(novos, origem, destino, so_novos, idx):
     if len(destino.encode()) > 95 or len(os.path.basename(destino).encode()) > 63:
         sys.exit("nome longo demais: " + destino)
@@ -130,7 +138,7 @@ def juntar(novos, origem, destino, so_novos, idx):
             novos[destino] = a.read()
 
 def main():
-    if len(sys.argv) < 3 or sys.argv[2] not in ("listar", "colocar", "semear", "extrair"):
+    if len(sys.argv) < 3 or sys.argv[2] not in ("listar", "colocar", "semear", "extras", "extrair"):
         sys.exit(__doc__)
     dev, cmd, args = sys.argv[1], sys.argv[2], sys.argv[3:]
     f, g = abrir(dev)
@@ -148,11 +156,23 @@ def main():
     if cmd == "listar":
         for n, v in sorted(itens.items()):
             print(n + ("/" if v is None else "  (%d bytes)" % (len(v) if isinstance(v, bytes) else v[1])))
-    elif cmd in ("colocar", "semear") and args:
+    elif cmd in ("colocar", "semear", "extras") and args:
         novos = {}
         base = "/home/live/"
         if "/home" not in idx: novos["/home"] = None
         if "/home/live" not in idx: novos["/home/live"] = None
+        if cmd == "extras":
+            if not os.path.isdir(args[0]): sys.exit("pasta nao existe: " + args[0])
+            dest = base + "extras"
+            novos[dest] = None
+            usados = set()
+            for n in sorted(os.listdir(args[0])):
+                nn = sanear(n)
+                while nn in usados: nn = "_" + nn[:62]
+                usados.add(nn)
+                juntar(novos, os.path.join(args[0], n), dest + "/" + nn, False, idx)
+                if nn != n: print("  %s -> %s" % (n, nn))
+            args = []
         for a in args:
             if cmd == "semear" and os.path.isdir(a):
                 for n in sorted(os.listdir(a)): juntar(novos, os.path.join(a, n), base + n, True, idx)

@@ -1,22 +1,49 @@
 [workspace]
-members = ["kcore", "knet", "kwifi", "kernel", "boot", "tools/mkimage", "drivers/hda2133", "drivers/viachrome9", "drivers/tplink_wifi", "drivers/tg3_eth", "modules/hello", "pkg/gba", "pkg/gba/frontend", "pkg/libferrix", "pkg/app-ajustes", "pkg/app-arquivos", "pkg/app-calculadora", "pkg/app-fotos", "pkg/app-gba", "pkg/app-instalador", "pkg/app-notas", "pkg/app-terminal", "pkg/xrandr", "pkg/neofetch", "pkg/uptime", "pkg/free", "pkg/lscpu", "pkg/whoami", "pkg/hostname", "pkg/id", "pkg/version", "pkg/lsmod", "pkg/lspci", "pkg/uname", "pkg/rdesk", "pkg/f3d"]
 resolver = "2"
+members = [
+    "boot",
+    "drivers/hda2133",
+    "drivers/tg3_eth",
+    "drivers/tplink_wifi",
+    "drivers/viachrome9",
+    "kcore",
+    "kernel",
+    "knet",
+    "kwifi",
+    "modules/hello",
+    "pkg/app-ajustes",
+    "pkg/app-arquivos",
+    "pkg/app-calculadora",
+    "pkg/app-fotos",
+    "pkg/app-gba",
+    "pkg/app-instalador",
+    "pkg/app-j2me",
+    "pkg/app-notas",
+    "pkg/app-terminal",
+    "pkg/f3d",
+    "pkg/free",
+    "pkg/gba",
+    "pkg/gba/frontend",
+    "pkg/hostname",
+    "pkg/id",
+    "pkg/j2me",
+    "pkg/j2me/frontend",
+    "pkg/libferrix",
+    "pkg/lscpu",
+    "pkg/lsmod",
+    "pkg/lspci",
+    "pkg/neofetch",
+    "pkg/rdesk",
+    "pkg/uname",
+    "pkg/uptime",
+    "pkg/version",
+    "pkg/whoami",
+    "pkg/xrandr",
+    "tools/mkimage",
+]
 
 [profile.release]
-opt-level = "z"
 panic = "abort"
+opt-level = "s"
 lto = true
 codegen-units = 1
-debug = false
-
-[profile.release.package.gba]
-opt-level = 3
-
-[profile.release.package.gba-fe]
-opt-level = 3
-
-[profile.dev]
-panic = "abort"
-
-[profile.release.package.kcore]
-opt-level = "s"

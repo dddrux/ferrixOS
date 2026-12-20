@@ -19,6 +19,8 @@ pub enum Efeito {
     AbrirArquivos,
     /// rodar o emulador com esta ROM (caminho terminado em 0)
     AbrirRom([u8; 128]),
+    /// "Abrir com": abrir este arquivo (caminho terminado em 0) no app escolhido: 0 Notas, 1 Fotos, 2 GBA, 3 J2ME
+    AbrirCom(u8, [u8; 128]),
     /// Ajustes: papel de parede escolhido (indice)
     Papel(usize),
     /// Ajustes: alterna cor solida / degrade
@@ -41,8 +43,12 @@ pub trait Aplicativo {
     fn desenhar(&self, t: &mut Tela, a: Area, c: &Ctx);
     /// `cd` e o codigo da tecla (scancode); `shift` e `ctrl` sao os modificadores.
     fn tecla(&mut self, _cd: u16, _shift: bool, _ctrl: bool) -> Efeito { Efeito::Nada }
+    /// tecla `cd` solta (so a janela em foco; usado por emuladores que precisam do estado das teclas)
+    fn tecla_solta(&mut self, _cd: u16) {}
     /// clique em (rx, ry) relativo a area cliente de tamanho cw x ch
     fn clique(&mut self, _rx: i32, _ry: i32, _cw: i32, _ch: i32) -> Efeito { Efeito::Nada }
+    /// botao direito em (rx, ry) relativo a area cliente de tamanho cw x ch (menu de contexto do proprio app)
+    fn clique_direito(&mut self, _rx: i32, _ry: i32, _cw: i32, _ch: i32) -> Efeito { Efeito::Nada }
     /// roda do mouse: `sobe` = para cima
     fn roda(&mut self, _sobe: bool) -> Efeito { Efeito::Nada }
     /// chamado a cada volta do laco do desktop (trabalho em segundo plano, ex.: instalador)

@@ -10,6 +10,7 @@ app-arquivos = { path = "../app-arquivos" }
 app-calculadora = { path = "../app-calculadora" }
 app-fotos = { path = "../app-fotos" }
 app-gba = { path = "../app-gba" }
+app-j2me = { path = "../app-j2me" }
 app-instalador = { path = "../app-instalador" }
 app-notas = { path = "../app-notas" }
 app-terminal = { path = "../app-terminal" }

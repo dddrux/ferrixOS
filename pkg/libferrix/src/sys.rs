@@ -16,6 +16,26 @@ pub fn mmap_dev(fd: u32, len: usize) -> Option<*mut u32> { let r = unsafe { ferr
 /// execve(path, [path], []): o processo se recarrega (mesmo pid). `path` termina em 0.
 pub fn reexec(path: &[u8]) -> ! { let argv = [path.as_ptr() as u32, 0]; let envp = [0u32]; unsafe { ferrix_syscall3(11, path.as_ptr() as u32, argv.as_ptr() as u32, envp.as_ptr() as u32); } exit(1) }
 pub fn exit(code: u32) -> ! { loop { unsafe { ferrix_syscall3(1, code, 0, 0); } } }
+/// fork + execve(argv[0], argv): inicia um processo em segundo plano e devolve o pid (<0 = erro). Cada texto termina em 0 (ate 5 argumentos).
+pub fn spawn(argv: &[&[u8]]) -> i32 {
+    let mut v = [0u32; 6]; for (k, a) in argv.iter().take(5).enumerate() { v[k] = a.as_ptr() as u32 }
+    let r = unsafe { ferrix_syscall3(2, 0, 0, 0) };
+    if r != 0 { return r }
+    let envp = [0u32];
+    // argv[0] sem '/': procura em /bin, /usr/bin e /home/live (mesma ordem do shell do kernel); com '/': usa como esta
+    let nome = argv[0]; let n = nome.len().saturating_sub(1);
+    if nome[..n].contains(&b'/') { unsafe { ferrix_syscall3(11, v[0], v.as_ptr() as u32, envp.as_ptr() as u32); } exit(127) }
+    for dir in [&b"/bin/"[..], b"/usr/bin/", b"/home/live/"] {
+        let mut p = [0u8; 96]; if dir.len() + nome.len() > 96 { continue }
+        p[..dir.len()].copy_from_slice(dir); p[dir.len()..dir.len() + nome.len()].copy_from_slice(nome);
+        unsafe { ferrix_syscall3(11, p.as_ptr() as u32, v.as_ptr() as u32, envp.as_ptr() as u32); }
+    }
+    exit(127)
+}
+/// `Some(codigo de saida)` quando o processo `pid` ja saiu (wait4 com WNOHANG; erro = `Some(-1)`), `None` se ainda roda.
+pub fn terminou(pid: i32) -> Option<i32> { let mut st = 0u32; let r = unsafe { ferrix_syscall3(114, pid as u32, &mut st as *mut u32 as u32, 1) }; if r == 0 { None } else if r < 0 { Some(-1) } else { Some(((st >> 8) & 0xff) as i32) } }
+/// SIGKILL no processo e espera ele sair.
+pub fn matar(pid: i32) { let mut st = 0u32; unsafe { ferrix_syscall3(37, pid as u32, 9, 0); ferrix_syscall3(114, pid as u32, &mut st as *mut u32 as u32, 0); } }
 pub fn write(fd: u32, b: &[u8]) { unsafe { ferrix_syscall3(4, fd, b.as_ptr() as u32, b.len() as u32); } }
 /// `path` precisa terminar em 0.
 pub fn open(path: &[u8], flags: u32) -> i32 { unsafe { ferrix_syscall3(5, path.as_ptr() as u32, flags, 0) } }

@@ -1,0 +1,11 @@
+[package]
+name = "j2me-fe"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "j2me"
+path = "src/main.rs"
+
+[dependencies]
+j2me = { path = ".." }

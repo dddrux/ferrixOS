@@ -45,6 +45,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-j2me"
+version = "0.1.0"
+dependencies = [
+ "libferrix",
+]
+
+[[package]]
 name = "app-notas"
 version = "0.1.0"
 dependencies = [
@@ -118,6 +125,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "j2me"
+version = "0.1.0"
+
+[[package]]
+name = "j2me-fe"
+version = "0.1.0"
+dependencies = [
+ "j2me",
+]
+
+[[package]]
 name = "kcore"
 version = "0.1.0"
 
@@ -182,6 +200,7 @@ dependencies = [
  "app-fotos",
  "app-gba",
  "app-instalador",
+ "app-j2me",
  "app-notas",
  "app-terminal",
  "libferrix",

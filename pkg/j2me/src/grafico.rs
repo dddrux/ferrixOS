@@ -1,0 +1,161 @@
+//! Rasterizador em software do lcdui: buffer ARGB 0xAARRGGBB, clip, translate, linhas, retangulos, arcos, triangulos, texto e imagens.
+//! Logica pura (sem VM): testavel no PC. Coordenadas das funcoes `*_` ja estao em pixels do buffer (o chamador soma o translate).
+use crate::fonte::{Fonte, GRANDE, MEDIA, PEQUENA};
+use alloc::vec::Vec;
+
+pub const HCENTER: i32 = 1; pub const VCENTER: i32 = 2; pub const LEFT: i32 = 4; pub const RIGHT: i32 = 8;
+pub const TOP: i32 = 16; pub const BOTTOM: i32 = 32; pub const BASELINE: i32 = 64;
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Img { pub w: i32, pub h: i32, pub px: Vec<u32>, pub mutavel: bool }
+impl Img {
+    pub fn nova(w: i32, h: i32, cor: u32) -> Img { Img { w, h, px: alloc::vec![cor; (w.max(0) as usize) * (h.max(0) as usize)], mutavel: true } }
+    pub fn pega(&self, x: i32, y: i32) -> u32 { if x < 0 || y < 0 || x >= self.w || y >= self.h { 0 } else { self.px[(y * self.w + x) as usize] } }
+}
+
+/// Estado de um objeto `Graphics`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gfx { pub alvo: usize /* 0 = tela, n = imagem n-1 */, pub cor: u32, pub tx: i32, pub ty: i32, pub clip: (i32, i32, i32, i32) /* x, y, w, h (sem translate) */, pub fonte: usize, pub pontilhado: bool }
+impl Gfx {
+    pub fn novo(alvo: usize, w: i32, h: i32) -> Gfx { Gfx { alvo, cor: 0xFF000000, tx: 0, ty: 0, clip: (0, 0, w, h), fonte: 1, pontilhado: false } }
+    pub fn reiniciar(&mut self, w: i32, h: i32) { *self = Gfx { alvo: self.alvo, ..Gfx::novo(self.alvo, w, h) } }
+}
+pub fn fonte(i: usize) -> &'static Fonte { match i { 0 => &PEQUENA, 2 => &GRANDE, _ => &MEDIA } }
+pub fn largura_texto(f: usize, n: usize) -> i32 { fonte(f).w * n as i32 }
+
+fn mistura(dst: u32, src: u32) -> u32 {
+    let a = src >> 24;
+    if a == 255 { return src } if a == 0 { return dst }
+    let m = |s: u32, d: u32| (s * a + d * (255 - a)) / 255;
+    0xFF00_0000 | m((src >> 16) & 255, (dst >> 16) & 255) << 16 | m((src >> 8) & 255, (dst >> 8) & 255) << 8 | m(src & 255, dst & 255)
+}
+/// Escreve um pixel respeitando o clip (em coordenadas do buffer) e o tamanho do buffer.
+fn put(img: &mut Img, g: &Gfx, x: i32, y: i32, c: u32) {
+    let (cx, cy, cw, ch) = g.clip; let (cx, cy) = (cx + g.tx, cy + g.ty);
+    if x < cx || y < cy || x >= cx + cw || y >= cy + ch || x < 0 || y < 0 || x >= img.w || y >= img.h { return }
+    let i = (y * img.w + x) as usize; img.px[i] = mistura(img.px[i], c);
+}
+fn cor(g: &Gfx) -> u32 { g.cor | 0xFF00_0000 }
+
+pub fn fill_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32) {
+    if w <= 0 || h <= 0 { return }
+    let (x, y) = (x + g.tx, y + g.ty); let (cx, cy, cw, ch) = g.clip;
+    let x0 = x.max(cx + g.tx).max(0); let y0 = y.max(cy + g.ty).max(0);
+    let x1 = (x + w).min(cx + g.tx + cw).min(img.w); let y1 = (y + h).min(cy + g.ty + ch).min(img.h);
+    let c = cor(g);
+    for yy in y0..y1 { for xx in x0..x1 { img.px[(yy * img.w + xx) as usize] = c } }
+}
+pub fn draw_line(img: &mut Img, g: &Gfx, x0: i32, y0: i32, x1: i32, y1: i32) {
+    let (mut x, mut y) = (x0 + g.tx, y0 + g.ty); let (xe, ye) = (x1 + g.tx, y1 + g.ty);
+    let (dx, dy) = ((xe - x).abs(), -(ye - y).abs()); let (sx, sy) = (if x < xe { 1 } else { -1 }, if y < ye { 1 } else { -1 });
+    let mut err = dx + dy; let c = cor(g); let mut n = 0;
+    loop {
+        if !g.pontilhado || n % 2 == 0 { put(img, g, x, y, c) } n += 1;
+        if x == xe && y == ye { break }
+        let e2 = 2 * err;
+        if e2 >= dy { err += dy; x += sx } if e2 <= dx { err += dx; y += sy }
+    }
+}
+/// MIDP: drawRect desenha (w+1) x (h+1) pixels.
+pub fn draw_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32) {
+    if w < 0 || h < 0 { return }
+    draw_line(img, g, x, y, x + w, y); draw_line(img, g, x, y + h, x + w, y + h);
+    if h > 1 { draw_line(img, g, x, y + 1, x, y + h - 1); draw_line(img, g, x + w, y + 1, x + w, y + h - 1); }
+}
+/// Pixel (px,py) esta dentro da elipse inscrita em (x,y,w,h) e no setor [ini, ini+arco] (graus, anti-horario a partir das 3h)?
+fn no_setor(x: i32, y: i32, w: i32, h: i32, ini: i32, arco: i32, px: i32, py: i32) -> bool {
+    let (a, b) = (w as f32 / 2.0, h as f32 / 2.0); if a <= 0.0 || b <= 0.0 { return false }
+    let (dx, dy) = (px as f32 + 0.5 - (x as f32 + a), (y as f32 + b) - (py as f32 + 0.5));
+    if (dx / a) * (dx / a) + (dy / b) * (dy / b) > 1.0 { return false }
+    if arco.abs() >= 360 { return true }
+    let ang = libm_atan2(dy / b, dx / a).to_degrees(); let ang = if ang < 0.0 { ang + 360.0 } else { ang };
+    let (i, f) = if arco >= 0 { (ini, ini + arco) } else { (ini + arco, ini) };
+    let d = ang - i.rem_euclid(360) as f32; let rel = ((d % 360.0) + 360.0) % 360.0;
+    rel <= (f - i) as f32
+}
+pub fn fill_arc(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, ini: i32, arco: i32) {
+    if w <= 0 || h <= 0 { return }
+    for py in y..y + h { for px in x..x + w { if no_setor(x, y, w, h, ini, arco, px, py) { put(img, g, px + g.tx, py + g.ty, cor(g)) } } }
+}
+pub fn draw_arc(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, ini: i32, arco: i32) {
+    if w < 0 || h < 0 { return }
+    let (a, b) = (w as f32 / 2.0, h as f32 / 2.0); let (cx, cy) = (x as f32 + a, y as f32 + b);
+    let passos = ((w + h).max(8) * 2) as i32; let mut ant: Option<(i32, i32)> = None;
+    for k in 0..=passos {
+        let t = (ini as f32 + arco as f32 * k as f32 / passos as f32).to_radians();
+        let p = ((cx + a * libm_cos(t) + 0.0) as i32, (cy - b * libm_sin(t)) as i32);
+        if let Some(q) = ant { draw_line(img, g, q.0, q.1, p.0, p.1) } else { put(img, g, p.0 + g.tx, p.1 + g.ty, cor(g)) }
+        ant = Some(p);
+    }
+}
+pub fn fill_round_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32) {
+    let (aw, ah) = (aw.min(w).max(0), ah.min(h).max(0)); let (rx, ry) = (aw / 2, ah / 2);
+    fill_rect(img, g, x + rx, y, w - 2 * rx, h); fill_rect(img, g, x, y + ry, rx, h - 2 * ry); fill_rect(img, g, x + w - rx, y + ry, rx, h - 2 * ry);
+    for (cx, cy, ini) in [(x, y, 90), (x + w - aw, y, 0), (x, y + h - ah, 180), (x + w - aw, y + h - ah, 270)] { fill_arc(img, g, cx, cy, aw, ah, ini, 90) }
+}
+pub fn draw_round_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, aw: i32, ah: i32) {
+    let (aw, ah) = (aw.min(w).max(0), ah.min(h).max(0)); let (rx, ry) = (aw / 2, ah / 2);
+    draw_line(img, g, x + rx, y, x + w - rx, y); draw_line(img, g, x + rx, y + h, x + w - rx, y + h);
+    draw_line(img, g, x, y + ry, x, y + h - ry); draw_line(img, g, x + w, y + ry, x + w, y + h - ry);
+    for (cx, cy, ini) in [(x, y, 90), (x + w - aw, y, 0), (x, y + h - ah, 180), (x + w - aw, y + h - ah, 270)] { draw_arc(img, g, cx, cy, aw, ah, ini, 90) }
+}
+pub fn fill_triangle(img: &mut Img, g: &Gfx, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32) {
+    let (minx, maxx) = (x1.min(x2).min(x3), x1.max(x2).max(x3)); let (miny, maxy) = (y1.min(y2).min(y3), y1.max(y2).max(y3));
+    let ar = (x2 - x1) as i64 * (y3 - y1) as i64 - (x3 - x1) as i64 * (y2 - y1) as i64; if ar == 0 { return }
+    for y in miny..=maxy { for x in minx..=maxx {
+        let e = |ax: i32, ay: i32, bx: i32, by: i32| (bx - ax) as i64 * (y - ay) as i64 - (by - ay) as i64 * (x - ax) as i64;
+        let (w0, w1, w2) = (e(x2, y2, x3, y3), e(x3, y3, x1, y1), e(x1, y1, x2, y2));
+        if (ar > 0 && w0 >= 0 && w1 >= 0 && w2 >= 0) || (ar < 0 && w0 <= 0 && w1 <= 0 && w2 <= 0) { put(img, g, x + g.tx, y + g.ty, cor(g)) }
+    } }
+}
+/// Posicao do canto superior esquerdo para um retangulo `w x h` ancorado em (x, y).
+pub fn ancorar(x: i32, y: i32, w: i32, h: i32, anc: i32, base: i32) -> (i32, i32) {
+    let ax = if anc & HCENTER != 0 { x - w / 2 } else if anc & RIGHT != 0 { x - w } else { x };
+    let ay = if anc & VCENTER != 0 { y - h / 2 } else if anc & BOTTOM != 0 { y - h } else if anc & BASELINE != 0 { y - base } else { y };
+    (ax, ay)
+}
+pub fn draw_texto(img: &mut Img, g: &Gfx, s: &[u16], x: i32, y: i32, anc: i32) {
+    let f = fonte(g.fonte); let (mut px, py) = ancorar(x, y, f.w * s.len() as i32, f.h, anc, f.base); px += g.tx; let py = py + g.ty;
+    for &c in s {
+        let gl = f.glifo(c as u32);
+        for (ry, &linha) in gl.iter().enumerate() { if linha == 0 { continue }
+            for rx in 0..f.w { if linha >> (15 - rx) & 1 != 0 { put(img, g, px + rx, py + ry as i32, cor(g)) } } }
+        px += f.w;
+    }
+}
+/// Copia a regiao (sx,sy,w,h) de `src` para (dx,dy) com uma das 8 transformacoes do Sprite/MIDP (0 = nenhuma).
+pub fn draw_regiao(img: &mut Img, g: &Gfx, src: &Img, sx: i32, sy: i32, w: i32, h: i32, trans: i32, x: i32, y: i32, anc: i32) {
+    if w <= 0 || h <= 0 || sx < 0 || sy < 0 || sx + w > src.w || sy + h > src.h { return }
+    let gira = matches!(trans, 4 | 5 | 6 | 7); let (dw, dh) = if gira { (h, w) } else { (w, h) };
+    let (ox, oy) = ancorar(x, y, dw, dh, anc, 0); let (ox, oy) = (ox + g.tx, oy + g.ty);
+    for dy in 0..dh { for dx in 0..dw {
+        let (u, v) = match trans { 1 => (dx, h - 1 - dy), 2 => (w - 1 - dx, dy), 3 => (w - 1 - dx, h - 1 - dy), 4 => (dy, dx), 5 => (dy, h - 1 - dx), 6 => (w - 1 - dy, dx), 7 => (w - 1 - dy, h - 1 - dx), _ => (dx, dy) };
+        put(img, g, ox + dx, oy + dy, src.pega(sx + u, sy + v));
+    } }
+}
+/// drawRGB: `dados` com stride `scan`, a partir de `off`; sem alfa os pixels sao opacos.
+pub fn draw_rgb(img: &mut Img, g: &Gfx, dados: &[i32], off: i32, scan: i32, x: i32, y: i32, w: i32, h: i32, alfa: bool) {
+    for j in 0..h { for i in 0..w {
+        let k = off + j * scan + i; let Some(&v) = (if k >= 0 { dados.get(k as usize) } else { None }) else { continue };
+        let c = if alfa { v as u32 } else { v as u32 | 0xFF00_0000 };
+        put(img, g, x + i + g.tx, y + j + g.ty, c);
+    } }
+}
+
+fn fabs(x: f32) -> f32 { if x < 0.0 { -x } else { x } }
+// atan2/sin/cos sem libm (o crate e no_std): aproximacoes com erro < 0,01 rad, de sobra para pixels.
+fn libm_sin(x: f32) -> f32 {
+    let pi = core::f32::consts::PI; let mut t = x % (2.0 * pi); if t > pi { t -= 2.0 * pi } if t < -pi { t += 2.0 * pi }
+    let b = 4.0 / pi; let c = -4.0 / (pi * pi); let y = b * t + c * t * fabs(t);
+    0.225 * (y * fabs(y) - y) + y
+}
+fn libm_cos(x: f32) -> f32 { libm_sin(x + core::f32::consts::FRAC_PI_2) }
+fn libm_atan(z: f32) -> f32 { // |erro| < 0,005 rad em [-1,1]
+    let a = fabs(z); let r = if a <= 1.0 { a * (core::f32::consts::FRAC_PI_4 + 0.273 * (1.0 - a)) } else { let i = 1.0 / a; core::f32::consts::FRAC_PI_2 - i * (core::f32::consts::FRAC_PI_4 + 0.273 * (1.0 - i)) };
+    if z < 0.0 { -r } else { r }
+}
+fn libm_atan2(y: f32, x: f32) -> f32 {
+    let pi = core::f32::consts::PI;
+    if x == 0.0 { return if y > 0.0 { pi / 2.0 } else if y < 0.0 { -pi / 2.0 } else { 0.0 } }
+    let a = libm_atan(y / x); if x > 0.0 { a } else if y >= 0.0 { a + pi } else { a - pi }
+}

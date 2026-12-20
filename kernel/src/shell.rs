@@ -1,5 +1,5 @@
 //! Shell do kernel (ainda sem processos): comandos internos, aspas, `>` e `>>`. Cada TTY tem a sua `Session`.
-use crate::{arch, console, diag, keyboard, klog, mem, pit, rtc, sync::IrqLock, tprint, tprintln, vfs};
+use crate::{arch, console, diag, keyboard, klog, pit, rtc, sync::IrqLock, tprint, tprintln, vfs};
 use alloc::{format, string::{String, ToString}, vec::Vec};
 use core::fmt::Write;
 macro_rules! w { ($($t:tt)*) => {{ let _ = write!($($t)*); }} }
