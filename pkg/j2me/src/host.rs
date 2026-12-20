@@ -17,6 +17,8 @@ pub trait Sis {
     fn dormir(&mut self, ms: u32);
     /// Eventos pendentes de teclado: (codigo Linux, 0 solta / 1 aperta / 2 repete).
     fn teclas(&mut self, saida: &mut Vec<(u16, u8)>);
+    /// Eventos pendentes do mouse/toque em coordenadas do canvas: (0 pressiona / 1 solta / 2 arrasta, x, y). Padrao: sem ponteiro.
+    fn ponteiro(&mut self, _saida: &mut Vec<(u8, i32, i32)>) {}
     /// Mostra um quadro ARGB w x h (o frontend escala e centraliza).
     fn mostrar(&mut self, px: &[u32], w: i32, h: i32);
     /// Tamanho de canvas pedido pelo frontend (janela do rdesk); `None` = nao muda.
@@ -80,7 +82,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
     s.log(&alloc::format!("j2me: {} ({})\n", m.nome, base(jar)));
     if let Err(e) = m.iniciar() { s.log(&alloc::format!("j2me: erro em startApp: {:?}\n", e)); return 1 }
     let (mut codigo, mut ultimo_rms, mut pendente) = (0, s.agora(), false);
-    let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32; let mut esc = Img { w: 0, h: 0, px: Vec::new(), mutavel: true };
+    let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut pt: Vec<(u8, i32, i32)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32; let mut esc = Img { w: 0, h: 0, px: Vec::new(), mutavel: true };
     let (mut atrasou, mut c_emu, mut c_tela, mut t_fps) = (false, 0u32, 0u32, s.agora());
     'laco: loop {
         quadros += 1;
@@ -103,6 +105,11 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
                 match if k == SOFT_ESQ { e } else { d } { Some(i) => m.acionar_comando(cmds[i].0), None => m.tecla_pressionada(k) }
             } else { match estado { 1 => m.tecla_pressionada(k), 2 => m.tecla_repetida(k), _ => m.tecla_solta(k) } };
             if let Err(e) = r { s.log(&alloc::format!("j2me: erro no evento de tecla: {:?}\n", e)); codigo = 1; break 'laco }
+        }
+        pt.clear(); s.ponteiro(&mut pt);
+        for &(k, x, y) in &pt {
+            let r = match k { 0 => m.ponteiro_pressionado(x, y), 1 => m.ponteiro_solto(x, y), _ => m.ponteiro_arrastado(x, y) };
+            if let Err(e) = r { s.log(&alloc::format!("j2me: erro no evento de ponteiro: {:?}\n", e)); codigo = 1; break 'laco }
         }
         let agora = s.agora(); let dt = (agora - t).clamp(1, 200); t = agora;
         if let Err(e) = m.passo(dt, 400_000) { s.log(&alloc::format!("j2me: erro: {:?}\n", e)); codigo = 1; break }

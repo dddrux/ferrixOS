@@ -29,8 +29,7 @@ pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
         ("Canvas", "setFullScreenMode", "(Z)V") | ("Canvas", "showNotify", "()V") | ("Canvas", "hideNotify", "()V") | ("Canvas", "sizeChanged", "(II)V")
         | ("Canvas", "keyPressed", "(I)V") | ("Canvas", "keyReleased", "(I)V") | ("Canvas", "keyRepeated", "(I)V")
         | ("Canvas", "pointerPressed", "(II)V") | ("Canvas", "pointerReleased", "(II)V") | ("Canvas", "pointerDragged", "(II)V") => nop,
-        ("Canvas", "isDoubleBuffered", "()Z") | ("Canvas", "hasRepeatEvents", "()Z") => um,
-        ("Canvas", "hasPointerEvents", "()Z") | ("Canvas", "hasPointerMotionEvents", "()Z") => zero,
+        ("Canvas", "isDoubleBuffered", "()Z") | ("Canvas", "hasRepeatEvents", "()Z") | ("Canvas", "hasPointerEvents", "()Z") | ("Canvas", "hasPointerMotionEvents", "()Z") => um,
         ("Canvas", "getGameAction", "(I)I") => c_acao,
         ("Canvas", "getKeyCode", "(I)I") => c_codigo,
         ("Command", "<init>", "(Ljava/lang/String;II)V") => cmd_init,
