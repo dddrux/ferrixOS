@@ -9,3 +9,8 @@
 - `host.rs`: se um quadro estourou os 16 ms, o seguinte nao e mostrado (a VM continua rodando; nunca dois seguidos = no minimo ~30 imagens/s). Nova `Sis::fps(emu, tela)` chamada 1x/s.
 - `frontend`: grava `/tmp/j2me.fps` (`emu=N render=M`). Medir no 2133: `cat /tmp/j2me.fps` com o jogo aberto. Meta: emu=60. `emu` < 60 = VM/render lentos; `render` < `emu` = pulando video.
 - Testes: 54 ok. Frontend: so type-check. Nao testado no 2133.
+## Parte 3 — escrita na VRAM (frontend)
+- `BUDGET_PX` 420k -> 181.760: em tela cheia o quadro 568x320 vai 1:1 (sem escala, centralizado) em vez de esticado; ~2,3x menos bytes na VRAM lenta do 2133.
+- Em 1:1 so o trecho da linha que mudou (primeiro..ultimo pixel diferente) e escrito.
+- Se ainda < 60: `cat /tmp/j2me.fps` (emu<60 = VM/render lentos; render<emu = video). Para esticar de novo, suba `BUDGET_PX`.
+- So type-check. Nao testado no 2133. Reverter: frontend/src/main.rs.

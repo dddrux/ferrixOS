@@ -55,8 +55,8 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("j2me: erro interno (panic)\n") 
 fn cstr(p: &str) -> Vec<u8> { let mut v = Vec::with_capacity(p.len() + 1); v.extend_from_slice(p.as_bytes()); v.push(0); v }
 
 /// `win`: modo janela (`-w`): o quadro vai para /tmp/j2me.fb ([u32 contador][pixels]) e as teclas vem de /tmp/j2me.keys (256 bytes, 1 = pressionada; byte 0 != 0 = sair).
-const BUDGET_PX: usize = 420_000; // ~852x480 (1,5x do canvas 568x320)
-struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
+const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
+struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
 impl Sis for Fb {
     fn ler(&mut self, caminho: &str) -> Option<Vec<u8>> { unsafe {
         let p = cstr(caminho); let fd = sc(5, p.as_ptr() as u32, 0, 0); if fd < 0 { return None }
@@ -139,6 +139,7 @@ impl Sis for Fb {
         let (dw, dh) = if self.sw * h <= self.sh * w { (self.sw, (self.sw * h / w).max(1)) } else { ((self.sh * w / h).max(1), self.sh) }; // maior area com a proporcao do canvas (568x320 ~ 16:9; 320x240 = 4:3)
         // limite de pixels escritos na memoria de video por quadro (no 2133 a VRAM e lenta: 1280x720 = 3,7 MB/quadro nao chega a 60 fps); acima disso reduz mantendo a proporcao, centralizado
         let (mut dw, mut dh) = (dw, dh); if dw * dh > BUDGET_PX { let mut k = 1000usize; while k > 100 && (dw * k / 1000) * (dh * k / 1000) > BUDGET_PX { k -= 10 } dw = (dw * k / 1000).max(1); dh = (dh * k / 1000).max(1) }
+        if w * h <= BUDGET_PX && dw * dh > w * h * 7 / 10 && w <= self.sw && h <= self.sh { dw = w; dh = h } // sem escala (copia direta)
         let (ox, oy) = ((self.sw - dw) / 2, (self.sh - dh) / 2); self.dest = (ox, oy, dw, dh); self.cdim = (w, h);
         // tabela de colunas e linha de trabalho ficam em cache (so refaz se a largura de origem/destino mudar)
         let novo = self.xkey != (dw, w);
@@ -151,14 +152,20 @@ impl Sis for Fb {
             let y = dy * h / dh;
             if y != ult {
                 let src = &px[y * w..y * w + w];
-                mud = forcar || src != &self.ant[y * w..y * w + w];
+                let old = &self.ant[y * w..y * w + w];
+                mud = forcar || src != old;
+                if mud && !forcar { let i0 = src.iter().zip(old).position(|(a, b)| a != b).unwrap_or(0); let i1 = w - src.iter().rev().zip(old.iter().rev()).position(|(a, b)| a != b).unwrap_or(0); self.sp = (i0, i1) }
                 if mud {
                     if dw == w { self.linha.copy_from_slice(src) } else { for (d, &m) in self.linha.iter_mut().zip(self.xmap.iter()) { *d = unsafe { *src.get_unchecked(m as usize) } } }
                     self.ant[y * w..y * w + w].copy_from_slice(src);
                 }
                 ult = y
             }
-            if mud { unsafe { core::ptr::copy_nonoverlapping(self.linha.as_ptr(), self.ptr.add((oy + dy) * self.pitch + ox * 4) as *mut u32, dw) } }
+            if mud { unsafe {
+                // 1:1: escreve so o trecho que mudou na linha (a linha anterior ja foi atualizada em `ant`, entao usa o span guardado)
+                let (i0, i1) = if dw == w && !forcar { (self.sp.0, self.sp.1) } else { (0, dw) };
+                if i1 > i0 { core::ptr::copy_nonoverlapping(self.linha.as_ptr().add(i0), self.ptr.add((oy + dy) * self.pitch + (ox + i0) * 4) as *mut u32, i1 - i0) }
+            } }
         }
     }
     fn tamanho(&mut self) -> Option<(i32, i32)> {
@@ -207,7 +214,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
         // o rdesk cria /tmp/j2me.fb e /tmp/j2me.keys antes de iniciar
         let (out, inp) = (sc(5, b"/tmp/j2me.fb\0".as_ptr() as u32, 1, 0), sc(5, b"/tmp/j2me.keys\0".as_ptr() as u32, 0, 0));
         if out < 0 || inp < 0 { die("j2me: sem os arquivos da janela\n") }
-        let mut fb = Fb { ptr: core::ptr::null_mut(), sw: 0, sh: 0, pitch: 0, ev: -1, buf: [0; 256], win: true, out, inp, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me: -1, mx: 0, my: 0, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
+        let mut fb = Fb { ptr: core::ptr::null_mut(), sw: 0, sh: 0, pitch: 0, ev: -1, buf: [0; 256], win: true, out, inp, prev: [0; 256], cont: 0, tam: (0, 0), sp: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me: -1, mx: 0, my: 0, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
         quit(host::executar(&mut fb, &jar, indice, w, h) as u32)
     }
     let fd = sc(5, b"/dev/fb0\0".as_ptr() as u32, 2, 0); if fd < 0 { die("j2me: sem /dev/fb0\n") }
@@ -219,7 +226,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     core::ptr::write_bytes(m as usize as *mut u8, 0, pitch * sh);
     let ev = sc(5, b"/dev/input/event0\0".as_ptr() as u32, 0x800, 0); // O_NONBLOCK
     let me = sc(5, b"/dev/input/event1\0".as_ptr() as u32, 0x800, 0); // mouse/touchpad (absoluto no QEMU, relativo no 2133)
-    let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
+    let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), sp: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
     let c = host::executar(&mut fb, &jar, indice, w, h);
     core::ptr::write_bytes(fb.ptr, 0, pitch * sh); sc(6, fd as u32, 0, 0);
     quit(c as u32)
