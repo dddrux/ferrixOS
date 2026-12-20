@@ -69,11 +69,13 @@ impl Aplicativo for JanelaJ2me {
         if self.rodando && !self.buf.is_null() {
             let (aw, ah) = (w, h.saturating_sub(TB)); let (fw, fh) = (self.fw, self.fh);
             let src = unsafe { self.buf.add(3) as *const u32 };
-            if fw * 3 > fh * 4 { // canvas largo (16:9): cabe na maior area 16:9 da janela, sem distorcer
-                let (dw, dh) = if aw * 9 <= ah * 16 { (aw, aw * 9 / 16) } else { (ah * 16 / 9, ah) };
-                t.copiar_esc(x + (aw - dw) / 2, y + TB + (ah - dh) / 2, dw, dh, fw, fh, src);
-            } else { // canvas normal: tamanho real, centralizado
-                t.copiar(x + aw.saturating_sub(fw) / 2, y + TB + ah.saturating_sub(fh) / 2, fw, fh, src);
+            if aw >= 16 && ah >= 16 {
+                if fw * 3 > fh * 4 { // canvas largo (16:9): preenche a janela toda (sem tarjas)
+                    t.copiar_esc(x, y + TB, aw, ah, fw, fh, src);
+                } else { // canvas normal (240x320): escala mantendo a proporcao, no maior tamanho que cabe
+                    let (dw, dh) = if aw * fh <= ah * fw { (aw, (aw * fh / fw).max(1)) } else { ((ah * fw / fh).max(1), ah) };
+                    if (dw, dh) == (fw, fh) { t.copiar(x + (aw - fw) / 2, y + TB + (ah - fh) / 2, fw, fh, src) } else { t.copiar_esc(x + (aw - dw) / 2, y + TB + (ah - dh) / 2, dw, dh, fw, fh, src) }
+                }
             }
         } else if self.msg_n > 0 {
             let mut ly = y + TB + 10;

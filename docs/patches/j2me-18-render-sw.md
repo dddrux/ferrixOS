@@ -15,3 +15,4 @@
 - Se ainda < 60: `cat /tmp/j2me.fps` (emu<60 = VM/render lentos; render<emu = video). Para esticar de novo, suba `BUDGET_PX`.
 - So type-check. Nao testado no 2133. Reverter: frontend/src/main.rs.
 - Tela cheia agora ocupa a tela inteira (sem tarjas; estica um pouco se a tela nao for 16:9). `-1` mantem proporcao/1:1.
+- Janela do rdesk (`app-j2me`): o quadro agora preenche toda a area da janela (canvas largo) ou escala mantendo a proporcao (240x320), em vez de ficar com tarjas. Nao compilado aqui (impl com cfg x86); revisado a mao.
