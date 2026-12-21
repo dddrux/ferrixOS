@@ -82,6 +82,8 @@ unsafe fn audio_enviar(pcm: &[i16]) {
     AUD_ULT = n;
     if n > 0 { let k = (n as usize / 2) & !1; pend.drain(..k); }
 }
+/// SSE2 no render so se o kernel salva o estado SSE por tarefa (/proc/fpu = "sse2"); senao fica no caminho escalar.
+fn detectar_sse2(fb: &mut Fb) { j2me::simd::ativar(fb.ler("/proc/fpu").map_or(false, |b| b.starts_with(b"sse2"))) }
 impl Sis for Fb {
     fn audio(&mut self, pcm: &[i16]) { unsafe { audio_enviar(pcm) } }
     fn ler(&mut self, caminho: &str) -> Option<Vec<u8>> { unsafe {
@@ -188,7 +190,7 @@ impl Sis for Fb {
         // quadro anterior (origem): so reescreve na tela as linhas que mudaram (escrever na memoria de video e o custo maior)
         let forcar = novo || self.ant.len() != w * h;
         if forcar { self.ant.clear(); self.ant.resize(w * h, 0) }
-        let (mut ult, mut mud) = (usize::MAX, true);
+        let (mut ult, mut mud) = (usize::MAX, true); let (mut um_para_um, mut srcl) = (false, px.as_ptr());
         let mut faixas: Vec<(usize, usize)> = Vec::new();
         for dy in 0..dh {
             let y = dy * h / dh;
@@ -199,14 +201,16 @@ impl Sis for Fb {
                 faixas.clear();
                 mud = j2me::video::trechos(src, old, dw, forcar, |a, b| faixas.push((a, b)));
                 if mud {
-                    if dw == w { self.linha.copy_from_slice(src) } else { for (d, &m) in self.linha.iter_mut().zip(self.xmap.iter()) { *d = unsafe { *src.get_unchecked(m as usize) } } }
+                    // escala so as faixas que vao para a VRAM (antes: a linha inteira); 1:1 nao usa a linha de trabalho
+                    if dw != w { for &(a, b) in &faixas { for i in a..b { unsafe { *self.linha.get_unchecked_mut(i) = *src.get_unchecked(*self.xmap.get_unchecked(i) as usize) } } } }
                     self.ant[y * w..y * w + w].copy_from_slice(src);
+                    um_para_um = dw == w; srcl = src.as_ptr();
                 }
                 ult = y
             }
             // linhas repetidas pela escala usam as mesmas faixas
             if mud { for &(a, b) in &faixas { unsafe {
-                core::ptr::copy_nonoverlapping(self.linha.as_ptr().add(a), self.ptr.add((oy + dy) * self.pitch + (ox + a) * 4) as *mut u32, b - a)
+                core::ptr::copy_nonoverlapping(if um_para_um { srcl } else { self.linha.as_ptr() }.add(a), self.ptr.add((oy + dy) * self.pitch + (ox + a) * 4) as *mut u32, b - a)
             } } }
         }
     }
@@ -259,7 +263,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
         // o rdesk cria /tmp/j2me.fb e /tmp/j2me.keys antes de iniciar
         let (out, inp) = (sc(5, b"/tmp/j2me.fb\0".as_ptr() as u32, 1, 0), sc(5, b"/tmp/j2me.keys\0".as_ptr() as u32, 0, 0));
         if out < 0 || inp < 0 { die("j2me: sem os arquivos da janela\n") }
-        let mut fb = Fb { ptr: core::ptr::null_mut(), sw: 0, sh: 0, pitch: 0, ev: -1, buf: [0; 256], win: true, out, inp, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me: -1, mx: 0, my: 0, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
+        let mut fb = Fb { ptr: core::ptr::null_mut(), sw: 0, sh: 0, pitch: 0, ev: -1, buf: [0; 256], win: true, out, inp, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me: -1, mx: 0, my: 0, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) }; detectar_sse2(&mut fb);
         quit(host::executar(&mut fb, &jar, indice, w, h) as u32)
     }
     let fd = sc(5, b"/dev/fb0\0".as_ptr() as u32, 2, 0); if fd < 0 { die("j2me: sem /dev/fb0\n") }
@@ -282,7 +286,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     core::ptr::write_bytes(m as usize as *mut u8, 0, pitch * sh);
     let ev = sc(5, b"/dev/input/event0\0".as_ptr() as u32, 0x800, 0); // O_NONBLOCK
     let me = sc(5, b"/dev/input/event1\0".as_ptr() as u32, 0x800, 0); // mouse/touchpad (absoluto no QEMU, relativo no 2133)
-    let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
+    let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) }; detectar_sse2(&mut fb);
     let c = host::executar(&mut fb, &jar, indice, w, h);
     core::ptr::write_bytes(fb.ptr, 0, pitch * sh); if orig.0 != 0 { sc(54, fd as u32, 0x46F1, orig.0 | (orig.1 << 16)); } sc(6, fd as u32, 0, 0);
     quit(c as u32)

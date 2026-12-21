@@ -26,6 +26,7 @@ pub struct Task {
 struct Sched { tasks: Vec<Box<Task>>, cur: *mut Task, next: u32 }
 static mut SCHED: Sched = Sched { tasks: Vec::new(), cur: core::ptr::null_mut(), next: 1 };
 fn s() -> &'static mut Sched { unsafe { &mut *addr_of_mut!(SCHED) } }
+pub fn exists(tid: u32) -> bool { s().tasks.iter().any(|t| t.tid == tid) }
 pub fn cur() -> &'static mut Task { unsafe { &mut *s().cur } }
 fn irqs_off<R>(f: impl FnOnce() -> R) -> R { let w = arch::irq_save(); let r = f(); arch::irq_restore(w); r }
 
@@ -145,6 +146,7 @@ pub fn schedule() {
                     if (*next).ktop != 0 { gdt::set_kernel_stack((*next).ktop) }
                     gdt::set_tls((*next).tls);
                     crate::paging::switch((*next).aspace.as_ref().map(|a| a.get().pd));
+                    crate::fpu::switching_to((*next).tid);
                     switch_to(&mut (*me).esp, (*next).esp);
                 }
             }

@@ -8,7 +8,7 @@ pub fn trechos(nova: &[u32], velha: &[u32], dw: usize, forcar: bool, mut escreve
     let mut fechar = |ini: &mut Option<usize>, fim: usize| if let Some(i) = ini.take() { escrever((i * dw + w - 1) / w, (fim * dw + w - 1) / w) };
     for (t, (n, v)) in nova.chunks(16).zip(velha.chunks(16)).enumerate() {
         // XOR acumulado: o memcmp do compiler_builtins compara byte a byte
-        if forcar || n.iter().zip(v).fold(0, |a, (x, y)| a | (x ^ y)) != 0 { ini.get_or_insert(t * 16); mudou = true } else { fechar(&mut ini, t * 16) }
+        if forcar || !crate::simd::iguais16(n, v) { ini.get_or_insert(t * 16); mudou = true } else { fechar(&mut ini, t * 16) }
     }
     fechar(&mut ini, w);
     mudou

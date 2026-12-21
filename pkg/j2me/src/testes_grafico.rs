@@ -52,3 +52,16 @@ fn imagens_e_transformacoes() {
     let (mut f, _) = g(2, 2); draw_regiao(&mut f, &gf, &sa, 0, 0, 1, 1, 0, 0, 0, TOP | LEFT); let c = f.pega(0, 0) & 255; assert!(c >= 126 && c <= 130);
     let (mut r, _) = g(4, 4); draw_rgb(&mut r, &gf, &[0x00112233, 0x00445566], 0, 2, 1, 1, 2, 1, false); assert_eq!((r.pega(1, 1), r.pega(2, 1)), (0xFF112233, 0xFF445566));
 }
+
+#[test]
+fn mistura_swar_igual_a_formula_por_canal() {
+    let velha = |dst: u32, src: u32| { let a = src >> 24; if a == 255 { return src } if a == 0 { return dst }
+        let m = |s: u32, d: u32| { let x = s * a + d * (255 - a); (x + 1 + (x >> 8)) >> 8 };
+        0xFF00_0000 | m((src >> 16) & 255, (dst >> 16) & 255) << 16 | m((src >> 8) & 255, (dst >> 8) & 255) << 8 | m(src & 255, dst & 255) };
+    let mut r = 0x1234_5678u32;
+    for a in 0..=255u32 { for _ in 0..400 {
+        r = r.wrapping_mul(1664525).wrapping_add(1013904223); let s = (a << 24) | (r & 0xFFFFFF);
+        r = r.wrapping_mul(1664525).wrapping_add(1013904223); let d = 0xFF00_0000 | (r & 0xFFFFFF);
+        assert_eq!(crate::grafico::mistura(d, s), velha(d, s), "a={a} s={s:x} d={d:x}");
+    } }
+}

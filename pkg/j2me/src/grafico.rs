@@ -23,11 +23,15 @@ impl Gfx {
 pub fn fonte(i: usize) -> &'static Fonte { match i { 0 => &PEQUENA, 2 => &GRANDE, _ => &MEDIA } }
 pub fn largura_texto(f: usize, n: usize) -> i32 { fonte(f).w * n as i32 }
 
-fn mistura(dst: u32, src: u32) -> u32 {
+pub(crate) fn mistura(dst: u32, src: u32) -> u32 {
     let a = src >> 24;
     if a == 255 { return src } if a == 0 { return dst }
-    let m = |s: u32, d: u32| { let x = s * a + d * (255 - a); (x + 1 + (x >> 8)) >> 8 }; // = x / 255, sem divisao (C7 e lento no div)
-    0xFF00_0000 | m((src >> 16) & 255, (dst >> 16) & 255) << 16 | m((src >> 8) & 255, (dst >> 8) & 255) << 8 | m(src & 255, dst & 255)
+    // SWAR: R+B e G em dois registradores de 32 bits (sem divisao; /255 exato por (x+1+(x>>8))>>8 em cada canal de 16 bits)
+    let (ia, rb_s, rb_d) = (255 - a, src & 0x00FF_00FF, dst & 0x00FF_00FF);
+    let (g_s, g_d) = ((src >> 8) & 0xFF, (dst >> 8) & 0xFF);
+    let x = rb_s * a + rb_d * ia; let x = x + 0x0001_0001 + ((x >> 8) & 0x00FF_00FF); let rb = (x >> 8) & 0x00FF_00FF;
+    let y = g_s * a + g_d * ia; let g = (y + 1 + (y >> 8)) >> 8;
+    0xFF00_0000 | rb | (g & 0xFF) << 8
 }
 /// Escreve um pixel respeitando o clip (em coordenadas do buffer) e o tamanho do buffer.
 fn put(img: &mut Img, g: &Gfx, x: i32, y: i32, c: u32) {
@@ -48,7 +52,7 @@ pub fn fill_rect(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32) {
     let x0 = x.max(cx + g.tx).max(0); let y0 = y.max(cy + g.ty).max(0);
     let x1 = (x + w).min(cx + g.tx + cw).min(img.w); let y1 = (y + h).min(cy + g.ty + ch).min(img.h);
     let c = cor(g);
-    if x0 < x1 { for yy in y0..y1 { let o = (yy * img.w) as usize; img.px[o + x0 as usize..o + x1 as usize].fill(c) } }
+    if x0 < x1 { for yy in y0..y1 { let o = (yy * img.w) as usize; crate::simd::preencher(&mut img.px[o + x0 as usize..o + x1 as usize], c) } }
 }
 pub fn draw_line(img: &mut Img, g: &Gfx, x0: i32, y0: i32, x1: i32, y1: i32) {
     let (mut x, mut y) = (x0 + g.tx, y0 + g.ty); let (xe, ye) = (x1 + g.tx, y1 + g.ty);
@@ -184,6 +188,8 @@ pub fn draw_regiao(img: &mut Img, g: &Gfx, src: &Img, sx: i32, sy: i32, w: i32, 
                 if acc >> 24 == 255 { core::ptr::copy_nonoverlapping(sp, d, n); continue }
             }
         } }
+        // trans 0/1 (origem contigua): grupos de 8 pixels (SSE2 se o kernel salva o estado; ver simd.rs)
+        if px_ == 1 { unsafe { crate::simd::linha_sprite(spx.offset(si), d, n) } continue }
         for _ in 0..n { unsafe {
             let c = *spx.offset(si); let a = c >> 24;
             if a == 255 { *d = c } else if a != 0 { *d = mistura(*d, c) }

@@ -5,6 +5,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let jar = std::fs::read(&a[1]).unwrap();
     let n: usize = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(600);
+    if std::env::var("SIMD").is_ok() { j2me::simd::ativar(true) }
     let mut m = Midlet::abrir(jar, None, 0).unwrap(); let (tw, th): (i32, i32) = std::env::var("SIZE").ok().and_then(|s| { let (a, b) = s.split_once('x')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((240, 320)); m.tamanho_tela(tw, th); m.iniciar().unwrap();
     let mut hs = 0xcbf29ce484222325u64; let (mut tp, mut tq) = (0f64, 0f64); let mut pint = 0;
     for i in 0..n {

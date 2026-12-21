@@ -44,7 +44,7 @@ mod mem;
 mod net;
 mod paging;
 mod syscall; mod syscall_ext;
-mod task;
+mod task; mod fpu;
 mod pic;
 mod pit;
 mod selftest;
@@ -100,7 +100,7 @@ pub extern "C" fn kmain() -> ! {
     gdt::init(); idt::init(); pic::init();
     let m = mem::init();
     paging::init(m.heap_start + m.heap_kib * 1024, mem::ram_top());
-    task::init();
+    task::init(); fpu::init();
     pit::init(); keyboard::init();
     arch::sti();
     bios::init();

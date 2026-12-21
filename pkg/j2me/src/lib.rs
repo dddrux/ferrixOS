@@ -4,6 +4,7 @@
 extern crate alloc;
 
 pub mod api;
+pub mod simd;
 pub mod class;
 pub mod compat;
 pub mod dados;

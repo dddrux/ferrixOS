@@ -65,6 +65,7 @@ fn dump(f: &TrapFrame, v: u32) -> ! {
             if user { if !crate::paging::user_fault(va, f.err & 2 != 0) { crate::task::fatal(11, f, "page fault") } }
             else if !crate::paging::kernel_fault(va) { dump(f, 14) }
         }
+        7 => crate::fpu::nm(),
         0x80 => crate::syscall::dispatch(f),
         v @ 0..=31 => { if user { crate::task::fatal(match v { 0 | 16 | 19 => 8, 6 => 4, 3 => 5, _ => 11 }, f, NAMES.get(v as usize).copied().unwrap_or("?")) } else { dump(f, v) } }
         v => {
