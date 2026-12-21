@@ -210,9 +210,10 @@ impl Sis for Fb {
             }
             // linhas repetidas pela escala usam as mesmas faixas
             if mud { for &(a, b) in &faixas { unsafe {
-                core::ptr::copy_nonoverlapping(if um_para_um { srcl } else { self.linha.as_ptr() }.add(a), self.ptr.add((oy + dy) * self.pitch + (ox + a) * 4) as *mut u32, b - a)
+                j2me::simd::copiar_vram(self.ptr.add((oy + dy) * self.pitch + (ox + a) * 4) as *mut u32, if um_para_um { srcl } else { self.linha.as_ptr() }.add(a), b - a)
             } } }
         }
+        j2me::simd::fim_quadro(); // sfence dos stores nao temporais
     }
     fn tamanho(&mut self) -> Option<(i32, i32)> {
         if !self.win { return None }
