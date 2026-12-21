@@ -47,3 +47,5 @@ mod testes;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Erro { Truncado, Invalido, Metodo, Crc, Utf8, Grande, Versao, Magic, Indice }
+#[cfg(test)]
+mod testes_rodar;

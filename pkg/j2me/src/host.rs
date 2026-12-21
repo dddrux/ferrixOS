@@ -69,14 +69,15 @@ pub fn caminho_rms(jar: &str, indice: usize) -> String { alloc::format!("{}.{}.r
 /// Duracao alvo de um quadro (ms): ~60 quadros/s; se a VM demorar mais, nao dorme.
 const QUADRO_MS: i64 = 16;
 /// Jogos que desenham num tamanho fixo (o codigo ignora getWidth/getHeight): (MIDlet-Name, largura, altura).
-const FIXOS: &[(&str, i32, i32)] = &[("LittleBigCity", 320, 240)];
+/// Quarto campo = `girar`: o jogo desenha o quadro ja girado 90 graus horario (espera o celular deitado); o host gira de volta (90 anti-horario) e mapeia o toque.
+const FIXOS: &[(&str, i32, i32, bool)] = &[("Little Big City", 240, 320, true), ("LittleBigCity", 240, 320, true), ("Diamond Rush", 320, 240, false)];
 pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i32 {
     let Some(dados) = s.ler(jar) else { s.log(&alloc::format!("j2me: nao abriu {}\n", jar)); return 1 };
     let jad = s.ler(&alloc::format!("{}.jad", jar.strip_suffix(".jar").unwrap_or(jar))).and_then(|b| String::from_utf8(b).ok());
     let mut m = match Midlet::abrir(dados.clone(), jad.as_deref(), indice) { Ok(m) => m, Err(e) => { s.log(&alloc::format!("j2me: jar invalido ({:?})\n", e)); return 1 } };
     let rms = caminho_rms(jar, indice);
     if let Some(d) = s.ler(&rms) { if m.importar_rms(&d).is_err() { s.log("j2me: RMS salvo ilegivel, ignorado\n") } }
-    let fixo = FIXOS.iter().find(|f| f.0 == m.nome).map(|f| (f.1, f.2));
+    let fx = FIXOS.iter().find(|f| f.0 == m.nome); let fixo = fx.map(|f| (f.1, f.2)); let girar = fx.map_or(false, |f| f.3); let mut rot: Vec<u32> = Vec::new();
     let (w, h) = fixo.or_else(|| s.tamanho()).unwrap_or((w, h)); // janela: ja inicia no tamanho pedido pelo rdesk (jogo de tamanho fixo ignora)
     m.tamanho_tela(w, h);
     s.log(&alloc::format!("j2me: {} ({})\n", m.nome, base(jar)));
@@ -108,6 +109,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         }
         pt.clear(); s.ponteiro(&mut pt);
         for &(k, x, y) in &pt {
+            let (x, y) = if girar { let (cw, ch) = m.tela_dim(); ((cw - 1 - y).clamp(0, cw - 1), x.clamp(0, ch - 1)) } else { (x, y) }; // tela girada -> pixel do canvas
             let r = match k { 0 => m.ponteiro_pressionado(x, y), 1 => m.ponteiro_solto(x, y), _ => m.ponteiro_arrastado(x, y) };
             if let Err(e) = r { s.log(&alloc::format!("j2me: erro no evento de ponteiro: {:?}\n", e)); codigo = 1; break 'laco }
         }
@@ -117,6 +119,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
             // como no GBA: se o quadro anterior estourou o orcamento, nao mostra este (so o passo da VM roda), nunca dois seguidos
             Ok(pintou) => if (pintou || primeiro) && (primeiro || !atrasou) {
                 primeiro = false; c_tela += 1; let (px, tw, th) = m.tela(); let cmds = m.comandos();
+                let (px, tw, th) = if girar { rot.clear(); rot.resize((tw * th) as usize, 0); for yy in 0..tw { for xx in 0..th { rot[(yy * th + xx) as usize] = px[(xx * tw + (tw - 1 - yy)) as usize] } } (&rot[..], th, tw) } else { (px, tw, th) };
                 if cmds.is_empty() { s.mostrar(px, tw, th) } else { esc.w = tw; esc.h = th; esc.px.clear(); esc.px.extend_from_slice(px); barra(&mut esc, &cmds); s.mostrar(&esc.px, tw, th) }
             },
             Err(e) => { s.log(&alloc::format!("j2me: erro em paint: {:?}\n", e)); codigo = 1; break }
@@ -128,7 +131,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         if agora - t_fps >= 1000 { s.fps(c_emu, c_tela); c_emu = 0; c_tela = 0; t_fps = agora }
         if gasto < QUADRO_MS { s.dormir((QUADRO_MS - gasto) as u32) }
     }
-    if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s), ex.: {}\n", m.vm.ignorados.len(), m.vm.ignorados[0])) }
+    if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s): {}\n", m.vm.ignorados.len(), m.vm.ignorados.iter().take(25).cloned().collect::<Vec<_>>().join(" | "))) }
     let _ = m.destruir();
     if m.rms_alterado() || pendente { if !s.gravar(&rms, &m.exportar_rms()) { s.log("j2me: nao gravou o RMS\n") } }
     codigo

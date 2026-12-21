@@ -68,6 +68,7 @@ impl Midlet {
     }
     /// Pixels ARGB atuais da tela e suas dimensoes.
     pub fn tela(&self) -> (&[u32], i32, i32) { (&self.vm.tela.px, self.vm.tela.w, self.vm.tela.h) }
+    pub fn tela_dim(&self) -> (i32, i32) { (self.vm.tela.w, self.vm.tela.h) }
     fn atual_canvas(&self) -> Option<(u32, String)> {
         let d = self.vm.atual; if d == 0 { return None }
         let c = self.vm.cls_de(d);
