@@ -10,7 +10,7 @@ pub use kcore::fbdev::Mode;
 const W0: usize = 80; const H0: usize = 25; const GW: usize = 8; const GH: usize = 16;
 const PAL: [u32; 16] = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
                         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF];
-const WANT: [(u32, u32); 7] = [(1280, 768), (1280, 800), (1024, 768), (1024, 600), (800, 600), (640, 480), (1280, 720)];   // 1280x720: so o QEMU a prefere (ver find_mode)
+const WANT: [(u32, u32); 9] = [(1280, 768), (1280, 800), (1024, 768), (1024, 600), (800, 600), (640, 480), (1280, 720), (400, 300), (320, 240)];   // 1280x720: so o QEMU a prefere (ver find_mode)
 
 struct St { on: bool, m: Mode, scale: usize, ox: usize, oy: usize, w: usize, h: usize, cur: (usize, usize), cur_on: bool, cells: Vec<u16>, wallpaper: Vec<u32>, font: [u8; 256 * GH] }
 static mut ST: St = St { on: false, m: Mode { w: 0, h: 0, bpp: 0, pitch: 0, base: 0 }, scale: 1, ox: 0, oy: 0, w: W0, h: H0, cur: (0, 0), cur_on: true, cells: Vec::new(), wallpaper: Vec::new(), font: [0; 256 * GH] };

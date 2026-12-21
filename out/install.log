@@ -1,9 +1,9 @@
-kernel: 547520 de 585728 bytes (37 KiB livres)
+kernel: 547536 de 585728 bytes (37 KiB livres)
 mkimage: 1009 setores (1 modulo(s) externo(s), 7 item(ns) de dados com 476 KiB), imagem de 4096 KiB
 
 running 35 tests
 ...................................
-test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
 
 
 running 0 tests
