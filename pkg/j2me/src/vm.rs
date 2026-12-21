@@ -126,7 +126,7 @@ fn raiz(v: &Valor, p: &mut Vec<u32>) { if let Valor::R(r) = *v { if r != 0 { p.p
 pub struct Vm {
     fonte: Fonte, pub classes: Vec<Cls>, mapa: BTreeMap<String, usize>, objs: Vec<Option<Obj>>, marcas: Vec<bool>, livres: Vec<u32>,
     pub bytes: usize, pub limite: usize, internadas: BTreeMap<String, u32>, cache_inv: crate::tab::Tab<(usize, usize, usize), (Alvo, usize)>, cache_cls: crate::tab::Tab<usize, usize>, vpool: Vec<Vec<Valor>>, cache_str: crate::tab::Tab<usize, u32>, cache_sub: crate::tab::Tab<(usize, usize), bool>, cache_slot: crate::tab::Tab<(usize, usize, usize), usize>, cache_est: crate::tab::Tab<(usize, usize), (usize, usize)>, frames: Vec<Frame>, falha: Option<VmErro>,
-    pub tracar: bool, pub contagem: BTreeMap<String, u32>, pub saida: String, pub tempo: i64, fios: Vec<Option<Fio>>, ceder: Option<i64>, em_fio: bool, raiz_fio: u32,
+    pub tracar: bool, pub contagem: BTreeMap<String, u32>, pub saida: String, pub tempo: i64, fios: Vec<Option<Fio>>, ceder: Option<i64>, pub em_fio: bool, raiz_fio: u32, pub leituras: u32,
     /// Propriedades do MIDlet (manifesto + JAD) lidas por `getAppProperty`; `raizes` = objetos que o host mantem vivos; flags de `notifyDestroyed/notifyPaused`.
     /// lcdui: tela do host (ARGB), imagens e estados de Graphics, Displayable atual e comandos registrados.
     pub tela: crate::grafico::Img, pub imagens: Vec<crate::grafico::Img>, pub gfx: Vec<crate::grafico::Gfx>, pub atual: u32, pub display: u32, pub gfx_tela: u32, pub sujo: bool, pub ks: (i32, i32), pub comandos: Vec<(u32, u32)>, pub px_imagens: usize,
@@ -143,7 +143,7 @@ pub struct Vm {
 impl Vm {
     pub fn novo(fonte: Fonte) -> Vm {
         let mut vm = Vm { fonte, classes: Vec::new(), mapa: BTreeMap::new(), objs: Vec::new(), marcas: Vec::new(), livres: Vec::new(), bytes: 0, limite: 8 * 1024 * 1024,
-            internadas: BTreeMap::new(), cache_inv: crate::tab::Tab::new(), cache_cls: crate::tab::Tab::new(), vpool: Vec::new(), cache_str: crate::tab::Tab::new(), cache_sub: crate::tab::Tab::new(), cache_slot: crate::tab::Tab::new(), cache_est: crate::tab::Tab::new(), frames: Vec::new(), falha: None, rastro: Vec::new(), ausente: String::new(), ignorados: Vec::new(), capturadas: Vec::new(), tracar: false, contagem: BTreeMap::new(), saida: String::new(), tempo: 0, fios: Vec::new(), ceder: None, em_fio: false, raiz_fio: 0, props: BTreeMap::new(), tela: crate::grafico::Img::nova(240, 320, 0xFF000000), imagens: Vec::new(), gfx: Vec::new(), atual: 0, display: 0, gfx_tela: 0, sujo: false, ks: (0, 0), comandos: Vec::new(), px_imagens: 0, raizes: Vec::new(), destruido: false, pausado: false, c_obj: 0, c_str: 0, c_sb: 0, out_obj: 0, ext: Default::default() };
+            internadas: BTreeMap::new(), cache_inv: crate::tab::Tab::new(), cache_cls: crate::tab::Tab::new(), vpool: Vec::new(), cache_str: crate::tab::Tab::new(), cache_sub: crate::tab::Tab::new(), cache_slot: crate::tab::Tab::new(), cache_est: crate::tab::Tab::new(), frames: Vec::new(), falha: None, rastro: Vec::new(), ausente: String::new(), ignorados: Vec::new(), capturadas: Vec::new(), tracar: false, contagem: BTreeMap::new(), saida: String::new(), tempo: 0, fios: Vec::new(), ceder: None, em_fio: false, leituras: 0, raiz_fio: 0, props: BTreeMap::new(), tela: crate::grafico::Img::nova(240, 320, 0xFF000000), imagens: Vec::new(), gfx: Vec::new(), atual: 0, display: 0, gfx_tela: 0, sujo: false, ks: (0, 0), comandos: Vec::new(), px_imagens: 0, raizes: Vec::new(), destruido: false, pausado: false, c_obj: 0, c_str: 0, c_sb: 0, out_obj: 0, ext: Default::default() };
         for &(n, s) in BUILTIN {
             let super_ = if s.is_empty() { None } else { Some(vm.mapa[s]) };
             let mut padrao = match super_ { Some(i) => vm.classes[i].padrao.clone(), None => Vec::new() };
@@ -435,7 +435,7 @@ impl Vm {
             let Some(mut fio) = self.fios[i].take() else { continue };
             if fio.fim || fio.acorda > self.tempo { self.fios[i] = Some(fio); continue }
             let salvo = core::mem::replace(&mut self.frames, core::mem::take(&mut fio.pilha));
-            self.em_fio = true; self.raiz_fio = fio.obj;
+            self.em_fio = true; self.raiz_fio = fio.obj; self.leituras = 0;
             let mut cur = fio.cur.take().expect("fio sem frame");
             let r = self.fatia(&mut cur, passos);
             self.em_fio = false; self.raiz_fio = 0; self.ceder = None;

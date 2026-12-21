@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=J2ME
+Comment=Executor de jogos Java ME (.jar)
+Exec=rdesk:j2me
+Icon=j2me

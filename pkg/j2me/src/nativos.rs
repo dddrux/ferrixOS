@@ -158,7 +158,13 @@ fn rt_get(vm: &mut Vm, _: &[Valor]) -> Rs { let r = vm.novo_obj("java/lang/Runti
 fn rt_livre(vm: &mut Vm, _: &[Valor]) -> Rs { Ok(Some(Valor::L(vm.limite.saturating_sub(vm.bytes) as i64))) }
 fn rt_total(vm: &mut Vm, _: &[Valor]) -> Rs { Ok(Some(Valor::L(vm.limite as i64))) }
 fn m_max(_: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(a[0].i().max(a[1].i())))) }
-fn agora(vm: &mut Vm, _: &[Valor]) -> Rs { vm.tempo += 1; Ok(Some(Valor::L(vm.tempo))) } // o host pode atualizar `vm.tempo` com o relogio real
+fn agora(vm: &mut Vm, _: &[Valor]) -> Rs {
+    // Fora de fio (startApp etc.) cada leitura avanca 1 ms, senao uma espera ocupada travaria. Dentro de um fio o relogio so anda pelo host (dt real):
+    // antes o +1 por chamada fazia o jogo ver ~22 s por quadro (menu de pause sozinho) e a espera ocupada gastava os 400 mil passos do quadro (lag).
+    // Muitas leituras sem o tempo andar = espera ocupada: o fio cede ate o proximo quadro.
+    if vm.em_fio { vm.leituras += 1; if vm.leituras > 32 { vm.leituras = 0; vm.dormir(1) } } else { vm.tempo += 1 }
+    Ok(Some(Valor::L(vm.tempo)))
+} // o host pode atualizar `vm.tempo` com o relogio real
 fn arraycopy(vm: &mut Vm, a: &[Valor]) -> Rs {
     let (src, sp, dst, dp, n) = (a[0].r(), a[1].i(), a[2].r(), a[3].i(), a[4].i());
     if sp < 0 || dp < 0 || n < 0 || sp as usize + n as usize > vm.alen(src)? || dp as usize + n as usize > vm.alen(dst)? { return Err(Th::Throw("java/lang/ArrayIndexOutOfBoundsException")) }

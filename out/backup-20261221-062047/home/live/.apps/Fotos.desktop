@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Fotos
+Exec=rdesk:fotos
+Icon=image
