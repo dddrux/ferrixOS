@@ -116,7 +116,7 @@ impl Apu {
         for k in 0..4 { if self.cnt_l >> (12 + k) & 1 != 0 && self.c[k].on { l += o[k] } if self.cnt_l >> (8 + k) & 1 != 0 && self.c[k].on { r += o[k] } }
         let (vl, vr) = (((self.cnt_l >> 4) & 7) as i32 + 1, (self.cnt_l & 7) as i32 + 1);
         let pv = match self.cnt_h & 3 { 0 => 1, 1 => 2, _ => 4 };
-        (l * vl * pv * 16 / 4, r * vr * pv * 16 / 4)
+        (l * vl * pv * 32 / 4, r * vr * pv * 32 / 4)
     }
     /// Avanca `cyc` ciclos de CPU gerando amostras.
     pub fn run(&mut self, cyc: u32, io: &[u8]) {
@@ -128,7 +128,7 @@ impl Apu {
             if self.cnt_x & 0x80 != 0 {
                 let (pl, pr) = self.psg(io); l += pl; r += pr;
                 for f in 0..2 {
-                    let s = self.cur[f] as i32 * if (self.cnt_h >> (2 + f)) & 1 != 0 { 64 } else { 32 };
+                    let s = self.cur[f] as i32 * if (self.cnt_h >> (2 + f)) & 1 != 0 { 128 } else { 64 };
                     if self.cnt_h >> (9 + f * 4) & 1 != 0 { l += s }
                     if self.cnt_h >> (8 + f * 4) & 1 != 0 { r += s }
                 }

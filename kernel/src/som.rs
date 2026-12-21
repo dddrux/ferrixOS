@@ -3,7 +3,7 @@ use crate::{hal::KHal, sync::Kcell};
 use hda2133::{audio::Audio, pcm::Format};
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 /// Volume mestre (0..=100) e mudo, por software: escala as amostras em `write` (curva quadratica). Controle: /proc/volume.
-static VOL: AtomicU8 = AtomicU8::new(30); static MUDO: AtomicBool = AtomicBool::new(false);
+static VOL: AtomicU8 = AtomicU8::new(60); static MUDO: AtomicBool = AtomicBool::new(false);
 fn ganho() -> i32 { if MUDO.load(Relaxed) { 0 } else { let v = VOL.load(Relaxed) as i32; v * v * 256 / 10000 } }
 pub fn text() -> alloc::string::String { alloc::format!("vol {}\nmute {}\n", VOL.load(Relaxed), MUDO.load(Relaxed) as u8) }
 /// Pedidos escritos em /proc/volume: set N, up, down, mute, unmute, toggle (uma linha cada).

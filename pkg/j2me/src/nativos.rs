@@ -84,6 +84,7 @@ pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
         ("java/util/Random", "<init>", "()V") => rnd_init,
         ("java/util/Random", "<init>", "(J)V") | ("java/util/Random", "setSeed", "(J)V") => rnd_seed,
         ("java/util/Random", "nextInt", "()I") => rnd_int,
+        ("java/util/Random", "nextInt", "(I)I") => rnd_int_lim,
         ("java/util/Random", "nextLong", "()J") => rnd_long,
         ("java/util/Random", "nextFloat", "()F") => rnd_float,
         ("java/lang/Thread", "<init>", "(Ljava/lang/Runnable;)V") => thr_alvo,
@@ -284,6 +285,12 @@ fn rnd_next(vm: &mut Vm, r: Valor, bits: u32) -> Result<i32, Th> {
     v[0] = Valor::L(s); Ok((s >> (48 - bits)) as i32)
 }
 fn rnd_int(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(rnd_next(vm, a[0], 32)?))) }
+/// nextInt(bound) como no Java 2 (potencia de 2: bits altos; senao rejeicao). bound <= 0 -> IllegalArgumentException.
+fn rnd_int_lim(vm: &mut Vm, a: &[Valor]) -> Rs {
+    let n = a[1].i(); if n <= 0 { return Err(Th::Throw("java/lang/IllegalArgumentException")) }
+    if n & (n - 1) == 0 { return Ok(Some(Valor::I(((n as i64 * rnd_next(vm, a[0], 31)? as i64) >> 31) as i32))) }
+    loop { let bits = rnd_next(vm, a[0], 31)?; let v = bits % n; if bits.wrapping_sub(v).wrapping_add(n - 1) >= 0 { return Ok(Some(Valor::I(v))) } }
+}
 fn rnd_long(vm: &mut Vm, a: &[Valor]) -> Rs { let h = rnd_next(vm, a[0], 32)? as i64; let l = rnd_next(vm, a[0], 32)? as i64; Ok(Some(Valor::L((h << 32).wrapping_add(l)))) }
 fn rnd_float(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::F(rnd_next(vm, a[0], 24)? as f32 / (1u32 << 24) as f32))) }
 

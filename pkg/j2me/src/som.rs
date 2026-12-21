@@ -100,7 +100,7 @@ impl Som {
 impl Pl {
     fn amostra(&mut self) -> i32 {
         match &mut self.fonte {
-            Fonte::Tom { inc, ph, vol, resta } => { if *resta == 0 { self.tocando = false; return 0 } *resta -= 1; *ph = ph.wrapping_add(*inc); (if *ph < 1 << 31 { 6000 } else { -6000 }) * *vol / 100 }
+            Fonte::Tom { inc, ph, vol, resta } => { if *resta == 0 { self.tocando = false; return 0 } *resta -= 1; *ph = ph.wrapping_add(*inc); (if *ph < 1 << 31 { 12000 } else { -12000 }) * *vol / 100 }
             Fonte::Wav { d, rate } => {
                 let i = (self.pos * *rate / RATE) as usize;
                 if i >= d.len() { if self.loops != 1 && !d.is_empty() { if self.loops > 1 { self.loops -= 1 } self.pos = 0; return 0 } self.tocando = false; self.pos = 0; return 0 }
@@ -132,7 +132,7 @@ impl Pl {
             let w = if v.perc && !matches!(v.nota, 35 | 36 | 41 | 43 | 45 | 47 | 48 | 50) { self.ruido ^= self.ruido << 13; self.ruido ^= self.ruido >> 17; self.ruido ^= self.ruido << 5; (self.ruido >> 16) as i32 - 32768 }
                     else { match v.onda { 0 => if p < 32768 { 32767 } else { -32767 }, 1 => if p < 16384 { 32767 } else { -32767 }, _ => (p - 32768).abs() * 2 - 32768 } };
             let w = if v.perc && matches!(v.nota, 35 | 36 | 41 | 43 | 45 | 47 | 48 | 50) { (((v.ph >> 16) as i32 - 32768).abs() * 2 - 32768) } else { w };
-            soma += (w >> 4) * v.vel as i32 / 127 * (v.env >> 4) / 2048 * self.cvol[v.ch as usize] as i32 / 127;
+            soma += (w >> 4) * v.vel as i32 / 127 * (v.env >> 4) / 2048 * self.cvol[v.ch as usize] as i32 / 127 * 3 / 2;
         }
         self.voz.retain(|v| v.env > 40);
         self.pos += 1;

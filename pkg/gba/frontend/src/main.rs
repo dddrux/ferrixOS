@@ -59,14 +59,24 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("gba: erro interno (panic)\n") }
 
 fn open(path: *const u8, flags: u32) -> i32 { unsafe { sc(5, path as u32, flags, 0) } }
 
+unsafe fn som_dbg(path: &[u8], v: [i32; 5]) {
+    let mut s = [0u8; 96]; let mut n = 0usize;
+    for x in v { let mut x = x as i64; if x < 0 { s[n] = b'-'; n += 1; x = -x } let mut d = [0u8; 12]; let mut k = 0; loop { d[k] = b'0' + (x % 10) as u8; k += 1; x /= 10; if x == 0 { break } } while k > 0 { k -= 1; s[n] = d[k]; n += 1 } s[n] = b' '; n += 1 }
+    s[n] = b'\n'; n += 1;
+    let fd = sc(5, path.as_ptr() as u32, 0x241, 0o644); if fd < 0 { return }
+    sc(4, fd as u32, s.as_ptr() as u32, n as u32); sc(6, fd as u32, 0, 0);
+}
 /// Som: PCM s16 estereo 48 kHz em /dev/dsp (nao bloqueia; abre sob demanda, tenta de novo a cada ~1 s se estiver ocupado).
-struct Aud { fd: i32, pend: Vec<i16>, tries: u32 }
+struct Aud { fd: i32, pend: Vec<i16>, tries: u32, tot: u32, ult: i32, n: u32 }
 unsafe fn audio(a: &mut Aud, g: &mut Gba) {
+    a.tot = a.tot.wrapping_add(g.bus.apu.out.len() as u32); a.n += 1;
+    if a.n % 60 == 0 { som_dbg(b"/tmp/som-gba.dbg\0", [a.fd, a.tries as i32, a.ult, (a.tot / 2) as i32, a.pend.len() as i32]) }
     a.pend.extend_from_slice(&g.bus.apu.out); g.bus.apu.out.clear();
     if a.fd < 0 { a.tries += 1; if a.tries % 60 == 1 { a.fd = open(b"/dev/dsp\0".as_ptr(), 1) } if a.fd < 0 { a.pend.clear(); return } }
     if a.pend.len() > 24_000 { let k = a.pend.len() - 12_000; a.pend.drain(..k); } // atrasou: descarta o mais velho
     if a.pend.is_empty() { return }
     let n = sc(4, a.fd as u32, a.pend.as_ptr() as u32, (a.pend.len() * 2) as u32);
+    a.ult = n;
     if n > 0 { let k = (n as usize / 2) & !1; a.pend.drain(..k); }
 }
 
@@ -93,7 +103,7 @@ unsafe fn janela(mut g: Gba, sav: Vec<u8>) -> ! {
     let inp = open(b"/tmp/gba.keys\0".as_ptr(), 0);
     if out < 0 || inp < 0 { die("gba: sem os arquivos da janela\n") }
     let mut px: Vec<u32> = alloc::vec![0; W * H];
-    let mut aud = Aud { fd: -1, pend: Vec::new(), tries: 0 };
+    let mut aud = Aud { fd: -1, pend: Vec::new(), tries: 0, tot: 0, ult: 0, n: 0 };
     let (mut frame, mut due) = (0u32, now());
     loop {
         let mut keys = [0u8; 2];
@@ -164,7 +174,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let mut conv: Vec<u32> = alloc::vec![0; W];
     let (mut keys, mut buf) = (0u16, [0u8; 16 * 16]);
     let (mut frame, mut due) = (0u32, now());
-    let mut aud = Aud { fd: -1, pend: Vec::new(), tries: 0 };
+    let mut aud = Aud { fd: -1, pend: Vec::new(), tries: 0, tot: 0, ult: 0, n: 0 };
     loop {
         if ev >= 0 {
             loop {

@@ -61,14 +61,25 @@ static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com borda
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
 struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
 // Som: PCM s16 estereo 48 kHz em /dev/dsp (nao bloqueia; abre sob demanda, tenta de novo se estiver ocupado).
-static mut AUD_FD: i32 = -1; static mut AUD_TRY: u32 = 0; static mut AUD_PEND: Vec<i16> = Vec::new();
+static mut AUD_FD: i32 = -1; static mut AUD_TRY: u32 = 0; static mut AUD_PEND: Vec<i16> = Vec::new(); static mut AUD_TOT: u32 = 0; static mut AUD_ULT: i32 = 0; static mut AUD_N: u32 = 0;
+unsafe fn som_dbg(path: &[u8], v: [i32; 5]) {
+    let mut s = [0u8; 96]; let mut n = 0usize;
+    for x in v { let mut x = x as i64; if x < 0 { s[n] = b'-'; n += 1; x = -x } let mut d = [0u8; 12]; let mut k = 0; loop { d[k] = b'0' + (x % 10) as u8; k += 1; x /= 10; if x == 0 { break } } while k > 0 { k -= 1; s[n] = d[k]; n += 1 } s[n] = b' '; n += 1 }
+    s[n] = b'\n'; n += 1;
+    let fd = sc(5, path.as_ptr() as u32, 0x241, 0o644); if fd < 0 { return }
+    sc(4, fd as u32, s.as_ptr() as u32, n as u32); sc(6, fd as u32, 0, 0);
+}
+
 unsafe fn audio_enviar(pcm: &[i16]) {
     let pend = &mut *core::ptr::addr_of_mut!(AUD_PEND);
+    AUD_TOT = AUD_TOT.wrapping_add(pcm.len() as u32); AUD_N += 1;
+    if AUD_N % 30 == 1 { som_dbg(b"/tmp/som-j2me.dbg\0", [AUD_FD, AUD_TRY as i32, AUD_ULT, (AUD_TOT / 2) as i32, pend.len() as i32]) }
     pend.extend_from_slice(pcm);
     if AUD_FD < 0 { AUD_TRY += 1; if AUD_TRY % 30 == 1 { AUD_FD = sc(5, b"/dev/dsp\0".as_ptr() as u32, 1, 0) } if AUD_FD < 0 { pend.clear(); return } }
     if pend.len() > 24_000 { let k = pend.len() - 12_000; pend.drain(..k); } // atrasou: descarta o mais velho
     if pend.is_empty() { return }
     let n = sc(4, AUD_FD as u32, pend.as_ptr() as u32, (pend.len() * 2) as u32);
+    AUD_ULT = n;
     if n > 0 { let k = (n as usize / 2) & !1; pend.drain(..k); }
 }
 impl Sis for Fb {
