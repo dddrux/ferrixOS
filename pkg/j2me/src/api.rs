@@ -113,7 +113,7 @@ fn ins(vm: &mut Vm, this: Valor, i: i32, t: &[u16]) -> Rs {
 }
 
 fn floor(x: f64) -> f64 {
-    if !x.is_finite() || x.abs() >= 4.5e15 { return x }
+    if !x.is_finite() || fabs(x) >= 4.5e15 { return x }
     let t = x as i64 as f64; if t > x { t - 1.0 } else { t }
 }
 fn exp(x: f64) -> f64 {
@@ -145,8 +145,10 @@ fn atan2(y: f64, x: f64) -> f64 {
 }
 fn pow(x: f64, y: f64) -> f64 {
     if y == 0.0 { return 1.0 } if x.is_nan() || y.is_nan() { return f64::NAN }
-    if y == floor(y) && y.abs() < 1024.0 { let mut n = y.abs() as u32; let (mut b, mut r) = (x, 1.0); while n > 0 { if n & 1 == 1 { r *= b } b *= b; n >>= 1 } return if y < 0.0 { 1.0 / r } else { r } }
+    if y == floor(y) && fabs(y) < 1024.0 { let mut n = fabs(y) as u32; let (mut b, mut r) = (x, 1.0); while n > 0 { if n & 1 == 1 { r *= b } b *= b; n >>= 1 } return if y < 0.0 { 1.0 / r } else { r } }
     if x < 0.0 { return f64::NAN } if x == 0.0 { return if y > 0.0 { 0.0 } else { f64::INFINITY } }
     exp(y * log(x))
 }
 #[allow(dead_code)] fn _u() { let _ = (sin(0.0), cos(0.0)); }
+
+#[inline] fn fabs(x: f64) -> f64 { f64::from_bits(x.to_bits() & !(1u64 << 63)) }
