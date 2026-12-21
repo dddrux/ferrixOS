@@ -12,6 +12,9 @@ pub fn procurar(cls: &str, nome: &str, desc: &str) -> Option<Nat> {
         ("java/io/ByteArrayInputStream", "<init>", "([B)V") => bai_init,
         ("java/io/ByteArrayInputStream", "<init>", "([BII)V") => bai_init3,
         ("java/io/DataInputStream", "<init>", "(Ljava/io/InputStream;)V") | ("java/io/DataOutputStream", "<init>", "(Ljava/io/OutputStream;)V") => copia_idx,
+        ("java/io/InputStreamReader", "<init>", "(Ljava/io/InputStream;)V") | ("java/io/InputStreamReader", "<init>", "(Ljava/io/InputStream;Ljava/lang/String;)V") => copia_idx,
+        ("java/io/InputStreamReader", "read", "()I") => isr_read,
+        ("java/io/InputStreamReader", "close", "()V") => nada,
         ("java/io/DataInputStream", "readBoolean", "()Z") => r_bool,
         ("java/io/DataInputStream", "readByte", "()B") => r_byte,
         ("java/io/DataInputStream", "readUnsignedByte", "()I") => r_ubyte,
@@ -63,6 +66,25 @@ fn pegar(vm: &mut Vm, this: Valor, n: usize) -> Result<Vec<u8>, Th> {
     let i = idx(vm, this, vm.ext.fluxos.len())?; let (d, p) = &mut vm.ext.fluxos[i];
     if d.len() - *p < n { return Err(EOF) }
     let r = d[*p..*p + n].to_vec(); *p += n; Ok(r)
+}
+fn isr_read(vm: &mut Vm, a: &[Valor]) -> Rs {
+    let i = idx(vm, a[0], vm.ext.fluxos.len())?; let (d, p) = &mut vm.ext.fluxos[i];
+    Ok(Some(Valor::I(utf8_um(d, p))))
+}
+/// Proximo caractere UTF-8 do fluxo (-1 = fim; byte invalido ou fora do BMP vira U+FFFD).
+fn utf8_um(d: &[u8], p: &mut usize) -> i32 {
+    let Some(&b) = d.get(*p) else { return -1 };
+    let n = match b { 0..=0x7F => 1, 0xC2..=0xDF => 2, 0xE0..=0xEF => 3, 0xF0..=0xF4 => 4, _ => 1 };
+    let c = d.get(*p..*p + n).and_then(|s| core::str::from_utf8(s).ok()).and_then(|s| s.chars().next());
+    match c { Some(c) => { *p += n; if (c as u32) <= 0xFFFF { c as i32 } else { 0xFFFD } } None => { *p += 1; 0xFFFD } }
+}
+#[cfg(test)]
+mod testes_isr {
+    #[test]
+    fn le_utf8_ate_o_fim() {
+        let (d, mut p) = ([b'a', 0xC3, 0xA9, 0xFF], 0);
+        assert_eq!([0; 5].map(|_| super::utf8_um(&d, &mut p)), [97, 233, 0xFFFD, -1, -1]);
+    }
 }
 fn r_bool(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I((pegar(vm, a[0], 1)?[0] != 0) as i32))) }
 fn r_byte(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(pegar(vm, a[0], 1)?[0] as i8 as i32))) }

@@ -1,5 +1,5 @@
-//! /usr/bin/j2me: roda um MIDlet (.jar) em tela cheia (Ferrix i686, sem libc). Uso: `j2me [-w] [-t LARGxALT] JOGO.jar [indice]` (-w = dentro da janela do rdesk) (padrao 240x320, indice 0).
-//! Video: /dev/fb0 (32 bpp, tela cheia em 16:9, centralizado); teclado: /dev/input/event0 (setas, Enter/Espaco = fire, 0-9, F1/F2 = softkeys, Esc sai).
+//! /usr/bin/j2me: roda um MIDlet (.jar) em tela cheia (Ferrix i686, sem libc). Uso: `j2me [-w] [-t LARGxALT] JOGO.jar [indice]` (-w = dentro da janela do rdesk) (padrao: canvas 400x300 esticado em 800x600; na janela 240x320; indice 0).
+//! Video: /dev/fb0 (32 bpp, 800x600 preenchida); teclado: /dev/input/event0 (setas, Enter/Espaco = fire, 0-9, F1/F2 = softkeys, Esc sai).
 //! Toda a logica fica em `j2me::host` (testada no PC); aqui so ha syscalls. RMS em `JOGO.jar.N.rms`. Build: `make pkg-j2me`.
 #![no_std]
 #![no_main]
@@ -57,11 +57,9 @@ fn cstr(p: &str) -> Vec<u8> { let mut v = Vec::with_capacity(p.len() + 1); v.ext
 /// `win`: modo janela (`-w`): o quadro vai para /tmp/j2me.fb ([u32 contador][pixels]) e as teclas vem de /tmp/j2me.keys (256 bytes, 1 = pressionada; byte 0 != 0 = sair).
 static mut CURBUF: Vec<u32> = Vec::new();
 static mut NATIVO: bool = false; // -n: nao troca o modo de video
-static mut FULL: bool = false; // -f: estica o jogo na tela toda (antigo padrao; no 2133 grava ~3,7 MB/quadro na VRAM e derruba o FPS)
-const BUDGET_INT: usize = 400_000; // padrao: escala inteira (2x, 3x...) com no maximo ~1,6 MB/quadro na VRAM; LBC 320x240 -> 640x480
 static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com bordas); padrao: preenche a tela
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
-struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
+struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
 // Som: PCM s16 estereo 48 kHz em /dev/dsp (nao bloqueia; abre sob demanda, tenta de novo se estiver ocupado).
 static mut AUD_FD: i32 = -1; static mut AUD_TRY: u32 = 0; static mut AUD_PEND: Vec<i16> = Vec::new(); static mut AUD_TOT: u32 = 0; static mut AUD_ULT: i32 = 0; static mut AUD_N: u32 = 0;
 unsafe fn som_dbg(path: &[u8], v: [i32; 5]) {
@@ -161,7 +159,7 @@ impl Sis for Fb {
             let z = 0u32; unsafe { sc(19, self.out as u32, 0, 0); sc(4, self.out as u32, &z as *const u32 as u32, 4); /* contador 0 = gravando */ sc(19, self.out as u32, 4, 0); sc(4, self.out as u32, hd.as_ptr() as u32, 8); sc(4, self.out as u32, px.as_ptr() as u32, (w * h * 4) as u32); sc(19, self.out as u32, 0, 0); sc(4, self.out as u32, &self.cont as *const u32 as u32, 4); }
             return
         }
-        // tela cheia sempre em 16:9 (vizinho mais proximo)
+        // tela cheia (vizinho mais proximo)
         let (w, h) = (w as usize, h as usize); if w == 0 || h == 0 { return }
         // cursor do mouse: seta desenhada em cima de uma copia do quadro (o jogo e escalado, entao o tamanho acompanha a escala)
         let px: &[u32] = if self.me >= 0 && px.len() >= w * h {
@@ -179,7 +177,8 @@ impl Sis for Fb {
         // area 16:9 (maior possivel na tela); o jogo e esticado para preencher toda ela
         let (dw, dh) = if self.sw * h <= self.sh * w { (self.sw, (self.sw * h / w).max(1)) } else { ((self.sh * w / h).max(1), self.sh) }; // maior area com a proporcao do canvas (568x320 ~ 16:9; 320x240 = 4:3)
         // limite de pixels escritos na memoria de video por quadro (no 2133 a VRAM e lenta: 1280x720 = 3,7 MB/quadro nao chega a 60 fps); acima disso reduz mantendo a proporcao, centralizado
-        let (dw, dh) = if unsafe { UM } { (dw, dh) } else if unsafe { FULL } { (self.sw, self.sh) } else { let mut k = (self.sw / w).min(self.sh / h).max(1); while k > 1 && w * k * h * k > BUDGET_INT { k -= 1 } if k > 1 { (w * k, h * k) } else if (self.sw * h).abs_diff(self.sh * w) * 4 < self.sh * w { (self.sw, self.sh) } else { (dw, dh) } }; // k=1 (ex.: Bounce Tales 568x320): enche a tela, sem tarjas (estica se a proporcao for parecida) // padrao: preenche a tela toda (sem tarjas, leve esticada se a tela nao for 16:9)
+        // padrao: preenche a tela inteira, sem tarjas (-1 mantem a proporcao, para telas com escrita lenta)
+        let (dw, dh) = if unsafe { UM } { (dw, dh) } else { (self.sw, self.sh) };
         let (mut dw, mut dh) = (dw, dh); if unsafe { UM } && dw * dh > BUDGET_PX { let mut k = 1000usize; while k > 100 && (dw * k / 1000) * (dh * k / 1000) > BUDGET_PX { k -= 10 } dw = (dw * k / 1000).max(1); dh = (dh * k / 1000).max(1) }
         if unsafe { UM } && w * h <= BUDGET_PX && dw * dh > w * h * 7 / 10 && w <= self.sw && h <= self.sh { dw = w; dh = h } // sem escala (copia direta)
         let (ox, oy) = ((self.sw - dw) / 2, (self.sh - dh) / 2); self.dest = (ox, oy, dw, dh); self.cdim = (w, h);
@@ -190,26 +189,25 @@ impl Sis for Fb {
         let forcar = novo || self.ant.len() != w * h;
         if forcar { self.ant.clear(); self.ant.resize(w * h, 0) }
         let (mut ult, mut mud) = (usize::MAX, true);
+        let mut faixas: Vec<(usize, usize)> = Vec::new();
         for dy in 0..dh {
             let y = dy * h / dh;
             if y != ult {
                 let src = &px[y * w..y * w + w];
                 let old = &self.ant[y * w..y * w + w];
-                // um passe em u32 (o memcmp do compiler_builtins compara byte a byte: ~700 KB por quadro): acha o 1o e o ultimo pixel diferente
-                let d0 = if forcar { Some(0) } else { src.iter().zip(old).position(|(a, b)| a != b) };
-                mud = d0.is_some();
-                if let (true, Some(i0)) = (mud && !forcar, d0) { let i1 = w - src.iter().rev().zip(old.iter().rev()).position(|(a, b)| a != b).unwrap_or(0); self.sp = (i0, i1) }
+                // so os blocos de 16 px que mudaram vao para a VRAM (j2me::video, testado no PC)
+                faixas.clear();
+                mud = j2me::video::trechos(src, old, dw, forcar, |a, b| faixas.push((a, b)));
                 if mud {
                     if dw == w { self.linha.copy_from_slice(src) } else { for (d, &m) in self.linha.iter_mut().zip(self.xmap.iter()) { *d = unsafe { *src.get_unchecked(m as usize) } } }
                     self.ant[y * w..y * w + w].copy_from_slice(src);
                 }
                 ult = y
             }
-            if mud { unsafe {
-                // 1:1: escreve so o trecho que mudou na linha (a linha anterior ja foi atualizada em `ant`, entao usa o span guardado)
-                let (i0, i1) = if dw == w && !forcar { (self.sp.0, self.sp.1) } else { (0, dw) };
-                if i1 > i0 { core::ptr::copy_nonoverlapping(self.linha.as_ptr().add(i0), self.ptr.add((oy + dy) * self.pitch + (ox + i0) * 4) as *mut u32, i1 - i0) }
-            } }
+            // linhas repetidas pela escala usam as mesmas faixas
+            if mud { for &(a, b) in &faixas { unsafe {
+                core::ptr::copy_nonoverlapping(self.linha.as_ptr().add(a), self.ptr.add((oy + dy) * self.pitch + (ox + a) * 4) as *mut u32, b - a)
+            } } }
         }
     }
     fn tamanho(&mut self) -> Option<(i32, i32)> {
@@ -246,8 +244,9 @@ unsafe fn arg(sp: *const u32, i: usize) -> String {
 unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let argc = *sp as usize; let (mut w, mut h, mut i) = (240i32, 320i32, 1usize);
     let win = argc >= 3 && arg(sp, i) == "-w"; if win { i += 1 }
-    while argc >= i + 2 && (arg(sp, i) == "-1" || arg(sp, i) == "-n" || arg(sp, i) == "-f") { if arg(sp, i) == "-1" { UM = true } else if arg(sp, i) == "-f" { FULL = true } else { NATIVO = true } i += 1 }
-    if !win { w = 568; h = 320 } // tela cheia: canvas 16:9 de verdade (-t sobrescreve)
+    while argc >= i + 2 && (arg(sp, i) == "-1" || arg(sp, i) == "-n" || arg(sp, i) == "-f") { if arg(sp, i) == "-1" { UM = true } else if arg(sp, i) == "-n" { NATIVO = true } // -f: aceito e ignorado (preencher a tela e o padrao)
+        i += 1 }
+    if !win { w = 400; h = 300 } // tela cheia: canvas 4:3, 2x exato em 800x600 (-t sobrescreve)
     if argc >= i + 2 && arg(sp, i) == "-t" {
         let t = arg(sp, i + 1); let mut it = t.split('x');
         match (it.next().and_then(num), it.next().and_then(num)) { (Some(a), Some(b)) if (16..=2048).contains(&a) && (16..=2048).contains(&b) => { w = a as i32; h = b as i32 } _ => die("j2me: use -t LARGxALT (ex.: -t 176x208)\n") }
@@ -260,20 +259,16 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
         // o rdesk cria /tmp/j2me.fb e /tmp/j2me.keys antes de iniciar
         let (out, inp) = (sc(5, b"/tmp/j2me.fb\0".as_ptr() as u32, 1, 0), sc(5, b"/tmp/j2me.keys\0".as_ptr() as u32, 0, 0));
         if out < 0 || inp < 0 { die("j2me: sem os arquivos da janela\n") }
-        let mut fb = Fb { ptr: core::ptr::null_mut(), sw: 0, sh: 0, pitch: 0, ev: -1, buf: [0; 256], win: true, out, inp, prev: [0; 256], cont: 0, tam: (0, 0), sp: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me: -1, mx: 0, my: 0, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
+        let mut fb = Fb { ptr: core::ptr::null_mut(), sw: 0, sh: 0, pitch: 0, ev: -1, buf: [0; 256], win: true, out, inp, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me: -1, mx: 0, my: 0, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
         quit(host::executar(&mut fb, &jar, indice, w, h) as u32)
     }
     let fd = sc(5, b"/dev/fb0\0".as_ptr() as u32, 2, 0); if fd < 0 { die("j2me: sem /dev/fb0\n") }
-    // a VRAM do 2133 aceita so ~65 MB/s de escrita: 1280x720x4 = 3,7 MB/quadro = ~17 fps. Troca para o menor modo >= canvas (o painel estica) e restaura ao sair.
+    // tela cheia sempre em 800x600 (menos pixels por quadro na VRAM lenta do 2133); restaura o modo ao sair. Se o modo falhar, preenche a tela atual.
     let mut orig = (0u32, 0u32);
-    if !NATIVO && !win {
+    if !NATIVO {
         let mut v0 = [0u32; 40];
-        if sc(54, fd as u32, 0x4600, v0.as_mut_ptr() as u32) >= 0 && v0[0] * v0[1] > 320_000 {
-            let mut lm = [(0u32, 0u32); 8]; sc(54, fd as u32, 0x46F2, lm.as_mut_ptr() as u32);
-            let mut best = (0u32, 0u32);
-            for &(mw, mh) in lm.iter() { if mw >= w as u32 && mh >= h as u32 && mw * mh < v0[0] * v0[1] && (best.0 == 0 || mw * mh < best.0 * best.1) { best = (mw, mh) } }
-            if best.0 != 0 && sc(54, fd as u32, 0x46F1, best.0 | (best.1 << 16)) >= 0 { orig = (v0[0], v0[1]) }
-        }
+        if sc(54, fd as u32, 0x4600, v0.as_mut_ptr() as u32) >= 0 && (v0[0], v0[1]) != (800, 600)
+            && sc(54, fd as u32, 0x46F1, 800 | (600 << 16)) >= 0 { orig = (v0[0], v0[1]) }
     }
     let (mut v, mut f) = ([0u32; 40], [0u32; 17]);
     if sc(54, fd as u32, 0x4600, v.as_mut_ptr() as u32) < 0 || sc(54, fd as u32, 0x4602, f.as_mut_ptr() as u32) < 0 { die("j2me: ioctl do fb falhou\n") }
@@ -283,7 +278,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     core::ptr::write_bytes(m as usize as *mut u8, 0, pitch * sh);
     let ev = sc(5, b"/dev/input/event0\0".as_ptr() as u32, 0x800, 0); // O_NONBLOCK
     let me = sc(5, b"/dev/input/event1\0".as_ptr() as u32, 0x800, 0); // mouse/touchpad (absoluto no QEMU, relativo no 2133)
-    let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), sp: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
+    let mut fb = Fb { ptr: m as usize as *mut u8, sw, sh, pitch, ev, buf: [0; 256], win: false, out: -1, inp: -1, prev: [0; 256], cont: 0, tam: (0, 0), xmap: Vec::new(), xkey: (0, 0), linha: Vec::new(), ant: Vec::new(), me, mx: (sw / 2) as i32, my: (sh / 2) as i32, bt: false, pm: (-1, -1), dest: (0, 0, 1, 1), cdim: (1, 1) };
     let c = host::executar(&mut fb, &jar, indice, w, h);
     core::ptr::write_bytes(fb.ptr, 0, pitch * sh); if orig.0 != 0 { sc(54, fd as u32, 0x46F1, orig.0 | (orig.1 << 16)); } sc(6, fd as u32, 0, 0);
     quit(c as u32)

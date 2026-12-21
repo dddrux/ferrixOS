@@ -10,6 +10,7 @@ pub mod dados;
 pub mod fonte;
 pub mod grafico;
 pub mod host;
+pub mod video;
 pub mod inflate;
 pub mod tab;
 pub mod jogo;

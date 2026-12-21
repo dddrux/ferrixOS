@@ -82,7 +82,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("javax/microedition/lcdui/game/Layer", "java/lang/Object"), ("javax/microedition/lcdui/game/Sprite", "javax/microedition/lcdui/game/Layer"), ("javax/microedition/lcdui/game/TiledLayer", "javax/microedition/lcdui/game/Layer"),
     ("javax/microedition/lcdui/game/LayerManager", "java/lang/Object"), ("javax/microedition/lcdui/game/GameCanvas", "javax/microedition/lcdui/Canvas"),
     ("java/io/EOFException", "java/io/IOException"), ("java/io/UTFDataFormatException", "java/io/IOException"), ("java/io/OutputStream", "java/lang/Object"),
-    ("java/lang/Class", "java/lang/Object"), ("java/io/InputStream", "java/lang/Object"),
+    ("java/lang/Class", "java/lang/Object"), ("java/io/InputStream", "java/lang/Object"), ("java/io/InputStreamReader", "java/lang/Object"),
     ("java/io/ByteArrayInputStream", "java/io/InputStream"), ("java/io/DataInputStream", "java/io/InputStream"),
     ("java/io/ByteArrayOutputStream", "java/io/OutputStream"), ("java/io/DataOutputStream", "java/io/OutputStream"), ("javax/microedition/rms/RecordStore", "java/lang/Object"),
     ("javax/microedition/rms/RecordStoreException", "java/lang/Exception"), ("javax/microedition/rms/RecordStoreNotFoundException", "javax/microedition/rms/RecordStoreException"),
@@ -153,7 +153,7 @@ impl Vm {
             if n == "java/lang/Thread" { padrao.push(Valor::R(0)) } // alvo (Runnable)
             match n { "javax/microedition/lcdui/Displayable" => padrao.push(Valor::R(0)), // listener
                 "javax/microedition/lcdui/Command" => padrao.extend([Valor::R(0), Valor::I(0), Valor::I(0)]), // rotulo, tipo, prioridade
-                "java/io/InputStream" | "java/io/OutputStream" | "javax/microedition/rms/RecordStore" => padrao.push(Valor::I(0)), // indice do fluxo / da loja aberta
+                "java/io/InputStream" | "java/io/InputStreamReader" | "java/io/OutputStream" | "javax/microedition/rms/RecordStore" => padrao.push(Valor::I(0)), // indice do fluxo / da loja aberta
                 "javax/microedition/lcdui/Graphics" => padrao.push(Valor::I(0)), // indice em vm.gfx
                 "javax/microedition/media/Player" => { padrao.push(Valor::I(100)); padrao.push(Valor::I(-1)) } // estado (UNREALIZED), id no Som
                 "javax/microedition/media/control/VolumeControl" => { padrao.push(Valor::I(100)); padrao.push(Valor::I(-1)) } // nivel, id do Player
@@ -391,9 +391,11 @@ impl Vm {
     }
 
     fn executar(&mut self, inicio: Frame) -> Result<Option<Valor>, VmErro> {
-        let base = self.frames.len(); let mut cur = inicio;
+        let base = self.frames.len(); let mut cur = inicio; let mut fatias = 0u32; let mut orc = 1usize << 20;
         loop {
-            let mut orc = 1usize << 20; match self.passo(&mut cur, &mut orc) {
+            let r = self.passo(&mut cur, &mut orc);
+            if orc == 0 { self.tempo += 10; fatias += 1; orc = 1 << 20; if fatias > 2000 { self.frames.truncate(base); return Err(VmErro::Fatal("laco sem fim em chamada sincrona")) } }
+            match r {
                 Ok(Fluxo::Normal) => {}
                 Ok(Fluxo::Chamar(nf)) => { let old = core::mem::replace(&mut cur, nf); self.frames.push(old); }
                 Ok(Fluxo::Retornar(v)) => {
