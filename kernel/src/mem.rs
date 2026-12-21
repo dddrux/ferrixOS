@@ -1,8 +1,8 @@
-//! Memoria: mapa E820 (deixado pelo boot em 0x500) -> alocador de quadros + heap global do kernel.
+//! Memoria: mapa do boot (`arch::boot_info`) -> alocador de quadros + heap global do kernel.
 use crate::sync::IrqLock;
 use core::alloc::{GlobalAlloc, Layout};
-use core::ptr::{addr_of_mut, read_unaligned};
-use kcore::{e820::{usable_regions, E820Entry, Region}, frame::FrameAlloc, heap::Heap};
+use core::ptr::addr_of_mut;
+use kcore::{e820::{usable_regions, Region}, frame::FrameAlloc, heap::Heap};
 
 static mut BITMAP: [u32; 32768] = [0; 32768];                  // 4 GiB / 4 KiB / 32 bits = 128 KiB
 static FRAMES: IrqLock<Option<FrameAlloc<'static>>> = IrqLock::new(None);
@@ -23,13 +23,11 @@ unsafe impl GlobalAlloc for KernelAlloc {
 pub struct Info { pub regions: usize, pub ram_kib: u32, pub heap_start: u32, pub heap_kib: u32, pub free_frames: u32 }
 
 pub fn init() -> Info {
-    let n = unsafe { (0x500 as *const u16).read_volatile() as usize }.min(64);
-    let mut entries = [E820Entry::default(); 64];
-    for (i, e) in entries.iter_mut().enumerate().take(n) { *e = unsafe { read_unaligned((0x504 + i * 24) as *const E820Entry) } }
+    let boot = crate::arch::boot_info();
     let mut regs = [Region::default(); 32];
     extern "C" { static __kernel_end: u8; }
     #[allow(unused_unsafe)] let kend = (unsafe { core::ptr::addr_of!(__kernel_end) } as u32 + 0xFFF) & !0xFFF;      // .bss fica a partir de 1 MiB
-    let cnt = usable_regions(&entries[..n], kend.max(0x10_0000), &mut regs);       // so acima do fim do kernel
+    let cnt = usable_regions(boot.mapa(), kend.max(0x10_0000), &mut regs);       // so acima do fim do kernel
     assert!(cnt > 0, "sem memoria util acima de 1 MiB no mapa E820");
     TOP.store(regs[..cnt].iter().map(|r| r.end).max().unwrap(), core::sync::atomic::Ordering::Relaxed);
     let big = *regs[..cnt].iter().max_by_key(|r| r.len()).unwrap();

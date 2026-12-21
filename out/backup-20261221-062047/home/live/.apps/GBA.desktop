@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=GBA
-Comment=Emulador de Game Boy Advance
-Exec=rdesk:gba
-Icon=gba

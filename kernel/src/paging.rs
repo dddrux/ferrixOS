@@ -57,7 +57,7 @@ pub fn init(heap_end: u32, ram_top: u32) {
         m.add(1022).write(addr_of_mut!(KMAP) as u32 | P | W);
         arch::set_cr3(m as u32);
         arch::set_cr0((arch::cr0() | 0x8001_0002) & !0xC);                // PG | WP | MP, sem EM/TS: x87 liberado para o userland
-        unsafe { core::arch::asm!("fninit", options(nomem, nostack)) }
+        crate::arch::fninit()
     }
 }
 

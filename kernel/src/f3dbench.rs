@@ -2,28 +2,7 @@
 //! As rotinas usam os registradores do x87, que pertencem ao userland: IRQ desligada + fnsave/frstor.
 use alloc::vec::Vec;
 use crate::{tprint, tprintln};
-use core::arch::{global_asm, x86::__cpuid};
 use kcore::f3d::r2::{bench, copy_scalar, CopyFn};
-
-macro_rules! copia {
-    ($nome:literal, $store:literal, $fim:literal) => {
-        global_asm!(concat!(".globl ", $nome), concat!($nome, ":"),
-            "pushl %ebp", "pushl %ebx", "pushl %esi", "pushl %edi",
-            "pushfl", "cli", "subl $108, %esp", "fnsave (%esp)",
-            // argumentos a partir de 108 + 4 + 16 + 4 = 132
-            "movl 132(%esp), %edi", "movl 140(%esp), %esi", "movl 152(%esp), %edx", "cld",
-            "2:", "testl %edx, %edx", "jz 6f",
-            "pushl %edi", "pushl %esi", "movl 156(%esp), %ecx", "movl %ecx, %ebx", "shrl $1, %ecx", "jz 4f",
-            "3:", "movq (%esi), %mm0", $store, "addl $8, %esi", "addl $8, %edi", "decl %ecx", "jnz 3b",
-            "4:", "testl $1, %ebx", "jz 5f", "movsl",
-            "5:", "popl %esi", "popl %edi", "addl 136(%esp), %edi", "addl 144(%esp), %esi", "decl %edx", "jmp 2b",
-            "6:", $fim, "emms", "frstor (%esp)", "addl $108, %esp", "popfl",
-            "popl %edi", "popl %esi", "popl %ebx", "popl %ebp", "ret",
-            options(att_syntax));
-    };
-}
-copia!("f3d_copia_mmx", "movq %mm0, (%edi)", "");
-copia!("f3d_copia_sse", "movntq %mm0, (%edi)", "sfence");
 
 type Raw = unsafe extern "C" fn(*mut u32, usize, *const u32, usize, usize, usize);
 extern "C" {
@@ -54,7 +33,7 @@ pub fn cmd(args: &[&str]) {
         ["rapido"] => (320, 240),
         _ => { tprintln!("uso: f3dbench [rapido]   (800x480; rapido = 320x240)"); return }
     };
-    let edx = unsafe { __cpuid(1) }.edx;
+    let edx = crate::arch::cpuid(1).3;
     let (tem_mmx, tem_sse) = (edx & 1 << 23 != 0, edx & 1 << 25 != 0);
     tprintln!("cpuid: MMX {}  SSE {}", if tem_mmx { "sim" } else { "nao" }, if tem_sse { "sim" } else { "nao" });
     let caminhos: [(&str, bool, CopyFn); 3] = [("escalar", true, copy_scalar), ("mmx", tem_mmx, mmx), ("sse", tem_sse, sse)];

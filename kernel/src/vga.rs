@@ -44,7 +44,7 @@ impl Vga {
         let (w, h) = dims();
         if fb::active() { fb::set_cursor(self.row.min(h - 1), self.col.min(w - 1)); return }
         let pos = (self.row * w + self.col).min(w * h - 1) as u16;
-        unsafe { use crate::arch::outb; outb(0x3D4, 0x0F); outb(0x3D5, pos as u8); outb(0x3D4, 0x0E); outb(0x3D5, (pos >> 8) as u8) }
+        crate::arch::vga_cursor_pos(pos as u16)
     }
 }
 impl Vga {
@@ -52,5 +52,5 @@ impl Vga {
     pub fn set_pos(&mut self, row: usize, col: usize) { let (w, h) = dims(); self.row = row.min(h - 1); self.col = col.min(w - 1) }
     pub fn snapshot(&self, out: &mut [u16]) { let (w, h) = dims(); for i in 0..(w * h).min(out.len()) { out[i] = rd(i) } }
     pub fn load(&mut self, src: &[u16], row: usize, col: usize) { let (w, h) = dims(); for i in 0..(w * h).min(src.len()) { wr(i, src[i]) } self.set_pos(row, col) }
-    pub fn show_cursor(&self, on: bool) { if fb::active() { fb::show_cursor(on); return } unsafe { use crate::arch::{inb, outb}; outb(0x3D4, 0x0A); let v = inb(0x3D5); outb(0x3D5, if on { v & !0x20 } else { v | 0x20 }) } }
+    pub fn show_cursor(&self, on: bool) { if fb::active() { fb::show_cursor(on); return } crate::arch::vga_cursor_visivel(on) }
 }

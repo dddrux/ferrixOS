@@ -53,6 +53,7 @@ test-image: KF += qemu-exit
 test-image: $(OUT)/ferrix.img
 
 test:
+	@python3 tools/arqcheck.py
 	@sh tests/run.sh
 
 run: all gba-bin j2me-bin xrandr neofetch cmds

@@ -1,5 +1,4 @@
 //! GDT propria (ring 0/3 planos) + TSS. Seletores: 0x08 codigo K, 0x10 dados K, 0x18 codigo U, 0x20 dados U, 0x28 TSS.
-use core::arch::asm;
 use core::mem::size_of;
 use core::ptr::addr_of;
 
@@ -20,12 +19,7 @@ pub fn init() {
         GDT[5] = (lim & 0xFFFF) | ((tss & 0xFFFFFF) << 16) | (0x89u64 << 40) | (((lim >> 16) & 0xF) << 48) | ((tss >> 24) << 56);
         TSS.esp0 = addr_of!(kstack_top) as u32;
         let p = Ptr { limit: (size_of::<[u64; 9]>() - 1) as u16, base: addr_of!(GDT) as u32 };
-        asm!(
-            "lgdt ({p})", "ljmp $0x08, $2f", "2:",
-            "movw $0x10, %ax", "movw %ax, %ds", "movw %ax, %es", "movw %ax, %fs", "movw %ax, %gs", "movw %ax, %ss",
-            "movw $0x28, %ax", "ltr %ax",
-            p = in(reg) addr_of!(p), out("ax") _, options(att_syntax, nostack)
-        );
+        crate::arch::carrega_gdt(addr_of!(p) as *const u8);
     }
 }
 #[allow(dead_code)]

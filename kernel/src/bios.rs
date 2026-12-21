@@ -2,7 +2,6 @@
 //! E o unico jeito de falar com o pendrive sem driver USB (a BIOS ja o expoe como disco, que e como o boot le o kernel).
 //! Memoria baixa usada (livre depois do boot; o E820 fica em 0x500 e o setor de boot em 0x7C00, intocado):
 //!   0x8000..0x10000 buffer grande (64 setores, ver BIG) | 0x4000..0x6000 buffer de transferencia (16 setores) | 0x6000 codigo do thunk | 0x6800.. controle | pilha real ate 0x6F00.
-use core::arch::global_asm;
 use core::ptr::{copy_nonoverlapping, read_volatile, write_volatile};
 use crate::{arch, pic};
 
@@ -20,98 +19,6 @@ const GDT_T: usize = 0x6840;   // 5 descritores
 const GDT_T_DESC: usize = 0x6868;
 const REGS: usize = 0x6880;    // eax ebx ecx edx esi edi (u32), es (u16) em +24, flags de saida em +28
 
-global_asm!(r#"
-.section .rodata.fxthunk, "a"
-.global fx_thunk_start
-.global fx_thunk_end
-fx_thunk_start:
-.code32
-    pushal
-    pushfl
-    cli
-    movl %esp, 0x6810
-    sgdt 0x6814
-    sidt 0x681C
-    movl %cr0, %eax
-    movl %eax, 0x6834
-    lgdt 0x6868
-    ljmp $0x08, $(0x6000 + (p16 - fx_thunk_start))
-.code16
-p16:
-    movw $0x10, %ax
-    movw %ax, %ds
-    movw %ax, %es
-    movw %ax, %fs
-    movw %ax, %gs
-    movw %ax, %ss
-    movl %cr0, %eax
-    andl $0x7FFFFFFE, %eax
-    movl %eax, %cr0
-    ljmp $0x0000, $(0x6000 + (r16 - fx_thunk_start))
-r16:
-    xorw %ax, %ax
-    movw %ax, %ds
-    movw %ax, %es
-    movw %ax, %fs
-    movw %ax, %gs
-    movw %ax, %ss
-    movw $0x6F00, %sp
-    lidt 0x6824
-    movl 0x6880, %eax                # registradores de entrada (bloco REGS)
-    movl 0x6884, %ebx
-    movl 0x6888, %ecx
-    movl 0x688C, %edx
-    movl 0x6890, %esi
-    movl 0x6894, %edi
-    movw 0x6898, %es
-    sti
-.global fx_int_op
-fx_int_op:
-    int $0x13                        # o numero da interrupcao e trocado em tempo de execucao (int_call)
-    cli
-    pushfw
-    pushl %eax
-    xorw %ax, %ax
-    movw %ax, %ds
-    popl %eax
-    popw 0x689C                      # flags de saida (CF = bit 0)
-    movl %eax, 0x6880                # registradores de saida
-    movl %ebx, 0x6884
-    movl %ecx, 0x6888
-    movl %edx, 0x688C
-    movl %esi, 0x6890
-    movl %edi, 0x6894
-    lgdt 0x6868
-    movl %cr0, %eax
-    orl $1, %eax
-    movl %eax, %cr0
-    ljmpl $0x18, $(0x6000 + (b32 - fx_thunk_start))
-.code32
-b32:
-    movw $0x20, %ax
-    movw %ax, %ds
-    movw %ax, %es
-    movw %ax, %fs
-    movw %ax, %gs
-    movw %ax, %ss
-    movl 0x6834, %eax
-    movl %eax, %cr0
-    lgdt 0x6814
-    lidt 0x681C
-    ljmp $0x08, $(0x6000 + (k32 - fx_thunk_start))
-k32:
-    movw $0x10, %ax
-    movw %ax, %ds
-    movw %ax, %es
-    movw %ax, %fs
-    movw %ax, %gs
-    movw %ax, %ss
-    movl 0x6810, %esp
-    popfl
-    popal
-    ret
-fx_thunk_end:
-"#, options(att_syntax));
 
 extern "C" { static fx_thunk_start: u8; static fx_thunk_end: u8; static fx_int_op: u8; }
 
@@ -212,5 +119,5 @@ pub fn write(drive: u8, lba: u64, buf: &[u8]) -> Result<(), u8> {
     xfer(true, drive, lba, unsafe { core::slice::from_raw_parts_mut(p, buf.len()) })
 }
 /// Drive de boot e tabela de particoes, deixados pelo setor de boot em 0x7C00 (kernel nunca toca essa pagina).
-pub fn boot_drive() -> u8 { unsafe { read_volatile((0x7C00 + 444) as *const u8) } }
+pub fn boot_drive() -> u8 { crate::arch::disco_boot() }
 pub fn boot_sector() -> &'static [u8] { unsafe { core::slice::from_raw_parts(0x7C00 as *const u8, 512) } }

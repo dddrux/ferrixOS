@@ -30,33 +30,6 @@ pub fn exists(tid: u32) -> bool { s().tasks.iter().any(|t| t.tid == tid) }
 pub fn cur() -> &'static mut Task { unsafe { &mut *s().cur } }
 fn irqs_off<R>(f: impl FnOnce() -> R) -> R { let w = arch::irq_save(); let r = f(); arch::irq_restore(w); r }
 
-core::arch::global_asm!(r#"
-.global switch_to
-switch_to:
-    movl 4(%esp), %eax
-    movl 8(%esp), %edx
-    pushl %ebp
-    pushl %ebx
-    pushl %esi
-    pushl %edi
-    movl %esp, (%eax)
-    movl %edx, %esp
-    popl %edi
-    popl %esi
-    popl %ebx
-    popl %ebp
-    ret
-.global ret_from_fork
-ret_from_fork:
-    addl $4, %esp
-    popl %gs
-    popl %fs
-    popl %es
-    popl %ds
-    popal
-    addl $8, %esp
-    iret
-"#, options(att_syntax));
 extern "C" { fn switch_to(old: *mut u32, new: u32); fn ret_from_fork(); }
 
 /// Tarefa 0 = o proprio contexto de boot (shell/tty), que usa a pilha do kernel original.
@@ -137,7 +110,9 @@ pub fn schedule() {
         reap_orphans();
         let me = sc.cur; let n = sc.tasks.len();
         let start = sc.tasks.iter().position(|t| &**t as *const Task == me as *const Task).unwrap_or(0);
-        if let Some(i) = (1..=n).map(|k| (start + k) % n).find(|&i| sc.tasks[i].state == State::Ready && !sc.tasks[i].frozen) {
+        let boost = boost_idx(sc).filter(|&i| &*sc.tasks[i] as *const Task != me as *const Task);
+        if let Some(i) = boost.or_else(|| (1..=n).map(|k| (start + k) % n).find(|&i| sc.tasks[i].state == State::Ready && !sc.tasks[i].frozen)) {
+            if boost == Some(i) { BOOST_TID.store(u32::MAX, core::sync::atomic::Ordering::Relaxed) } // uma vez por despertar
             let next: *mut Task = &mut *sc.tasks[i];
             unsafe {
                 (*next).state = State::Running;
@@ -181,11 +156,27 @@ pub fn freeze(root: u32, on: bool) {
     })
 }
 /// Chamado a cada tick vindo de ring 3 (preempcao a cada 20 ms).
-pub fn tick() { if crate::pit::ticks() % 2 == 0 && s().tasks.len() > 1 { yield_now() } }
+pub fn tick() { if (crate::pit::ticks() % 2 == 0 || boost_pendente()) && s().tasks.len() > 1 { yield_now() } }
 pub fn wait_until(mut cond: impl FnMut() -> bool) { loop { if cond() { return } cur().state = State::Waiting; schedule() } }
 /// Dorme `us` microssegundos (sem arredondar para 10 ms): ate ~12 ms do prazo arma o timer fino (RTC 1024 Hz, erro < ~1 ms); antes disso acorda a cada tick.
+// Prioridade de quem dorme com prazo (ex.: j2me/gba esperando o proximo quadro): ao vencer o prazo passa na frente do rodizio e,
+// via IRQ8 (RTC 1024 Hz) ou tick, preempta quem estiver rodando — antes esperava ate 20 ms (mais que um quadro de 16 ms).
+static BOOST_TID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(u32::MAX);
+static BOOST_DL: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+fn boost_idx(sc: &Sched) -> Option<usize> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let tid = BOOST_TID.load(Relaxed); if tid == u32::MAX { return None }
+    let i = sc.tasks.iter().position(|t| t.tid == tid)?;
+    let t = &sc.tasks[i];
+    if t.state == State::Ready && !t.frozen && (crate::pit::micros() as u32).wrapping_sub(BOOST_DL.load(Relaxed)) as i32 >= 0 { Some(i) } else { None }
+}
+/// Ha um dormente com prazo vencido esperando CPU (e nao e a tarefa atual)?
+pub fn boost_pendente() -> bool { let sc = s(); boost_idx(sc).map_or(false, |i| &*sc.tasks[i] as *const Task != sc.cur as *const Task) }
+/// Chamado pela IRQ8 (timer fino): cede a CPU se o dormente venceu.
+pub fn wake_boost() { if boost_pendente() { yield_now() } }
 pub fn sleep_us(us: u64) {
     let end = crate::pit::micros() + us;
+    BOOST_TID.store(cur().tid, core::sync::atomic::Ordering::Relaxed); BOOST_DL.store(end as u32, core::sync::atomic::Ordering::Relaxed);
     loop {
         let now = crate::pit::micros();
         if now >= end { return }

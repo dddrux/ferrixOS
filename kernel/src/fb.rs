@@ -2,7 +2,7 @@
 //! (CP437 + atributo VGA) para ca e o glifo 8x16 e desenhado no framebuffer, centralizado e com escala inteira.
 //! A fonte vem da propria placa: antes de trocar o modo, le-se o plano 2 da VGA (256 glifos x 32 bytes).
 //! So aceita modos 32 bpp BGRX com LFB acima de 0xC0000000 (la o kernel mapeia MMIO sob demanda, ver paging::kernel_fault).
-use crate::{arch::{inb, outb}, bios::{self, Regs, LOW_BUF}, kprintln};
+use crate::{bios::{self, Regs, LOW_BUF}, kprintln};
 use alloc::{format, string::String, vec, vec::Vec};
 use core::ptr::{read_volatile, write_volatile};
 pub use kcore::fbdev::Mode;
@@ -44,11 +44,11 @@ pub fn wc_for(phys: u32) -> bool {
     let Some(m) = mode() else { return false };
     if phys < m.base || phys - m.base >= vsize() { return false }
     if WC.load(Relaxed) == 0 {
-        let pat = unsafe { core::arch::x86::__cpuid(1) }.edx & (1 << 16) != 0;
+        let pat = crate::arch::cpuid(1).3 & (1 << 16) != 0;
         if pat { unsafe {
             let (lo, hi): (u32, u32);
-            core::arch::asm!("rdmsr", in("ecx") 0x277u32, out("eax") lo, out("edx") hi);
-            core::arch::asm!("wbinvd", "wrmsr", "wbinvd", in("ecx") 0x277u32, in("eax") (lo & !0xFF00) | 0x0100, in("edx") hi);
+            let v = crate::arch::rdmsr(0x277);
+            crate::arch::wbinvd(); crate::arch::wrmsr(0x277, (v & !0xFF00) | 0x0100); crate::arch::wbinvd();
         }}
         WC.store(if pat { 1 } else { 2 }, Relaxed);
     }
@@ -61,7 +61,7 @@ static LAST: AtomicU32 = AtomicU32::new(0);    // micros (32 bits, com wrap) da 
 static PERIOD: AtomicU32 = AtomicU32::new(0);  // periodo medido do quadro em us (0 = ainda nao medido)
 pub fn wait_vsync() {
     if VSYNC.load(Relaxed) == 2 { return }
-    let vb = || (unsafe { crate::arch::inb(0x3DA) } & 8) != 0;
+    let vb = || crate::arch::em_vblank();
     let (last, per) = (LAST.load(Relaxed), PERIOD.load(Relaxed));
     if per != 0 && last != 0 {
         let el = (crate::pit::micros() as u32).wrapping_sub(last); let nxt = per - el % per;
@@ -81,8 +81,8 @@ pub fn wait_vsync() {
 // ---- 2 paginas (QEMU/Bochs VGA): o rx desenha na pagina escondida e troca por Y_OFFSET (instantaneo, sem tearing) ----
 static FLIP: AtomicU8 = AtomicU8::new(0);  // 1 = fb com altura virtual 2*h
 static PAGE: AtomicU8 = AtomicU8::new(0);  // pagina visivel (0 ou 1); o console do kernel desenha nela
-fn dispi(i: u16, v: u16) { unsafe { crate::arch::outw(0x1CE, i); crate::arch::outw(0x1CF, v) } }
-fn dispi_rd(i: u16) -> u16 { unsafe { crate::arch::outw(0x1CE, i); crate::arch::inw(0x1CF) } }
+fn dispi(i: u16, v: u16) { crate::arch::dispi_escreve(i, v) }
+fn dispi_rd(i: u16) -> u16 { crate::arch::dispi_le(i) }
 fn bochs() -> bool { dispi_rd(0) & 0xFFF0 == 0xB0C0 }
 /// Programa o modo m.w x m.h x 32 direto nos registradores Bochs VBE (pitch = w*4, sem depender da lista de modos da BIOS) com 2 paginas se a VRAM der.
 fn dispi_pages(m: &mut Mode) -> bool {
@@ -107,17 +107,7 @@ pub fn info() -> String {
 }
 
 /// Le a fonte 8x16 da VGA (plano 2) enquanto a placa ainda esta em modo texto.
-fn dump_font(font: &mut [u8; 256 * GH]) {
-    unsafe {
-        let rd = |p: u16, i: u8| { outb(p, i); inb(p + 1) };
-        let (s2, s4, g4, g5, g6) = (rd(0x3C4, 2), rd(0x3C4, 4), rd(0x3CE, 4), rd(0x3CE, 5), rd(0x3CE, 6));
-        outb(0x3C4, 2); outb(0x3C5, 0x04); outb(0x3C4, 4); outb(0x3C5, 0x07);
-        outb(0x3CE, 4); outb(0x3CF, 0x02); outb(0x3CE, 5); outb(0x3CF, 0x00); outb(0x3CE, 6); outb(0x3CF, 0x04);
-        for c in 0..256usize { for y in 0..GH { font[c * GH + y] = read_volatile((0xA0000 + c * 32 + y) as *const u8) } }
-        outb(0x3C4, 2); outb(0x3C5, s2); outb(0x3C4, 4); outb(0x3C5, s4);
-        outb(0x3CE, 4); outb(0x3CF, g4); outb(0x3CE, 5); outb(0x3CF, g5); outb(0x3CE, 6); outb(0x3CF, g6);
-    }
-}
+fn dump_font(font: &mut [u8; 256 * GH]) { crate::arch::vga_le_fonte(font) }
 
 fn vbe(ax: u32, bx: u32, cx: u32, di: u32) -> Option<Regs> {
     let mut r = Regs { eax: ax, ebx: bx, ecx: cx, edi: di, ..Default::default() };
@@ -247,7 +237,7 @@ pub fn disable() {
 
 fn row_ptr(y: usize) -> *mut u32 { let s = st(); (s.m.base as usize + (PAGE.load(Relaxed) as usize * s.m.h as usize + y) * s.m.pitch as usize) as *mut u32 }
 /// Preenche por linha com `rep stosd` (antes: 1 `write_volatile` por pixel).
-fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { if w == 0 || crate::accel::fill(x, y, w, h, c) { return } for j in y..y + h { let p = unsafe { row_ptr(j).add(x) }; unsafe { core::arch::asm!("rep stosd", inout("ecx") w => _, inout("edi") p => _, in("eax") c, options(nostack, preserves_flags)) } } }
+fn fill_rect(x: usize, y: usize, w: usize, h: usize, c: u32) { if w == 0 || crate::accel::fill(x, y, w, h, c) { return } for j in y..y + h { let p = unsafe { row_ptr(j).add(x) }; unsafe { crate::arch::enche32(p, c, w) } } }
 /// Retangulo cortado na tela (para o gerenciador de login, `dm`).
 pub fn rect(x: usize, y: usize, w: usize, h: usize, c: u32) {
     let s = st(); if !s.on { return }

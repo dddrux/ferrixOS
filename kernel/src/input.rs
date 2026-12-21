@@ -15,26 +15,6 @@ static VM: AtomicBool = AtomicBool::new(false);   // mouse absoluto (vmmouse) li
 
 // Canal VMware (porta 0x5658) do QEMU: `in eax,dx` com eax=magico, ecx=comando. Em asm porque o LLVM nao deixa usar ebx em asm!.
 // void ferrix_vmport(u32 r[4])  r = eax ebx ecx edx (entra e sai)
-core::arch::global_asm!(r#"
-.text
-.globl ferrix_vmport
-ferrix_vmport:
-    pushl %ebx
-    pushl %esi
-    movl 12(%esp), %esi
-    movl 0(%esi), %eax
-    movl 4(%esi), %ebx
-    movl 8(%esi), %ecx
-    movl 12(%esi), %edx
-    inl (%dx), %eax
-    movl %eax, 0(%esi)
-    movl %ebx, 4(%esi)
-    movl %ecx, 8(%esi)
-    movl %edx, 12(%esi)
-    popl %esi
-    popl %ebx
-    ret
-"#, options(att_syntax));
 extern "C" { fn ferrix_vmport(r: *mut [u32; 4]); }
 const VM_MAGIC: u32 = 0x564D_5868; const VM_DATA: u32 = 39; const VM_STATUS: u32 = 40; const VM_COMMAND: u32 = 41;
 fn vmp(cmd: u32, arg: u32) -> [u32; 4] { let mut r = [VM_MAGIC, arg, cmd, 0x5658]; unsafe { ferrix_vmport(&mut r) } r }

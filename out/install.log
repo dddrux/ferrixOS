@@ -1,5 +1,20 @@
-kernel: 548608 de 585728 bytes (36 KiB livres)
-mkimage: 1011 setores (1 modulo(s) externo(s), 7 item(ns) de dados com 476 KiB), imagem de 4096 KiB
+make: ** Aviso: O arquivo 'Makefile' está com a hora 9002 s adiantada
+warning: unused variable: `lo`
+  --> kernel/src/fb.rs:49:18
+   |
+49 |             let (lo, hi): (u32, u32);
+   |                  ^^ help: if this is intentional, prefix it with an underscore: `_lo`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `hi`
+  --> kernel/src/fb.rs:49:22
+   |
+49 |             let (lo, hi): (u32, u32);
+   |                      ^^ help: if this is intentional, prefix it with an underscore: `_hi`
+
+kernel: 549248 de 585728 bytes (35 KiB livres)
+mkimage: 1012 setores (1 modulo(s) externo(s), 7 item(ns) de dados com 476 KiB), imagem de 4096 KiB
 
 running 35 tests
 ...................................
@@ -21,3 +36,4 @@ out/pkg/version.fpk 20480 bytes
 out/pkg/lsmod.fpk 20480 bytes
 out/pkg/lspci.fpk 20480 bytes
 out/pkg/uname.fpk 20480 bytes
+make: aviso: O relógio está errado. Sua compilação pode ficar incompleta.

@@ -20,6 +20,7 @@ kmodule!(HWPROFILE, Module { name: "hwprofile", kind: Kind::Misc, prio: 1, pci: 
 /// `lshw`: um dispositivo PCI por linha com a situacao de suporte. `lshw -s` = so os SEM driver.
 pub fn lshw(only_missing: bool) {
     crate::tprintln!("perfil: {}", profile().name());
+    for f in kcore::plataforma::faltando(kcore::plataforma::Plataforma::BiosI686) { crate::tprintln!("falta nesta plataforma: {:?}", f) }
     let (mut tot, mut sem) = (0, 0);
     for d in pci::all() {
         // "especifico" = algum modulo interno casa com este dispositivo por vendor:device (classe so conta como generico).

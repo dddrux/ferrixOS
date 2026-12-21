@@ -1,0 +1,6 @@
+# kernel-38 — quem dorme com prazo passa na frente (quadro de jogo) + MHz real
+- Problema: o rodizio cedia a CPU a cada 2 ticks (20 ms) e um processo que acorda de `sleep_us` entrava no fim da fila. Com outro processo pronto (som, rdesk, qualquer laco), o j2me/gba perdia o quadro de 16 ms.
+- `task.rs`: `sleep_us` registra (tid, prazo). Quando o prazo vence e a tarefa esta pronta, `schedule` escolhe ela antes do rodizio (uma vez por despertar). `tick` cede a CPU em qualquer tick (nao so nos pares) se ha dormente vencido; `idt.rs`: a IRQ8 (timer fino 1024 Hz, so ligado enquanto alguem dorme) chama `task::wake_boost` quando interrompe codigo de usuario => preempcao em <= ~1 ms em vez de ate 20 ms. Sem dormente com prazo, nada muda.
+- `pit.rs`/`vfs.rs`: `/proc/cpuinfo` ganha `cpu MHz` = ciclos de TSC entre ticks (media movel, so leitura, sem MSR). Serve para ver se o C7-M esta preso num P-state baixo: `cat /proc/cpuinfo`.
+- **Kernel nao compilado aqui (sem nightly/rust-src); revisado a mao.** Testar no QEMU: `make run`, abrir j2me/gba + um laco (`while true; do :; done` ou o rdesk) e ver o `emu=` em /tmp/j2me.fps.
+- Reverter: task.rs (boost_*, sleep_us, schedule, tick), idt.rs (ramo irq == 8), pit.rs, vfs.rs.

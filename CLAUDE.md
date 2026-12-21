@@ -21,6 +21,7 @@ Responda em português. **Leia `docs/SKILL.md` primeiro** (mega skill: tokens, m
 | bateria completa | `make test 2>&1 \| tail -15` |
 
 ## Mapa em 10 linhas
+- **Um codigo so para todas as plataformas**: nada de copia por maquina. `asm!`/`core::arch` novo vai em `kernel/src/arch/` (`tools/arqcheck.py` cobra); funcao nova entra em `kcore/src/plataforma.rs`.
 - `boot/` setor de boot 512 B · `kernel/src/` kernel (no_std) · `kcore/` lógica pura testável no PC
 - `knet/` pilha de rede · `kwifi/` WPA2 · `drivers/*` HDA, VIA video, tg3, TP-Link wifi
 - `modules/` módulos `.ko` externos · `abi/kapi.rs` ABI kernel↔.ko · `userland/rx.c` GUI/terminal

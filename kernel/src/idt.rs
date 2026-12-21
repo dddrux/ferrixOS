@@ -1,11 +1,8 @@
 //! IDT, stubs de interrupcao (stubs.S) e despacho: excecoes 0..31 e IRQs 32..47.
 use crate::{arch, kprintln};
-use core::arch::{asm, global_asm};
 use core::ptr::addr_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-global_asm!(include_str!("stubs.S"), options(att_syntax));
-global_asm!(".global isr128\nisr128:\n pushl $0\n pushl $128\n jmp isr_common", options(att_syntax));
 extern "C" { static isr_table: [u32; 48]; fn isr128(); }
 
 /// Layout empilhado pelos stubs (do endereco mais baixo para o mais alto). `esp`/`ss` so existem se veio de ring 3.
@@ -29,7 +26,7 @@ pub fn init() {
         for v in 0..48 { set_gate(v, isr_table[v], 0x8E) }
         set_gate(0x80, isr128 as *const () as u32, 0xEE);                  // int 0x80: DPL 3
         let p = Ptr { limit: (256 * 8 - 1) as u16, base: addr_of!(IDT) as u32 };
-        asm!("lidt [{}]", in(reg) addr_of!(p), options(nostack));
+        crate::arch::carrega_idt(addr_of!(p) as *const u8);
     }
 }
 /// Registra a funcao chamada a cada IRQ `irq` (0..15). O EOI e enviado pelo despacho.
@@ -73,7 +70,7 @@ fn dump(f: &TrapFrame, v: u32) -> ! {
             let h = IRQ_HANDLERS[irq].load(Ordering::SeqCst);
             if h != 0 { let func: fn() = unsafe { core::mem::transmute(h as usize) }; func(); }
             crate::pic::eoi(irq as u8);
-            if irq == 0 && user { crate::task::tick() }
+            if irq == 0 && user { crate::task::tick() } else if irq == 8 && user { crate::task::wake_boost() }
         }
     }
 }

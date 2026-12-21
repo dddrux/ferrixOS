@@ -28,3 +28,27 @@ Princípio: driver **específico** (HP 2133) ganha quando o ID casa; senão cai 
 
 ## Estado em 2026-12-19
 Feitos: 64, 65a. Pedidos do usuário e onde estão: hardware genérico → 65b–69 · skill/acumulativo → 64 (`docs/SKILL.md`, `tools/patch.py`) · `.epe` → 64 · USB de discos removíveis → 65b (hoje só EHCI) · Rustcraft → 70 · estabilidade/3D → 71–72 · velocidade/qualidade → 73–74. Próximo: **65d** (HID teclado/mouse USB, OHCI, hubs).
+
+## Parte MP — multiplataforma (um codigo so)
+Regras: (1) sem fork nem copia por maquina: mudanca feita "para o HP 2133" mora no codigo comum e vale para todos;
+(2) so `kernel/src/arch/` e `boot*/` conhecem o processador/firmware; so `drivers/` conhece o chip, sempre com queda para um generico;
+(3) apps e desktop nunca perguntam a plataforma; (4) paridade cobrada por `kcore/src/plataforma.rs`.
+Alvos (suposicao, ajustavel): BIOS i686 (hoje) -> UEFI x86_64 -> aarch64 (Raspberry Pi 4).
+
+| # | Patch | Conteudo | Aceite |
+|---|---|---|---|
+| ✅ MP1 (89) | Fundacao | `arch.rs` vira porta unica (`arch/x86.rs`), tabela de paridade, `tools/arqcheck.py` | compila; `lshw` mostra o que falta |
+| ✅ MP2a (90) | Esvaziar a divida | todo `asm!`/`core::arch` do kernel foi para `arch/x86.rs` e `arch/x86/` | arqcheck com 0; boot no QEMU |
+| ✅ MP2b (91) | Portas de E/S | portas so em `arch/`, nos modulos de hardware do PC e nas pontes `hal`/`kelf` (lista em `tools/arqcheck.py`) | arqcheck cobra |
+| ✅ MP3a (92) | BootInfo | `kcore::bootinfo` (mapa de memoria, disco de boot); `arch::boot_info()` le o que a BIOS deixou | BIOS igual a antes |
+| MP3b | Resto do boot neutro | framebuffer e ACPI no `BootInfo` (junto com o primeiro consumidor, MP5); paginacao atras de `arch` | kernel comum sem endereco fixo de boot |
+| MP4 | 64 bits limpo | `usize`/ponteiros/DMA sem supor 32 bits; `cargo check` x86_64 das crates puras | sem truncamento de endereco |
+| MP5 | UEFI x86_64 | `boot-uefi/`, GOP, `arch/x86_64.rs`, APIC | chega ao shell no QEMU+OVMF |
+| MP6 | Apps iguais | syscalls i386 (`int 0x80`) em modo compativel: os mesmos binarios rodam | desktop e apps no x86_64 |
+| MP7 | Drivers no x86_64 | USB/xHCI, AHCI, HDA, rede (junta com 65d, 66, 67) | tabela sem `Falta` em UefiX86_64, fora Wifi |
+| MP8 | aarch64 | `arch/aarch64.rs`, device tree, userland recompilado do mesmo fonte | shell no QEMU `virt`, depois Pi 4 |
+| MP9 | Wi-Fi | `Phy` real (P17b), comum a todos | conecta no 2133 |
+
+"Todas as funcoes em todos" so e verdade quando a tabela nao tiver `Falta`. Aceleracao de video e teclas Fn
+dependem do chip: nos outros, a funcao existe pelo caminho generico (mais lento). Emuladores com recompilador
+ou codigo x86 precisam de caminho em Rust puro no aarch64.

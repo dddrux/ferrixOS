@@ -150,10 +150,13 @@ pub fn draw_texto(img: &mut Img, g: &Gfx, s: &[u16], x: i32, y: i32, anc: i32) {
     for &ch in s {
         if px + f.w > lx0 && px < lx1 {
             let gl = f.glifo(ch as u32);
+            // colunas visiveis [r0, r1) do glifo; so os bits acesos dentro delas (leading_zeros) em vez de testar cada coluna
+            let (r0, r1) = ((lx0 - px).max(0) as u32, ((lx1 - px).min(f.w)) as u32);
+            let vis = (0xFFFFu32 >> r0) & !(0xFFFFu32 >> r1);
             for (ry, &linha) in gl.iter().enumerate() {
                 let yy = py + ry as i32; if linha == 0 || yy < ly0 || yy >= ly1 { continue }
-                let o = (yy * w) as usize;
-                for rx in 0..f.w { let xx = px + rx; if linha >> (15 - rx) & 1 != 0 && xx >= lx0 && xx < lx1 { img.px[o + xx as usize] = c } }
+                let (o, mut m) = ((yy * w) as usize, linha as u32 & vis);
+                while m != 0 { let rx = m.leading_zeros() - 16; m &= !(0x8000u32 >> rx); img.px[o + (px + rx as i32) as usize] = c }
             }
         }
         px += f.w;

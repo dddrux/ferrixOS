@@ -361,7 +361,7 @@ fn cpuinfo() -> String {
     let (eax, _, _, edx) = arch::cpuid(1);
     let (fam, model, step) = ((eax >> 8) & 0xF, ((eax >> 4) & 0xF) | ((eax >> 12) & 0xF0), eax & 0xF);
     let fl: Vec<&str> = [(0, "fpu"), (4, "tsc"), (5, "msr"), (6, "pae"), (8, "cx8"), (9, "apic"), (11, "sep"), (15, "cmov"), (23, "mmx"), (25, "sse"), (26, "sse2")].iter().filter(|(b, _)| edx >> b & 1 != 0).map(|x| x.1).collect();
-    format!("processor\t: 0\nvendor_id\t: {}\ncpu family\t: {}\nmodel\t\t: {}\nmodel name\t: {}\nstepping\t: {}\nflags\t\t: {}\n", cpu_vendor(), fam, model, cpu_brand(), step, fl.join(" "))
+    format!("processor\t: 0\nvendor_id\t: {}\ncpu family\t: {}\nmodel\t\t: {}\nmodel name\t: {}\ncpu MHz\t\t: {}\nstepping\t: {}\nflags\t\t: {}\n", cpu_vendor(), fam, model, cpu_brand(), pit::cpu_mhz(), step, fl.join(" "))
 }
 fn meminfo() -> String {
     let b = shell::boot();

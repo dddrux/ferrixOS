@@ -108,7 +108,9 @@ impl Sis for Fb {
     fn dormir(&mut self, ms: u32) {
         let us = || { let mut t = [0u32; 2]; unsafe { sc(265, 0, t.as_mut_ptr() as u32, 0); } (t[0] as i64) * 1_000_000 + (t[1] / 1000) as i64 };
         let fim = us() + ms.min(50) as i64 * 1000;
-        if ms >= 12 { let d = [0u32; 2]; unsafe { sc(168, d.as_ptr() as u32, 0, ms - 2); } }
+        // o kernel tem timer fino (RTC 1024 Hz, erro < ~1 ms) para sleeps < 12 ms: dorme ate ~1,5 ms antes do instante (CPU livre para o som e outros processos) e so espera ativa o resto
+        let falta = fim - us();
+        if falta > 2000 { let t = [0u32, ((falta - 1500) * 1000) as u32]; unsafe { sc(162, t.as_ptr() as u32, 0, 0); } }
         while fim - us() > 0 { unsafe { sc(158, 0, 0, 0); } }
     }
     fn teclas(&mut self, saida: &mut Vec<(u16, u8)>) {

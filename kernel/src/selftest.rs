@@ -25,7 +25,7 @@ pub fn run() -> (u32, u32) {
     check("quadros: contagem volta ao inicio", mem::free_frames() == f0);
 
     let n = idt::BREAKPOINTS.load(Ordering::SeqCst);
-    unsafe { core::arch::asm!("int3") };
+    crate::arch::int3();
     check("excecao: int3 tratado e retomado", idt::BREAKPOINTS.load(Ordering::SeqCst) == n + 1);
 
     let t0 = pit::ticks();

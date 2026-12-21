@@ -61,7 +61,7 @@ fn enable(f: &acpi::Fadt) {
 pub fn acpi_off() {
     let Some(i) = info() else { return };
     let Some((a, b)) = i.s5 else { return };
-    unsafe { core::arch::asm!("cli") }
+    crate::arch::cli();
     enable(&i.fadt);
     unsafe { outw(i.fadt.pm1a_cnt as u16, acpi::slp_cnt(a)); if i.fadt.pm1b_cnt != 0 { outw(i.fadt.pm1b_cnt as u16, acpi::slp_cnt(b)) } }
     spin(50_000_000);
@@ -69,7 +69,7 @@ pub fn acpi_off() {
 /// Reinicia pelo RESET_REG do FADT (se a BIOS declara); volta se nao houver ou nao funcionar.
 pub fn acpi_reset() {
     let Some(Info { fadt: acpi::Fadt { reset: Some((sp, addr, val)), .. }, .. }) = info() else { return };
-    unsafe { core::arch::asm!("cli") }
+    crate::arch::cli();
     match sp { 1 if addr < 0x10000 => unsafe { outb(addr as u16, val) }, 0 if addr >= 0x1000 && addr < 0xFFFF_F000 => unsafe { core::ptr::write_volatile(addr as usize as *mut u8, val) }, _ => return }
     spin(50_000_000);
 }
@@ -80,7 +80,7 @@ pub fn cpu_temp() -> Option<i32> {
     let (fam, model) = cpu_sig();
     let msr = thermal::temp_msr(&vfs::cpu_vendor(), fam, model)?;
     if crate::arch::cpuid(1).3 & (1 << 5) == 0 { return None } // sem MSR
-    let lo: u32; unsafe { core::arch::asm!("rdmsr", in("ecx") msr, out("eax") lo, out("edx") _, options(nomem, nostack)) }
+    let lo = unsafe { crate::arch::rdmsr(msr) } as u32;
     thermal::c7_temp(lo)
 }
 

@@ -3,7 +3,7 @@ use crate::arch;
 pub fn pass() -> ! { exit(0x10) }
 pub fn fail() -> ! { exit(0x11) }
 fn exit(code: u32) -> ! {
-    #[cfg(feature = "qemu-exit")] unsafe { arch::outl(0xF4, code) }
+    #[cfg(feature = "qemu-exit")] arch::sai_do_qemu(code);
     let _ = code;
     arch::halt_forever()
 }

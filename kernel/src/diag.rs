@@ -45,10 +45,9 @@ pub fn sound() {
         None => kprintln!("som: sem modulo de audio ativo (tentando alto-falante do PC)"),
     }
     unsafe {
-        let d = 1_193_182 / 440; arch::outb(0x43, 0xB6); arch::outb(0x42, d as u8); arch::outb(0x42, (d >> 8) as u8);
-        let v = arch::inb(0x61); arch::outb(0x61, v | 3);
+        arch::bipe(440);
         let t0 = pit::ticks(); while pit::ticks().wrapping_sub(t0) < 30 { arch::hlt() }
-        arch::outb(0x61, v & !3);
+        arch::bipe(0);
     }
     kprintln!("som: bip de 440 Hz no alto-falante do PC");
 }

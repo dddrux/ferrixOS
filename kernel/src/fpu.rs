@@ -3,7 +3,6 @@
 //! Sem FXSR+SSE na CPU nada muda (TS nunca e ligado). `/proc/fpu` diz "sse2" quando o userland pode usar SSE2.
 use crate::arch;
 use alloc::{boxed::Box, format, string::String, vec::Vec};
-use core::arch::asm;
 use core::sync::atomic::{AtomicU32, AtomicU8, Ordering::Relaxed};
 
 const NONE: u32 = u32::MAX;
@@ -17,32 +16,29 @@ fn alinhado(b: &mut [u8; 528]) -> *mut u8 { let p = b.as_mut_ptr(); unsafe { p.a
 
 /// Chamar depois de `task::init()`. Liga CR4.OSFXSR/OSXMMEXCPT e deixa TS ligado (primeiro uso gera #NM).
 pub fn init() {
-    let r = unsafe { core::arch::x86::__cpuid(1) };
-    if r.edx & (1 << 24) == 0 || r.edx & (1 << 25) == 0 { ON.store(2, Relaxed); return } // precisa de FXSR e SSE
-    unsafe {
-        let mut cr4: u32; asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack));
-        cr4 |= (1 << 9) | (1 << 10); asm!("mov cr4, {}", in(reg) cr4, options(nostack));
-    }
+    let (_, _, _, edx) = arch::cpuid(1);
+    if edx & (1 << 24) == 0 || edx & (1 << 25) == 0 { ON.store(2, Relaxed); return } // precisa de FXSR e SSE
+    arch::set_cr4(arch::cr4() | (1 << 9) | (1 << 10));
     arch::set_cr0((arch::cr0() & !(1 << 2)) | (1 << 1) | (1 << 3)); // EM=0, MP=1, TS=1
-    SSE2.store((r.edx >> 26 & 1) as u8, Relaxed);
+    SSE2.store((edx >> 26 & 1) as u8, Relaxed);
     ON.store(1, Relaxed);
 }
 
 /// Antes de trocar para a tarefa `tid` (IRQ desligada): se ela ja e a dona dos registradores, libera; senao liga TS.
 pub fn switching_to(tid: u32) {
     if ON.load(Relaxed) != 1 { return }
-    if OWNER.load(Relaxed) == tid { unsafe { asm!("clts", options(nomem, nostack)) } } else { arch::set_cr0(arch::cr0() | (1 << 3)) }
+    if OWNER.load(Relaxed) == tid { arch::clts() } else { arch::set_cr0(arch::cr0() | (1 << 3)) }
 }
 
 /// #NM: a tarefa atual usou FPU/SSE com TS ligado.
 pub fn nm() {
-    unsafe { asm!("clts", options(nomem, nostack)) }
+    arch::clts();
     if ON.load(Relaxed) != 1 { return }
     let me = crate::task::cur().tid; let own = OWNER.load(Relaxed);
     if own == me { return }
     let a = areas();
     if own != NONE && crate::task::exists(own) {
-        if let Some(x) = a.iter_mut().find(|x| x.tid == own) { let p = alinhado(&mut x.buf); unsafe { asm!("fxsave [{}]", in(reg) p, options(nostack)) } }
+        if let Some(x) = a.iter_mut().find(|x| x.tid == own) { let p = alinhado(&mut x.buf); unsafe { arch::fxsave(p) } }
     }
     let i = match a.iter().position(|x| x.tid == me) {
         Some(i) => i,
@@ -52,7 +48,7 @@ pub fn nm() {
             a.push(Area { tid: me, buf: b }); a.len() - 1
         }
     };
-    let p = alinhado(&mut a[i].buf); unsafe { asm!("fxrstor [{}]", in(reg) p, options(nostack)) }
+    let p = alinhado(&mut a[i].buf); unsafe { arch::fxrstor(p) }
     OWNER.store(me, Relaxed);
     if a.len() > 8 { a.retain(|x| x.tid == me || crate::task::exists(x.tid)) } // descarta estados de tarefas que ja sairam
 }
