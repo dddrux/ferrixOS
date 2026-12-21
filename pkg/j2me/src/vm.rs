@@ -155,8 +155,8 @@ impl Vm {
                 "javax/microedition/lcdui/Command" => padrao.extend([Valor::R(0), Valor::I(0), Valor::I(0)]), // rotulo, tipo, prioridade
                 "java/io/InputStream" | "java/io/OutputStream" | "javax/microedition/rms/RecordStore" => padrao.push(Valor::I(0)), // indice do fluxo / da loja aberta
                 "javax/microedition/lcdui/Graphics" => padrao.push(Valor::I(0)), // indice em vm.gfx
-                "javax/microedition/media/Player" => padrao.push(Valor::I(100)), // estado (UNREALIZED)
-                "javax/microedition/media/control/VolumeControl" => padrao.push(Valor::I(100)), // nivel
+                "javax/microedition/media/Player" => { padrao.push(Valor::I(100)); padrao.push(Valor::I(-1)) } // estado (UNREALIZED), id no Som
+                "javax/microedition/media/control/VolumeControl" => { padrao.push(Valor::I(100)); padrao.push(Valor::I(-1)) } // nivel, id do Player
                 "com/nokia/mid/ui/DirectGraphics" => padrao.push(Valor::R(0)), // Graphics envolvido
                 "javax/microedition/lcdui/Font" => padrao.push(Valor::I(1)), // 0 pequena, 1 media, 2 grande
                 "javax/microedition/lcdui/Image" => padrao.extend([Valor::I(0), Valor::R(0)]), // indice em vm.imagens, Graphics em cache

@@ -23,6 +23,8 @@ pub trait Sis {
     fn mostrar(&mut self, px: &[u32], w: i32, h: i32);
     /// Tamanho de canvas pedido pelo frontend (janela do rdesk); `None` = nao muda.
     fn tamanho(&mut self) -> Option<(i32, i32)> { None }
+    /// PCM s16 estereo 48 kHz gerado pelo Som (so chamado quando ha algo tocando). Padrao: descarta.
+    fn audio(&mut self, _pcm: &[i16]) {}
     fn log(&mut self, msg: &str);
     /// Uma vez por segundo: quadros emulados (passo da VM) e quadros mostrados na tela. O frontend grava em /tmp/j2me.fps.
     fn fps(&mut self, _emu: u32, _tela: u32) {}
@@ -84,7 +86,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
     if let Err(e) = m.iniciar() { s.log(&alloc::format!("j2me: erro em startApp: {:?}\n", e)); return 1 }
     let (mut codigo, mut ultimo_rms, mut pendente) = (0, s.agora(), false);
     let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut pt: Vec<(u8, i32, i32)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32; let mut esc = Img { w: 0, h: 0, px: Vec::new(), mutavel: true };
-    let (mut atrasou, mut c_emu, mut c_tela, mut t_fps) = (false, 0u32, 0u32, s.agora());
+    let mut pcm: Vec<i16> = Vec::new(); let (mut atrasou, mut c_emu, mut c_tela, mut t_fps) = (false, 0u32, 0u32, s.agora());
     'laco: loop {
         quadros += 1;
         if let Some((nw, nh)) = s.tamanho().filter(|_| fixo.is_none()) {
@@ -114,6 +116,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
             if let Err(e) = r { s.log(&alloc::format!("j2me: erro no evento de ponteiro: {:?}\n", e)); codigo = 1; break 'laco }
         }
         let agora = s.agora(); let dt = (agora - t).clamp(1, 200); t = agora;
+        if m.vm.ext.som.ativo() { pcm.clear(); m.vm.ext.som.gerar(dt as usize * 48, &mut pcm); s.audio(&pcm) }
         if let Err(e) = m.passo(dt, 400_000) { s.log(&alloc::format!("j2me: erro: {:?}\n", e)); codigo = 1; break }
         match m.quadro() {
             // como no GBA: se o quadro anterior estourou o orcamento, nao mostra este (so o passo da VM roda), nunca dois seguidos

@@ -1,0 +1,4 @@
+# j2me-23-som — som no J2ME
+**Mudou**: `src/som.rs` (novo): sintetizador MIDI (SMF 0/1; quadrada/pulso/triângulo/ruído, bateria no canal 10), WAV PCM 8/16 bits e `Manager.playTone`. `midia.rs`: `createPlayer(InputStream,tipo)` lê os bytes do fluxo e cria o player; start/stop/close/setLoopCount/VolumeControl agora controlam o Som (campo 1 do Player/VolumeControl = id). `recursos.rs`: `Ext.som`. `vm.rs`: 2º campo padrão. `host.rs`: `Sis::audio` + geração por tempo real a cada quadro (só se algo toca). `frontend`: envia a /dev/dsp (48 kHz s16 estéreo, não bloqueia).
+**Testado**: `rustc --test pkg/j2me/src/lib.rs` (56 ok) e os 8 .mid do Bounce Tales tocam até o fim (pico ~5-15k). Frontend (i686) não compilado aqui: rode `make pkg-j2me`.
+**Limites**: AMR/MP3/AAC e `device://tone` (ToneControl) continuam mudos.

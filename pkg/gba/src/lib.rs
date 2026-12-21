@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), no_std)]
 extern crate alloc;
 use alloc::vec::Vec;
+pub mod apu;
 pub mod bios;
 pub mod bus;
 pub mod hw;

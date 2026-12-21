@@ -17,7 +17,7 @@ const E_IDX: &str = "java/lang/ArrayIndexOutOfBoundsException";
 pub struct Loja { pub prox: i32, pub regs: BTreeMap<i32, Vec<u8>> }
 /// Estado extra da VM: jar (recursos), fluxos de leitura abertos e lojas RMS.
 #[derive(Default)]
-pub struct Ext { pub jar: Option<Rc<Vec<u8>>>, pub fluxos: Vec<(Vec<u8>, usize)>, pub lojas: BTreeMap<String, Loja>, pub abertos: Vec<Option<String>>, pub rms_sujo: bool, pub telas: Vec<usize>, pub saidas: Vec<Vec<u8>>, pub(crate) bytes_fluxos: usize, pub(crate) marcas: BTreeMap<usize, usize> }
+pub struct Ext { pub jar: Option<Rc<Vec<u8>>>, pub fluxos: Vec<(Vec<u8>, usize)>, pub lojas: BTreeMap<String, Loja>, pub abertos: Vec<Option<String>>, pub rms_sujo: bool, pub telas: Vec<usize>, pub saidas: Vec<Vec<u8>>, pub(crate) bytes_fluxos: usize, pub(crate) marcas: BTreeMap<usize, usize>, pub som: crate::som::Som }
 
 impl Ext {
     fn total(&self) -> usize { self.lojas.values().map(|l| l.regs.values().map(|r| r.len()).sum::<usize>()).sum() }

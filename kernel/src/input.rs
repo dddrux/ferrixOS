@@ -86,6 +86,9 @@ pub fn resume() {
 pub fn kbd_scancode(sc: u8) {
     if sc == 0xE0 { E0.store(true, Ordering::Relaxed); return }
     let ext = E0.swap(false, Ordering::Relaxed);
+    // Fn+F10 = volume -, Fn+F11 = volume + (F10=0x44, F11=0x57); vale em qualquer app, ate em tela cheia. O repeat do teclado repete o passo.
+    if !ext && (sc == 0x44 || sc == 0x57) { crate::som::command(if sc == 0x44 { "down\n" } else { "up\n" }); return }
+    if !ext && (sc == 0xC4 || sc == 0xD7) { return } // solta: engolida junto
     let code = evdev::keycode(sc & 0x7F, ext);
     if code != 0 { push(0, EV_KEY, code, if sc & 0x80 != 0 { 0 } else { 1 }); push(0, EV_SYN, 0, 0) }
 }

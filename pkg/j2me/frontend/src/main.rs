@@ -60,7 +60,19 @@ static mut NATIVO: bool = false; // -n: nao troca o modo de video
 static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com bordas); padrao: preenche a tela
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
 struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
+// Som: PCM s16 estereo 48 kHz em /dev/dsp (nao bloqueia; abre sob demanda, tenta de novo se estiver ocupado).
+static mut AUD_FD: i32 = -1; static mut AUD_TRY: u32 = 0; static mut AUD_PEND: Vec<i16> = Vec::new();
+unsafe fn audio_enviar(pcm: &[i16]) {
+    let pend = &mut *core::ptr::addr_of_mut!(AUD_PEND);
+    pend.extend_from_slice(pcm);
+    if AUD_FD < 0 { AUD_TRY += 1; if AUD_TRY % 30 == 1 { AUD_FD = sc(5, b"/dev/dsp\0".as_ptr() as u32, 1, 0) } if AUD_FD < 0 { pend.clear(); return } }
+    if pend.len() > 24_000 { let k = pend.len() - 12_000; pend.drain(..k); } // atrasou: descarta o mais velho
+    if pend.is_empty() { return }
+    let n = sc(4, AUD_FD as u32, pend.as_ptr() as u32, (pend.len() * 2) as u32);
+    if n > 0 { let k = (n as usize / 2) & !1; pend.drain(..k); }
+}
 impl Sis for Fb {
+    fn audio(&mut self, pcm: &[i16]) { unsafe { audio_enviar(pcm) } }
     fn ler(&mut self, caminho: &str) -> Option<Vec<u8>> { unsafe {
         let p = cstr(caminho); let fd = sc(5, p.as_ptr() as u32, 0, 0); if fd < 0 { return None }
         let size = sc(19, fd as u32, 0, 2); sc(19, fd as u32, 0, 0);

@@ -5,12 +5,12 @@ pub const DISPSTAT: usize = 0x004;
 pub const VCOUNT: usize = 0x006;
 pub const KEYINPUT: usize = 0x130;
 pub struct Bus { pub save_dirty: bool, pub ee_size: usize, pub ee_used: bool, pub ee: Vec<u8>, pub ee_in: Vec<u8>, pub ee_out: Vec<u8>, pub ee_pos: core::cell::Cell<usize>, pub ewram: Vec<u8>, pub iwram: Vec<u8>, pub io: Vec<u8>, pub pal: Vec<u8>, pub vram: Vec<u8>, pub oam: Vec<u8>, pub sram: Vec<u8>, pub rom: Vec<u8>,
-    pub halted: bool, pub t_rel: [u16; 4], pub t_cnt: [u32; 4], pub t_sub: [u32; 4], pub d_src: [u32; 4], pub d_dst: [u32; 4] }
+    pub halted: bool, pub t_rel: [u16; 4], pub t_cnt: [u32; 4], pub t_sub: [u32; 4], pub d_src: [u32; 4], pub d_dst: [u32; 4], pub apu: crate::apu::Apu }
 impl Bus {
     pub fn new(rom: &[u8]) -> Bus {
         let mut b = Bus { save_dirty: false, ee_size: 0x2000, ee_used: false, ee: alloc::vec![0xFF; 0x2000], ee_in: Vec::new(), ee_out: Vec::new(), ee_pos: core::cell::Cell::new(0), ewram: alloc::vec![0; 0x40000], iwram: alloc::vec![0; 0x8000], io: alloc::vec![0; 0x400], pal: alloc::vec![0; 0x400],
             vram: alloc::vec![0; 0x18000], oam: alloc::vec![0; 0x400], sram: alloc::vec![0xFF; 0x10000], rom: rom.to_vec(),
-            halted: false, t_rel: [0; 4], t_cnt: [0; 4], t_sub: [0; 4], d_src: [0; 4], d_dst: [0; 4] };
+            halted: false, t_rel: [0; 4], t_cnt: [0; 4], t_sub: [0; 4], d_src: [0; 4], d_dst: [0; 4], apu: crate::apu::Apu::new() };
         b.set_io16(KEYINPUT, 0x03FF); b
     }
     pub fn io16(&self, off: usize) -> u16 { u16::from_le_bytes([self.io[off], self.io[off + 1]]) }

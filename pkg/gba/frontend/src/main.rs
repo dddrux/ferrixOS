@@ -59,6 +59,17 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("gba: erro interno (panic)\n") }
 
 fn open(path: *const u8, flags: u32) -> i32 { unsafe { sc(5, path as u32, flags, 0) } }
 
+/// Som: PCM s16 estereo 48 kHz em /dev/dsp (nao bloqueia; abre sob demanda, tenta de novo a cada ~1 s se estiver ocupado).
+struct Aud { fd: i32, pend: Vec<i16>, tries: u32 }
+unsafe fn audio(a: &mut Aud, g: &mut Gba) {
+    a.pend.extend_from_slice(&g.bus.apu.out); g.bus.apu.out.clear();
+    if a.fd < 0 { a.tries += 1; if a.tries % 60 == 1 { a.fd = open(b"/dev/dsp\0".as_ptr(), 1) } if a.fd < 0 { a.pend.clear(); return } }
+    if a.pend.len() > 24_000 { let k = a.pend.len() - 12_000; a.pend.drain(..k); } // atrasou: descarta o mais velho
+    if a.pend.is_empty() { return }
+    let n = sc(4, a.fd as u32, a.pend.as_ptr() as u32, (a.pend.len() * 2) as u32);
+    if n > 0 { let k = (n as usize / 2) & !1; a.pend.drain(..k); }
+}
+
 /// Save em `ROM.sav` (mesma pasta da ROM). `caminho` termina em 0.
 unsafe fn salvar(g: &mut Gba, caminho: &[u8]) {
     let Some(d) = g.save_take() else { return };
@@ -82,6 +93,7 @@ unsafe fn janela(mut g: Gba, sav: Vec<u8>) -> ! {
     let inp = open(b"/tmp/gba.keys\0".as_ptr(), 0);
     if out < 0 || inp < 0 { die("gba: sem os arquivos da janela\n") }
     let mut px: Vec<u32> = alloc::vec![0; W * H];
+    let mut aud = Aud { fd: -1, pend: Vec::new(), tries: 0 };
     let (mut frame, mut due) = (0u32, now());
     loop {
         let mut keys = [0u8; 2];
@@ -92,7 +104,8 @@ unsafe fn janela(mut g: Gba, sav: Vec<u8>) -> ! {
         g.set_keys(keys);
         frame = frame.wrapping_add(1);
         g.draw = frame % 3 == 0;
-        if g.run_frame().is_err() { salvar(&mut g, &sav); die("gba: parou em instrucao ou SWI nao implementada\n") }
+        let rf = g.run_frame(); audio(&mut aud, &mut g);
+        if rf.is_err() { salvar(&mut g, &sav); die("gba: parou em instrucao ou SWI nao implementada\n") }
         if frame % 60 == 0 { salvar(&mut g, &sav) } // ~1x/s, so se o jogo gravou
         if !g.draw { continue }
         for (d, &p) in px.iter_mut().zip(g.fb.iter()) {
@@ -151,6 +164,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let mut conv: Vec<u32> = alloc::vec![0; W];
     let (mut keys, mut buf) = (0u16, [0u8; 16 * 16]);
     let (mut frame, mut due) = (0u32, now());
+    let mut aud = Aud { fd: -1, pend: Vec::new(), tries: 0 };
     loop {
         if ev >= 0 {
             loop {
@@ -171,7 +185,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
         g.set_keys(keys);
         frame = frame.wrapping_add(1);
         g.draw = frame % 3 == 0; // desenha 1 de cada 3 quadros
-        let r = g.run_frame();
+        let r = g.run_frame(); audio(&mut aud, &mut g);
         if frame % 60 == 0 || r.is_err() { salvar(&mut g, &sav) } // ~1x/s, so se o jogo gravou
         if let Err(t) = r {
             match t {

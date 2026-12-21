@@ -32,6 +32,7 @@ impl Bus {
                     if v & 0x30 == 0 { self.dma_run(ch) }
                 }
             }
+            0x60..=0xA7 => { self.io[o] = v; let io = core::mem::take(&mut self.io); self.apu.write(o, v, &io); self.io = io }
             _ => self.io[o] = v,
         }
     }
@@ -82,6 +83,19 @@ impl Bus {
             over = 0;
             while self.t_cnt[i] > 0xFFFF { self.t_cnt[i] = self.t_cnt[i] - 0x10000 + self.t_rel[i] as u32; over += 1 }
             if over > 0 && c & 0x40 != 0 { self.raise(8 << i) }
+            if over > 0 && i < 2 { let need = self.apu.timer(i, over); for f in 0..2 { if need >> f & 1 != 0 { self.dma_fifo(0x0400_00A0 + f as u32 * 4) } } }
+        }
+        let io = core::mem::take(&mut self.io); self.apu.run(cycles, &io); self.io = io;
+    }
+    /// DMA especial (timing 3) para o FIFO de som: 4 palavras de 32 bits, destino fixo.
+    fn dma_fifo(&mut self, dst: u32) {
+        for ch in 1..3 {
+            let base = 0xB0 + ch * 12; let c = self.io16(base + 10);
+            if c & 0x8000 == 0 || (c >> 12) & 3 != 3 || self.d_dst[ch] != dst { continue }
+            let (mut s, ss) = (self.d_src[ch], match (c >> 7) & 3 { 1 => 0u32.wrapping_sub(4), 2 => 0, _ => 4 });
+            for _ in 0..4 { let v = self.read32(s); self.write32(dst, v); s = s.wrapping_add(ss) }
+            self.d_src[ch] = s;
+            if c & 0x4000 != 0 { self.raise(0x100 << ch) }
         }
     }
 }

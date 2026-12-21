@@ -22,6 +22,7 @@ pub mod nativos;
 pub mod nokia;
 pub mod png;
 pub mod recursos;
+pub mod som;
 pub mod vm;
 pub mod zip;
 #[cfg(test)]
