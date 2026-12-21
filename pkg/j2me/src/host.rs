@@ -72,8 +72,12 @@ pub fn caminho_rms(jar: &str, indice: usize) -> String { alloc::format!("{}.{}.r
 const QUADRO_MS: i64 = 16;
 /// So descarta um quadro (um sim, um nao) abaixo de ~20 fps. Com o limite em 16 ms o FPS visivel caia pela metade a toa.
 const LENTO_MS: i64 = 50;
+/// Menor espera do laco (ms). Com 10 o quadro de um jogo a 50 ms virava ~58-64 ms (16+16+16+10); o sleep do host cobre <12 ms com sched_yield, entao 2 ms e preciso.
+pub const MIN_ESPERA_MS: i64 = 2;
 /// Jogos que desenham num tamanho fixo (o codigo ignora getWidth/getHeight): (MIDlet-Name, largura, altura).
 /// Quarto campo = `girar`: o jogo desenha o quadro ja girado 90 graus horario (espera o celular deitado); o host gira de volta (90 anti-horario) e mapeia o toque.
+/// Ritmo do `Thread.sleep` do jogo em % (100 = como foi escrito). LBC dorme 64 ms por quadro (15,6 fps, igual ao celular); 84% => ~20 fps (na cidade o LBC roda a ~17 fps por si so). Escala o Thread.sleep E o currentTimeMillis que o jogo ve: o jogo todo anda ~1,19x mais rapido (animacoes, timers). Use 100 para o ritmo original.
+const RITMOS: &[(&str, i64)] = &[("Little Big City", 84), ("LittleBigCity", 84)];
 const FIXOS: &[(&str, i32, i32, bool)] = &[("Little Big City", 240, 320, true), ("LittleBigCity", 240, 320, true), ("Diamond Rush", 320, 240, false)];
 pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i32 {
     let Some(dados) = s.ler(jar) else { s.log(&alloc::format!("j2me: nao abriu {}\n", jar)); return 1 };
@@ -81,7 +85,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
     let mut m = match Midlet::abrir(dados.clone(), jad.as_deref(), indice) { Ok(m) => m, Err(e) => { s.log(&alloc::format!("j2me: jar invalido ({:?})\n", e)); return 1 } };
     let rms = caminho_rms(jar, indice);
     if let Some(d) = s.ler(&rms) { if m.importar_rms(&d).is_err() { s.log("j2me: RMS salvo ilegivel, ignorado\n") } }
-    let fx = FIXOS.iter().find(|f| f.0 == m.nome); let fixo = fx.map(|f| (f.1, f.2)); let girar = fx.map_or(false, |f| f.3); let mut rot: Vec<u32> = Vec::new();
+    let ritmo = RITMOS.iter().find(|r| r.0 == m.nome).map_or(100, |r| r.1); let fx = FIXOS.iter().find(|f| f.0 == m.nome); let fixo = fx.map(|f| (f.1, f.2)); let girar = fx.map_or(false, |f| f.3); let mut rot: Vec<u32> = Vec::new();
     let (w, h) = fixo.or_else(|| s.tamanho()).unwrap_or((w, h)); // janela: ja inicia no tamanho pedido pelo rdesk (jogo de tamanho fixo ignora)
     m.tamanho_tela(w, h);
     s.log(&alloc::format!("j2me: {} ({})\n", m.nome, base(jar)));
@@ -124,6 +128,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
             let n = (agora48 + 80 * 48 - som_ate).clamp(0, 9600) as usize;
             pcm.clear(); m.vm.ext.som.gerar(n, &mut pcm); som_ate += n as i64; s.audio(&pcm)
         } else { som_ate = 0 }
+        m.vm.ritmo = ritmo;
         if let Err(e) = m.passo(dt, 400_000) { s.log(&alloc::format!("j2me: erro: {:?}\n", e)); codigo = 1; break }
         // System.out e excecoes que matam um fio do jogo vao para o log (antes sumiam: o jogo "travava" sem pista)
         if !m.vm.saida.is_empty() { let t = core::mem::take(&mut m.vm.saida); if linhas_jogo < 200 { linhas_jogo += 1; s.log(&alloc::format!("j2me jogo: {}\n", t.chars().take(600).collect::<String>().trim_end())) } }
@@ -142,7 +147,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         let gasto = (s.agora() - agora).max(0); atrasou = gasto > LENTO_MS && !atrasou; c_emu += 1;
         if agora - t_fps >= 1000 { s.fps(c_emu, c_tela); c_emu = 0; c_tela = 0; t_fps = agora }
         // acorda quando o fio do jogo pedir (antes: grade fixa de 16 ms; sleep(35) virava 48 ms)
-        let alvo = m.vm.espera_ms().map_or(QUADRO_MS, |e| e.clamp(10, QUADRO_MS));
+        let alvo = m.vm.espera_ms().map_or(QUADRO_MS, |e| e.clamp(MIN_ESPERA_MS, QUADRO_MS));
         if gasto < alvo { s.dormir((alvo - gasto) as u32) }
     }
     if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s): {}\n", m.vm.ignorados.len(), m.vm.ignorados.iter().take(25).cloned().collect::<Vec<_>>().join(" | "))) }

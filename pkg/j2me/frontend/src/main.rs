@@ -57,6 +57,8 @@ fn cstr(p: &str) -> Vec<u8> { let mut v = Vec::with_capacity(p.len() + 1); v.ext
 /// `win`: modo janela (`-w`): o quadro vai para /tmp/j2me.fb ([u32 contador][pixels]) e as teclas vem de /tmp/j2me.keys (256 bytes, 1 = pressionada; byte 0 != 0 = sair).
 static mut CURBUF: Vec<u32> = Vec::new();
 static mut NATIVO: bool = false; // -n: nao troca o modo de video
+static mut FULL: bool = false; // -f: estica o jogo na tela toda (antigo padrao; no 2133 grava ~3,7 MB/quadro na VRAM e derruba o FPS)
+const BUDGET_INT: usize = 400_000; // padrao: escala inteira (2x, 3x...) com no maximo ~1,6 MB/quadro na VRAM; LBC 320x240 -> 640x480
 static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com bordas); padrao: preenche a tela
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
 struct Fb { ptr: *mut u8, sw: usize, sh: usize, pitch: usize, ev: i32, buf: [u8; 256], win: bool, out: i32, inp: i32, prev: [u8; 256], cont: u32, tam: (i32, i32), sp: (usize, usize), xmap: Vec<u32>, xkey: (usize, usize), linha: Vec<u32>, ant: Vec<u32>, me: i32, mx: i32, my: i32, bt: bool, pm: (i32, i32), dest: (usize, usize, usize, usize), cdim: (usize, usize) }
@@ -177,7 +179,7 @@ impl Sis for Fb {
         // area 16:9 (maior possivel na tela); o jogo e esticado para preencher toda ela
         let (dw, dh) = if self.sw * h <= self.sh * w { (self.sw, (self.sw * h / w).max(1)) } else { ((self.sh * w / h).max(1), self.sh) }; // maior area com a proporcao do canvas (568x320 ~ 16:9; 320x240 = 4:3)
         // limite de pixels escritos na memoria de video por quadro (no 2133 a VRAM e lenta: 1280x720 = 3,7 MB/quadro nao chega a 60 fps); acima disso reduz mantendo a proporcao, centralizado
-        let (dw, dh) = if unsafe { UM } { (dw, dh) } else { (self.sw, self.sh) }; // padrao: preenche a tela toda (sem tarjas, leve esticada se a tela nao for 16:9)
+        let (dw, dh) = if unsafe { UM } { (dw, dh) } else if unsafe { FULL } { (self.sw, self.sh) } else { let mut k = (self.sw / w).min(self.sh / h).max(1); while k > 1 && w * k * h * k > BUDGET_INT { k -= 1 } (w * k, h * k) }; // padrao: preenche a tela toda (sem tarjas, leve esticada se a tela nao for 16:9)
         let (mut dw, mut dh) = (dw, dh); if unsafe { UM } && dw * dh > BUDGET_PX { let mut k = 1000usize; while k > 100 && (dw * k / 1000) * (dh * k / 1000) > BUDGET_PX { k -= 10 } dw = (dw * k / 1000).max(1); dh = (dh * k / 1000).max(1) }
         if unsafe { UM } && w * h <= BUDGET_PX && dw * dh > w * h * 7 / 10 && w <= self.sw && h <= self.sh { dw = w; dh = h } // sem escala (copia direta)
         let (ox, oy) = ((self.sw - dw) / 2, (self.sh - dh) / 2); self.dest = (ox, oy, dw, dh); self.cdim = (w, h);
@@ -244,7 +246,7 @@ unsafe fn arg(sp: *const u32, i: usize) -> String {
 unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let argc = *sp as usize; let (mut w, mut h, mut i) = (240i32, 320i32, 1usize);
     let win = argc >= 3 && arg(sp, i) == "-w"; if win { i += 1 }
-    while argc >= i + 2 && (arg(sp, i) == "-1" || arg(sp, i) == "-n") { if arg(sp, i) == "-1" { UM = true } else { NATIVO = true } i += 1 }
+    while argc >= i + 2 && (arg(sp, i) == "-1" || arg(sp, i) == "-n" || arg(sp, i) == "-f") { if arg(sp, i) == "-1" { UM = true } else if arg(sp, i) == "-f" { FULL = true } else { NATIVO = true } i += 1 }
     if !win { w = 568; h = 320 } // tela cheia: canvas 16:9 de verdade (-t sobrescreve)
     if argc >= i + 2 && arg(sp, i) == "-t" {
         let t = arg(sp, i + 1); let mut it = t.split('x');

@@ -163,7 +163,7 @@ fn agora(vm: &mut Vm, _: &[Valor]) -> Rs {
     // antes o +1 por chamada fazia o jogo ver ~22 s por quadro (menu de pause sozinho) e a espera ocupada gastava os 400 mil passos do quadro (lag).
     // Muitas leituras sem o tempo andar = espera ocupada: o fio cede ate o proximo quadro.
     if vm.em_fio { vm.leituras += 1; if vm.leituras > 32 { vm.leituras = 0; vm.dormir(1) } } else { vm.tempo += 1 }
-    Ok(Some(Valor::L(vm.tempo)))
+    Ok(Some(Valor::L(if vm.ritmo == 100 { vm.tempo } else { vm.tempo * 100 / vm.ritmo.max(1) }))) // ritmo < 100: o jogo ve o tempo passar mais rapido (quadros por segundo maiores)
 } // o host pode atualizar `vm.tempo` com o relogio real
 fn arraycopy(vm: &mut Vm, a: &[Valor]) -> Rs {
     let (src, sp, dst, dp, n) = (a[0].r(), a[1].i(), a[2].r(), a[3].i(), a[4].i());
@@ -303,7 +303,8 @@ fn rnd_float(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::F(rnd_next(vm, a[0
 // ---------- java.lang.Thread (cooperativo: ver Vm::rodar_fios) / javax.microedition.midlet.MIDlet ----------
 fn thr_alvo(vm: &mut Vm, a: &[Valor]) -> Rs { if let Obj::Inst { f, .. } = vm.obj_mut(a[0].r())? { f[0] = a[1] } Ok(None) }
 fn thr_start(vm: &mut Vm, a: &[Valor]) -> Rs { vm.lancar_fio(a[0].r())?; Ok(None) }
-fn thr_sleep(vm: &mut Vm, a: &[Valor]) -> Rs { vm.dormir(a[0].l()); Ok(None) }
+/// `vm.ritmo` (% do tempo pedido): o host encurta o `sleep` de jogos que se limitam a poucos quadros/s (LBC: 64 ms -> 50 ms = 20 fps).
+fn thr_sleep(vm: &mut Vm, a: &[Valor]) -> Rs { let ms = a[0].l(); vm.dormir(if ms > 1 { (ms * vm.ritmo / 100).max(1) } else { ms }); Ok(None) }
 fn thr_vivo(vm: &mut Vm, a: &[Valor]) -> Rs { Ok(Some(Valor::I(vm.fio_vivo(a[0].r()) as i32))) }
 fn mid_destruido(vm: &mut Vm, _: &[Valor]) -> Rs { vm.destruido = true; Ok(None) }
 fn mid_pausado(vm: &mut Vm, _: &[Valor]) -> Rs { vm.pausado = true; Ok(None) }
