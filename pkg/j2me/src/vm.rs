@@ -60,6 +60,8 @@ enum Fluxo { Normal, Chamar(Frame), Retornar(Option<Valor>), Lancar(u32) }
 #[derive(Clone, Copy)]
 enum Alvo { Bytecode(usize, usize), Nativo(Nat) }
 
+#[cfg(test)]
+pub(crate) static SEM_ATALHO: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 const BUILTIN: &[(&str, &str)] = &[
     ("java/lang/Object", ""), ("java/lang/String", "java/lang/Object"), ("java/lang/StringBuffer", "java/lang/Object"), ("java/lang/Integer", "java/lang/Object"),
     ("java/lang/Math", "java/lang/Object"), ("java/lang/System", "java/lang/Object"), ("java/lang/Runtime", "java/lang/Object"), ("java/io/PrintStream", "java/lang/Object"), ("java/lang/Runnable", "java/lang/Object"),
@@ -345,13 +347,26 @@ impl Vm {
     pub(crate) fn estatico_bool(&mut self, cls: &str, nome: &str) {
         if let Some(&c) = self.mapa.get(cls) { if let Some(e) = self.classes[c].estaticos.iter_mut().find(|e| e.0 == nome && e.1 == "Z") { e.2 = Valor::I(1) } }
     }
+    pub(crate) fn estatico_mut(&mut self, cls: &str, nome: &str, desc: &str) -> Option<&mut Valor> {
+        let c = *self.mapa.get(cls)?; self.classes[c].estaticos.iter_mut().find(|e| e.0 == nome && e.1 == desc).map(|e| &mut e.2)
+    }
+    #[cfg(test)]
+    pub(crate) fn indice_campo(&self, r: Valor, nome: &str, desc: &str) -> Option<usize> { match self.obj(r.r()).ok()? { Obj::Inst { cls, .. } => self.slot(*cls, nome, desc), _ => None } }
+    pub(crate) fn campo_nome(&self, r: Valor, nome: &str, desc: &str) -> Option<Valor> {
+        match self.obj(r.r()).ok()? { Obj::Inst { cls, f } => f.get(self.slot(*cls, nome, desc)?).copied(), _ => None }
+    }
+    #[cfg(test)]
+    pub(crate) fn sem_atalho_lbc() -> bool { SEM_ATALHO.load(core::sync::atomic::Ordering::Relaxed) }
     fn resolver(&self, c: usize, nome: &str, desc: &str) -> Option<Alvo> {
         let mut k = Some(c);
         while let Some(i) = k {
             let cl = &self.classes[i];
             if let Some(m) = cl.metodos.iter().position(|m| m.nome == nome && m.desc == desc && (m.tem_codigo() || m.acesso & 0x100 != 0)) {
                 if cl.metodos[m].tem_codigo() {
-                    if let Some(f) = crate::lbc::atalho(&cl.nome, desc, &cl.metodos[m].cod) { return Some(Alvo::Nativo(f)) }
+                    let atalho = crate::lbc::atalho(&cl.nome, desc, &cl.metodos[m].cod);
+                    #[cfg(test)]
+                    let atalho = atalho.filter(|_| !Self::sem_atalho_lbc());
+                    if let Some(f) = atalho { return Some(Alvo::Nativo(f)) }
                     return Some(Alvo::Bytecode(i, m))
                 }
             }

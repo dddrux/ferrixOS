@@ -1,4 +1,4 @@
-//! /usr/bin/j2me: roda um MIDlet (.jar) em tela cheia (Ferrix i686, sem libc). Uso: `j2me [-w] [-t LARGxALT] JOGO.jar [indice]` (-w = dentro da janela do rdesk) (padrao: canvas 400x300, video 400x300 ou o menor modo disponivel; na janela 240x320; indice 0).
+//! /usr/bin/j2me: roda um MIDlet (.jar) em tela cheia (Ferrix i686, sem libc). Uso: `j2me [-w] [-t LARGxALT] JOGO.jar [indice]` (-w = dentro da janela do rdesk) (padrao: canvas 320x240, video 320x240 ou o menor modo disponivel; na janela 240x320; indice 0).
 //! Video: /dev/fb0 (32 bpp, tela preenchida); teclado: /dev/input/event0 (setas, Enter/Espaco = fire, 0-9, F1/F2 = softkeys, Esc sai).
 //! Toda a logica fica em `j2me::host` (testada no PC); aqui so ha syscalls. RMS em `JOGO.jar.N.rms`. Build: `make pkg-j2me`.
 #![no_std]
@@ -246,7 +246,7 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     let win = argc >= 3 && arg(sp, i) == "-w"; if win { i += 1 }
     while argc >= i + 2 && (arg(sp, i) == "-1" || arg(sp, i) == "-n" || arg(sp, i) == "-f") { if arg(sp, i) == "-1" { UM = true } else if arg(sp, i) == "-n" { NATIVO = true } // -f: aceito e ignorado (preencher a tela e o padrao)
         i += 1 }
-    if !win { w = 400; h = 300 } // tela cheia: canvas 4:3, 1:1 no modo 400x300 (-t sobrescreve)
+    if !win { w = 320; h = 240 } // tela cheia: canvas 4:3, 1:1 no modo 320x240 (-t sobrescreve)
     if argc >= i + 2 && arg(sp, i) == "-t" {
         let t = arg(sp, i + 1); let mut it = t.split('x');
         match (it.next().and_then(num), it.next().and_then(num)) { (Some(a), Some(b)) if (16..=2048).contains(&a) && (16..=2048).contains(&b) => { w = a as i32; h = b as i32 } _ => die("j2me: use -t LARGxALT (ex.: -t 176x208)\n") }
@@ -264,12 +264,12 @@ unsafe extern "C" fn fe_main(sp: *const u32) -> ! {
     }
     let fd = sc(5, b"/dev/fb0\0".as_ptr() as u32, 2, 0); if fd < 0 { die("j2me: sem /dev/fb0\n") }
     // menos pixels na VRAM: usa o menor modo >= canvas (o painel amplia ate a tela inteira) e restaura ao sair.
-    // 400x300 depende do kernel/BIOS; sem ele cai para 640x480, depois 800x600.
+    // 320x240 e 400x300 dependem do kernel/BIOS; sem eles cai para 640x480 (2x exato), depois 800x600.
     let mut orig = (0u32, 0u32);
     if !NATIVO {
         let mut v0 = [0u32; 40];
         if sc(54, fd as u32, 0x4600, v0.as_mut_ptr() as u32) >= 0 {
-            for (mw, mh) in [(400u32, 300u32), (640, 480), (800, 600)] {
+            for (mw, mh) in [(320u32, 240u32), (400, 300), (640, 480), (800, 600)] {
                 if mw >= w as u32 && mh >= h as u32 && sc(54, fd as u32, 0x46F1, mw | (mh << 16)) >= 0 { orig = (v0[0], v0[1]); break }
             }
         }
