@@ -341,12 +341,19 @@ impl Vm {
         while let Some(i) = k { if let Some(p) = self.classes[i].estaticos.iter().position(|(n, _, _)| n == nome) { return Some((i, p)) } k = self.classes[i].super_ }
         None
     }
+    /// Liga um campo estatico booleano (usado pelos atalhos nativos).
+    pub(crate) fn estatico_bool(&mut self, cls: &str, nome: &str) {
+        if let Some(&c) = self.mapa.get(cls) { if let Some(e) = self.classes[c].estaticos.iter_mut().find(|e| e.0 == nome && e.1 == "Z") { e.2 = Valor::I(1) } }
+    }
     fn resolver(&self, c: usize, nome: &str, desc: &str) -> Option<Alvo> {
         let mut k = Some(c);
         while let Some(i) = k {
             let cl = &self.classes[i];
             if let Some(m) = cl.metodos.iter().position(|m| m.nome == nome && m.desc == desc && (m.tem_codigo() || m.acesso & 0x100 != 0)) {
-                if cl.metodos[m].tem_codigo() { return Some(Alvo::Bytecode(i, m)) }
+                if cl.metodos[m].tem_codigo() {
+                    if let Some(f) = crate::lbc::atalho(&cl.nome, desc, &cl.metodos[m].cod) { return Some(Alvo::Nativo(f)) }
+                    return Some(Alvo::Bytecode(i, m))
+                }
             }
             if let Some(f) = nativos::procurar(&cl.nome, nome, desc) { return Some(Alvo::Nativo(f)) }
             k = cl.super_;
