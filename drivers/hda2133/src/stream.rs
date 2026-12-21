@@ -6,7 +6,7 @@ use crate::{hw::{Controller, Error}, regs::*, Dma, Hal};
 pub struct BdlEntry { pub addr: u64, pub len: u32, pub ioc: u32 }
 
 pub const PERIOD: usize = 4096;
-pub const PERIODS: usize = 4;
+pub const PERIODS: usize = 8;
 pub const BUF_LEN: usize = PERIOD * PERIODS;
 
 pub struct Stream { base: usize, pub tag: u8, input: bool, #[allow(dead_code)] bdl: Dma, buf: Dma } // bdl: precisa continuar viva enquanto o DMA lê
@@ -94,7 +94,7 @@ mod t {
         let mut s = OutputStream::new(&c, &mut f, 1, 0x4011).unwrap();
         let b = SD_BASE + 4 * SD_STRIDE; // GCAP simulado: 4 streams de entrada
         assert_eq!(c.read32(b + SD_CBL).unwrap(), BUF_LEN as u32);
-        assert_eq!(c.read16(b + SD_LVI).unwrap(), 3);
+        assert_eq!(c.read16(b + SD_LVI).unwrap(), PERIODS as u16 - 1);
         assert_eq!(c.read16(b + SD_FMT).unwrap(), 0x4011);
         assert_eq!(c.read8(b + 2).unwrap(), 0x10);
         assert_eq!(c.read32(b + SD_BDLPL).unwrap(), s.bdl.phys as u32);

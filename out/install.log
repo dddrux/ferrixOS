@@ -1,0 +1,25 @@
+make: ** Aviso: O arquivo 'Makefile' está com a hora 7838 s adiantada
+kernel: 547520 de 585728 bytes (37 KiB livres)
+mkimage: 1009 setores (1 modulo(s) externo(s), 7 item(ns) de dados com 476 KiB), imagem de 4096 KiB
+
+running 35 tests
+...................................
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+out/pkg/neofetch.fpk 20480 bytes
+out/pkg/uptime.fpk 20480 bytes
+out/pkg/free.fpk 20480 bytes
+out/pkg/lscpu.fpk 20480 bytes
+out/pkg/whoami.fpk 20480 bytes
+out/pkg/hostname.fpk 20480 bytes
+out/pkg/id.fpk 20480 bytes
+out/pkg/version.fpk 20480 bytes
+out/pkg/lsmod.fpk 20480 bytes
+out/pkg/lspci.fpk 20480 bytes
+out/pkg/uname.fpk 20480 bytes
+make: aviso: O relógio está errado. Sua compilação pode ficar incompleta.

@@ -99,6 +99,13 @@ impl Audio {
         Ok(n)
     }
     /// Para o DMA (o `Ring` se realinha pelo LPIB na proxima escrita).
+    /// Chamado pelo tick do relogio.
+    pub fn service<H: Hal>(&mut self, h: &H) {
+        if !self.tocando { return }
+        let Ok(pos) = self.stream.position(&self.ctl) else { return };
+        let buf = self.stream.buffer_mut(); self.ring.service(buf, pos as usize);
+        h.flush_range(buf.as_ptr(), buf.len());
+    }
     pub fn pausa<H: Hal>(&mut self, h: &H) -> Result<(), Error> {
         self.stream.stop(&self.ctl, h)?;
         self.ring = Default::default(); self.tocando = false;

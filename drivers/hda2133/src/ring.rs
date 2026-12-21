@@ -1,10 +1,17 @@
 //! Fila de PCM sobre o buffer ciclico do DMA (logica pura). `pos` = LPIB.
-const LEAD: usize = 2048;  // folga apos um esvaziamento (~10 ms a 48 kHz)
+const LEAD: usize = 4096;  // folga apos um esvaziamento (~10 ms a 48 kHz)
 const GUARD: usize = 256;  // nunca encosta no ponteiro do DMA
 #[derive(Default)]
 pub struct Ring { w: usize, queued: usize, last: usize }
 impl Ring {
     /// Copia o que couber de `data` (quadros de 4 bytes) e devolve os bytes aceitos.
+    /// Zera o que ja tocou mesmo sem dado novo: sem isto o DMA (circular) repetia o ultimo trecho quando o jogo travava ou calava.
+    pub fn service(&mut self, buf: &mut [u8], pos: usize) {
+        let n = buf.len(); let pos = pos % n; let played = (pos + n - self.last) % n;
+        if played >= self.queued { if self.queued != 0 { buf.fill(0); self.queued = 0 } }
+        else { for i in 0..played { buf[(self.last + i) % n] = 0 } self.queued -= played }
+        self.last = pos;
+    }
     pub fn push(&mut self, buf: &mut [u8], pos: usize, data: &[u8]) -> usize {
         let n = buf.len();
         let pos = pos % n;

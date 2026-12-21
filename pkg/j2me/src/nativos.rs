@@ -305,5 +305,8 @@ fn mid_retomar(vm: &mut Vm, _: &[Valor]) -> Rs { vm.pausado = false; Ok(None) }
 fn mid_plat(_: &mut Vm, _: &[Valor]) -> Rs { Ok(Some(Valor::I(0))) }
 fn mid_prop(vm: &mut Vm, a: &[Valor]) -> Rs {
     let k = texto(vm, a[1])?;
-    match vm.props.get(&k).cloned() { Some(v) => nova(vm, &v), None => Ok(Some(Valor::R(0))) }
+    // Jogos da Gameloft fazem getAppProperty(..).trim()/.equals() sem testar null: esperam o .jad da operadora.
+    // Sem ele, a NPE abortava a inicializacao pela metade e o menu travava (Little Big City). Para eles, ausente = "".
+    let gameloft = vm.props.get("MIDlet-Vendor").map_or(false, |v| v.starts_with("Gameloft"));
+    match vm.props.get(&k).cloned() { Some(v) => nova(vm, &v), None if gameloft => nova(vm, ""), None => Ok(Some(Valor::R(0))) }
 }

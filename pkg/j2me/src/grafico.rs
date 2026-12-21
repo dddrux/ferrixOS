@@ -80,6 +80,19 @@ fn no_setor(x: i32, y: i32, w: i32, h: i32, ini: i32, arco: i32, px: i32, py: i3
 }
 pub fn fill_arc(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, ini: i32, arco: i32) {
     if w <= 0 || h <= 0 { return }
+    // circulo/elipse cheios (o caso comum): por linha, em inteiros; antes eram divisoes em float por pixel
+    if arco.unsigned_abs() >= 360 && w <= 4096 && h <= 4096 {
+        let (ww, hh, c) = ((w as i64) * (w as i64), (h as i64) * (h as i64), cor(g));
+        let mut i = w / 2; // primeira coluna de dentro: anda pouco de uma linha para a outra
+        for j in 0..h {
+            let dy = (2 * j + 1 - h) as i64;
+            let dentro = |i: i32| { let dx = (2 * i + 1 - w) as i64; dx * dx * hh + dy * dy * ww <= ww * hh };
+            while i > 0 && dentro(i - 1) { i -= 1 }
+            while i < (w + 1) / 2 && !dentro(i) { i += 1 }
+            for px in i..w - i { put(img, g, x + px + g.tx, y + j + g.ty, c) }
+        }
+        return
+    }
     for py in y..y + h { for px in x..x + w { if no_setor(x, y, w, h, ini, arco, px, py) { put(img, g, px + g.tx, py + g.ty, cor(g)) } } }
 }
 pub fn draw_arc(img: &mut Img, g: &Gfx, x: i32, y: i32, w: i32, h: i32, ini: i32, arco: i32) {

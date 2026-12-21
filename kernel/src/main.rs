@@ -117,8 +117,6 @@ pub extern "C" fn kmain() -> ! {
     match klog::attach() { Ok(r) => started("Persistent Log (LOG.TXT)", Some(&alloc::format!("{}", r))), Err(e) => failed("Persistent Log (LOG.TXT)", &alloc::format!("{}", e)) }
     starting("Home Filesystem");
     match home::attach() { Ok(r) => started("Home Filesystem", Some(&alloc::format!("{}", r))), Err(e) => failed("Home Filesystem (memory only)", &alloc::format!("{}", e)) }
-    starting("ROM Storage");
-    match home::attach_roms() { Ok(r) => started("ROM Storage", Some(&alloc::format!("{}", r))), Err(e) => failed("ROM Storage", &alloc::format!("{}", e)) }
     starting("Removable Disk Manager");
     discos::init(opts.cmdline.split_whitespace().any(|t| t == "usbnativo"));                                         // pendrives vistos pela BIOS -> /mnt
     started("Removable Disk Manager", None);

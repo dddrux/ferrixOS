@@ -7,15 +7,22 @@ cd "$(dirname "$0")"
 BUILD=1; TESTE=0; DEV=""
 for a in "$@"; do case "$a" in --sem-build) BUILD=0;; --teste) TESTE=1;; -h|--help) sed -n 2,4p "$0"; exit 0;; *) DEV="$a";; esac; done
 [ "$TESTE" -eq 1 ] || DEV="${DEV:-/dev/sdb}"   # padrao: /dev/sdb
-die() { echo "erro: $*" >&2; exit 1; }
+die() { printf '\n  ERRO: %s\n' "$*" >&2; [ ! -s "${LOG:-}" ] || { echo "  ultimas linhas ($LOG):" >&2; tail -15 "$LOG" >&2; }; exit 1; }
+mkdir -p out; LOG=out/install.log; : > "$LOG"
+passo() { printf '  [%s] %-34s' "$1" "$2"; }
+feito() { echo "ok${1:+  ($1)}"; }
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 
 if [ "$BUILD" -eq 1 ]; then
   for c in cargo rustc ld objcopy make; do command -v "$c" >/dev/null || die "falta '$c' (precisa de rust 1.75+ com rust-src, binutils e make)"; done
-  echo "==> compilando o Ferrix"
   [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && echo "aviso: rode sem sudo; o script pede sudo so na hora de gravar"
-  make -s all gba-bin || die "o build falhou (confira: rustup component add rust-src; use rustc 1.75+ ou nightly)"
-  [ -n "${FERRIX_NO_PUSH:-}" ] || tools/publicar.sh --sem-build || echo "aviso: nao consegui atualizar o repositorio (FERRIX_NO_PUSH=1 desliga)"
+  passo 1/4 "Compilando o Ferrix"
+  make -s all gba-bin j2me-bin xrandr neofetch cmds >>"$LOG" 2>&1 || die "o build falhou (confira: rustup component add rust-src)"
+  feito "$(grep -o 'kernel: .*livres)' "$LOG" | tail -1)"
+  if [ -z "${FERRIX_NO_PUSH:-}" ]; then
+    passo 1/4 "Publicando no repositorio"
+    if tools/publicar.sh --sem-build >>"$LOG" 2>&1; then feito; else echo "falhou (ver $LOG)"; fi
+  fi
 fi
 IMG=out/ferrix.img; [ -f "$IMG" ] || die "$IMG nao existe (rode sem --sem-build)"
 SIZE=$(stat -c %s "$IMG")
@@ -38,31 +45,32 @@ fi
 [ -b "$DEV" ] || die "$DEV nao e um dispositivo de bloco"
 [ "$DEV" != "/dev/$ROOTDISK" ] || die "$DEV e o disco do sistema; recusado"
 case "$DEV" in *[0-9]) [[ "$DEV" == /dev/nvme* || "$DEV" == /dev/mmcblk* ]] || die "use o disco inteiro (ex.: /dev/sdb), nao uma particao";; esac
-echo; lsblk -po NAME,SIZE,MODEL,FSTYPE,MOUNTPOINT "$DEV"
-echo "Gravando em $DEV (apaga tudo)..."
-
+echo; lsblk -po NAME,SIZE,MODEL,FSTYPE,LABEL,MOUNTPOINT "$DEV"
+echo; echo "  Gravando em $DEV"
+for c in mkfs.vfat mcopy; do command -v $c >/dev/null || die "falta $c: sudo apt install dosfstools mtools"; done
+$SUDO -v 2>/dev/null || true
 lsblk -lnpo NAME,MOUNTPOINT "$DEV" | awk '$2!=""{print $1}' | xargs -r $SUDO umount
-echo "==> gravando"
-$SUDO dd if="$IMG" of="$DEV" bs=1M conv=fsync status=progress
-$SUDO sync
-echo "==> verificando"
-$SUDO cmp -n "$SIZE" "$IMG" "$DEV" || die "a verificacao falhou: grave de novo (ou troque o pendrive)"
-echo "==> criando particao unica (/ e /home)"
-if [ "${FERRIX_FAT32:-}" = 1 ]; then
-# formato novo, em teste: o kernel so le a partir do patch 2
-X=""; for x in out/gba out/j2me out/xrandr out/neofetch out/uptime out/free out/lscpu out/whoami out/hostname out/id out/version out/lsmod out/lspci out/uname extras/*.epe; do [ -f "$x" ] && X="$X $x"; done
-$SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/pendrive-fat32.py "$DEV" tools/semente $X || die "nao consegui criar a FAT32"
-else
-$SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/esticar-home.py "$DEV" || die "nao consegui esticar o HOME"
-$SUDO python3 tools/home.py "$DEV" semear tools/semente
-if [ -f out/gba ]; then $SUDO python3 tools/home.py "$DEV" colocar out/gba; else echo "aviso: out/gba nao existe (rode make pkg-gba)"; fi
-if [ -f out/xrandr ]; then $SUDO python3 tools/home.py "$DEV" colocar out/xrandr; else echo "aviso: out/xrandr nao existe (rode make xrandr)"; fi
-if [ -f out/j2me ]; then $SUDO python3 tools/home.py "$DEV" colocar out/j2me; else echo "aviso: out/j2me nao existe (rode make pkg-j2me) - sem ele o app J2ME sai com codigo 127"; fi
-for b in neofetch uptime free lscpu whoami hostname id version lsmod lspci uname; do [ -f "out/$b" ] && $SUDO python3 tools/home.py "$DEV" colocar "out/$b"; done   # comandos do shell (como no make run)
-for e in extras/*.epe; do [ -f "$e" ] && $SUDO python3 tools/home.py "$DEV" colocar "$e"; done   # instaladores .epe (ex.: rustcraft.epe) vao para /home/live
-if [ -d extras ]; then $SUDO python3 tools/home.py "$DEV" extras extras; fi   # TUDO de extras/ (jars, roms, .epe...) vai para /home/live/extras
+# pendrive no formato antigo (particoes HOME/ROMS): copia os arquivos antes de apagar
+BK=""
+if $SUDO head -c 512 "$DEV" | python3 -c 'import sys;m=sys.stdin.buffer.read(512);sys.exit(0 if any(m[450+16*i]==0xDA for i in range(4)) else 1)'; then
+  BK="out/backup-$(date +%Y%m%d-%H%M%S)"; passo 2/4 "Salvando arquivos antigos"
+  $SUDO python3 tools/home.py "$DEV" extrair "$BK" >>"$LOG" 2>&1 || die "nao consegui ler o HOME antigo; nada foi apagado"
+  R=$($SUDO head -c 512 "$DEV" | python3 -c 'import sys,struct;m=sys.stdin.buffer.read(512);print(next((struct.unpack("<I",m[454+16*i:458+16*i])[0]*512 for i in range(4) if m[450+16*i] in (6,14)),""))')
+  if [ -n "$R" ]; then mkdir -p "$BK/home/live/roms"; $SUDO env MTOOLS_SKIP_CHECK=1 mcopy -s -n -i "$DEV@@$R" '::*' "$BK/home/live/roms" >>"$LOG" 2>&1 || die "nao consegui copiar a particao ROMS; nada foi apagado"; fi
+  feito "copia em $BK"
 fi
-$SUDO sync
-$SUDO partprobe "$DEV" 2>/dev/null || true
-echo "pronto. Dê boot pelo pendrive em modo BIOS/Legacy (CSM). No HP 2133: F9 e escolha o USB."
-echo "Log persistente: leia com tools/ler-log.sh $DEV"
+passo 2/4 "Gravando o sistema de boot"
+$SUDO dd if="$IMG" of="$DEV" bs=1M conv=fsync status=none 2>>"$LOG" || die "falha na gravacao"
+feito "$((SIZE / 1024)) KiB"
+passo 3/4 "Verificando"
+$SUDO blockdev --flushbufs "$DEV" 2>/dev/null || true
+$SUDO cmp -n "$SIZE" "$IMG" "$DEV" >>"$LOG" 2>&1 || die "a verificacao falhou: grave de novo (ou troque o pendrive)"
+feito
+passo 4/4 "Copiando arquivos"; echo
+ITENS=(); for x in out/gba out/j2me out/xrandr out/neofetch out/uptime out/free out/lscpu out/whoami out/hostname out/id out/version out/lsmod out/lspci out/uname extras/*.epe tools/semente/*; do [ -f "$x" ] && ITENS+=("$x"); done
+$SUDO env FERRIX_DISCO_MIB="${FERRIX_DISCO_MIB:-}" python3 tools/pendrive-fat32.py "$DEV" ${BK:+--restaurar "$BK"} --extras extras "${ITENS[@]}" 2>>"$LOG" || die "nao consegui preparar a particao"
+$SUDO sync; $SUDO partprobe "$DEV" 2>/dev/null || true
+echo
+echo "  Pronto. Boot em modo BIOS/Legacy (HP 2133: F9 e escolha o USB)."
+echo "  Log do sistema:  tools/ler-log.sh $DEV"
+echo "  Detalhes desta gravacao:  $LOG"

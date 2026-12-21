@@ -81,7 +81,7 @@ pub fn read_bytes_yielding(p: &str) -> Result<Vec<u8>, &'static str> {
 }
 /// Pre-carga em segundo plano: quando ninguem esta pronto para rodar, le 16 KiB por vez dos programas
 /// mais usados do HOME para o cache, assim abrir o GBA nao toca mais no pendrive (BIOS trava a maquina inteira).
-const PREFETCH: [&str; 2] = ["/home/live/gba", "/home/live/xrandr"];
+const PREFETCH: [&str; 2] = ["/home/live/gba", "/home/live/j2me"];
 struct Pf { path: &'static str, ext: Vec<Ext>, len: usize, off: usize, buf: Vec<u8> }
 #[derive(Default)] struct PfState { idx: usize, cur: Option<Pf> }
 static PF: IrqLock<PfState> = IrqLock::new(PfState { idx: 0, cur: None });
@@ -138,10 +138,10 @@ pub fn can_write(uid: u32, p: &str) -> bool {
 fn check_parent(p: &str) -> Result<(), &'static str> {
     match kind(parent(p)) { Some(Kind::Dir) => Ok(()), Some(_) => Err("Not a directory"), None => Err("No such file or directory") }
 }
-/// /mnt (pendrives) e /roms sao somente leitura.
+/// /mnt (pendrives) sao somente leitura.
 /// Dentro de um volume de /mnt (`/mnt/<vol>/...`): escrita vai para `discos` (FAT com escrita, P19).
 fn mnt_sub(p: &str) -> bool { p.strip_prefix("/mnt/").map_or(false, |r| r.contains('/') && !r.ends_with('/')) }
-fn ro(p: &str) -> bool { p == "/mnt" || (p.starts_with("/mnt/") && !mnt_sub(p)) || p == "/roms" || p.starts_with("/roms/") }
+fn ro(p: &str) -> bool { p == "/mnt" || (p.starts_with("/mnt/") && !mnt_sub(p)) }
 pub fn mkdir(p: &str) -> Result<(), &'static str> {
     if mnt_sub(p) { return crate::discos::mkdir(p) }
     if ro(p) { return Err("Read-only file system") }
@@ -179,6 +179,7 @@ pub fn rm(p: &str, recursive: bool) -> Result<(), &'static str> {
     if ro(p) { return Err("Read-only file system") }
     crate::home::touch(p);
     ev("apagar", p);
+    if kind(p).map_or(false, |k| k != Kind::Dir || recursive) { crate::home::removed(p) }
     match kind(p) {
         None => Err("No such file or directory"), Some(Kind::Dir) if !recursive => Err("Is a directory"),
         Some(Kind::Dir) => { let pre = format!("{}/", p); FS.lock(|f| { let ks: Vec<String> = f.keys().filter(|k| *k == p || k.starts_with(&pre)).cloned().collect(); for k in ks { if let Some(n) = f.remove(&k) { rel(&n) } } }); Ok(()) }
@@ -196,10 +197,10 @@ fn ev(op: &str, p: &str) { if !p.starts_with("/tmp/") { crate::klog::event("arqu
 pub fn installed() -> bool { &crate::bios::boot_sector()[440..444] == b"FXIN" }
 /// Faz parte da arvore do sistema (tudo menos o que e gerado ou montado a cada boot).
 fn system_tree(k: &str) -> bool {
-    k != "/" && !["/proc", "/dev", "/tmp", "/mnt", "/roms", "/boot", "/etc/os-release", "/etc/issue"].iter().any(|d| k.strip_prefix(d).map_or(false, |r| r.is_empty() || r.starts_with('/')))
+    k != "/" && !["/proc", "/dev", "/tmp", "/mnt", "/boot", "/etc/os-release", "/etc/issue"].iter().any(|d| k.strip_prefix(d).map_or(false, |r| r.is_empty() || r.starts_with('/')))
 }
 /// Live: so /home e /root. Instalado: a arvore inteira.
-pub fn persisted(k: &str) -> bool { k.starts_with("/home/") || k.starts_with("/root/") || (installed() && system_tree(k)) }
+pub fn persisted(k: &str) -> bool { k.starts_with("/home/") || k.starts_with("/root/") || ((installed() || crate::home::fat_mode()) && system_tree(k)) }
 /// Pastas e arquivos da arvore do sistema (usado pelo Instalador); `true` = pasta.
 pub fn tree() -> Vec<(String, bool)> {
     FS.lock(|f| f.iter().filter(|(k, n)| system_tree(k) && matches!(n, Node::Dir | Node::File(_) | Node::Disk(_))).map(|(k, n)| (k.clone(), matches!(n, Node::Dir))).collect())
@@ -325,19 +326,11 @@ pub fn mount_entry(path: &str, kind: u8, len: u32, ext: Vec<Ext>) -> bool {
     FS.lock(|f| { f.insert(path.to_string(), if kind == b'5' { Node::Dir } else { Node::Disk(DiskFile { len: len as usize, ext, cache: None }) }); });
     true
 }
-/// Monta uma entrada de /roms (particao FAT16 ROMS). Nao e `persisted`: nunca vai para o indice do HOME; escrever nela troca por copia na RAM.
 /// Tira do mapa o no `path` e tudo que esta dentro dele (desmonta um volume de /mnt).
 pub fn unmount(path: &str) { let pre = format!("{}/", path); FS.lock(|f| { let ks: Vec<String> = f.keys().filter(|k| *k == path || k.starts_with(&pre)).cloned().collect(); for k in ks { f.remove(&k); } }) }
+pub fn restore_begin() { FS.lock(|f| { f.remove("/home/live/README"); }) }
 pub fn mount_ro(path: &str, dir: bool, len: u32, ext: Vec<Ext>) {
     FS.lock(|f| { f.insert(path.to_string(), if dir { Node::Dir } else { Node::Disk(DiskFile { len: len as usize, ext, cache: None }) }); });
-}
-/// Formato antigo (tar inteiro): tira o conteudo padrao e insere cada entrada na RAM; o proximo save converte.
-pub fn restore_begin() { FS.lock(|f| { f.remove("/home/live/README"); }) }
-pub fn restore_entry(name: &str, kind: u8, data: Vec<u8>) -> bool {
-    let p = format!("/{}", name);
-    if !persisted(&p) { return false }
-    FS.lock(|f| { f.insert(p, if kind == b'5' { Node::Dir } else { Node::File(data) }); });
-    true
 }
 // ---- fim do bloco ----
 pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
@@ -354,7 +347,7 @@ pub fn rename(from: &str, to: &str) -> Result<(), &'static str> {
         for k in keys { if let Some(n) = f.remove(&k) { if let Some(old) = f.insert(format!("{}{}", to, &k[from.len()..]), n) { rel(&old) } } }
         Ok(())
     })?;
-    crate::home::touch(from); crate::home::touch(to); ev("renomear", &format!("{} -> {}", from, to)); Ok(())
+    crate::home::renamed(from, to); crate::home::touch(from); crate::home::touch(to); ev("renomear", &format!("{} -> {}", from, to)); Ok(())
 }
 
 // ---- arquivos de /proc ----

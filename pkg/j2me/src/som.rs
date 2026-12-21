@@ -5,9 +5,9 @@ pub const RATE: u64 = 48_000;
 const INC: [u32; 12] = [731558, 775059, 821146, 869974, 921705, 976513, 1034579, 1096099, 1161276, 1230329, 1303488, 1380998];
 fn inc_nota(n: u8) -> u32 { INC[(n % 12) as usize] << (n / 12).min(10) }
 struct Ev { t: u64, ch: u8, k: u8, a: u8, b: u8 }
-struct Voz { ch: u8, nota: u8, vel: u8, ph: u32, inc: u32, env: i32, solta: bool, perc: bool, onda: u8, idade: u32 }
-enum Fonte { Midi { ev: Vec<Ev>, prox: usize }, Wav { d: Vec<i16>, rate: u64 }, Tom { inc: u32, ph: u32, vol: i32, resta: u64 } }
-pub struct Pl { fonte: Fonte, pub tocando: bool, pub loops: i32, pub vol: i32, pos: u64, voz: Vec<Voz>, prog: [u8; 16], cvol: [u8; 16], ruido: u32 }
+struct Voz { ch: u8, nota: u8, vel: u8, ph: u32, inc: u32, env: i32, solta: bool, perc: bool, onda: u8, idade: u32, atk: i32, g: i32 }
+enum Fonte { Midi { ev: Vec<Ev>, prox: usize }, Wav { d: Vec<i16>, passo: u64 }, Tom { inc: u32, ph: u32, vol: i32, resta: u64 } }
+pub struct Pl { fonte: Fonte, pub tocando: bool, pub loops: i32, pub vol: i32, pos: u64, voz: Vec<Voz>, prog: [u8; 16], cvol: [u8; 16], ruido: u32, lp: i32, alvo: i32 }
 #[derive(Default)]
 pub struct Som { pub pl: Vec<Option<Pl>> }
 fn u16be(d: &[u8], o: usize) -> Option<u32> { Some((*d.get(o)? as u32) << 8 | *d.get(o + 1)? as u32) }
@@ -71,10 +71,10 @@ fn wav(d: &[u8]) -> Option<(Vec<i16>, u64)> {
 }
 impl Som {
     fn novo(&mut self, p: Pl) -> i32 { for (i, s) in self.pl.iter_mut().enumerate() { if s.is_none() { *s = Some(p); return i as i32 } } self.pl.push(Some(p)); self.pl.len() as i32 - 1 }
-    fn base(fonte: Fonte) -> Pl { Pl { fonte, tocando: false, loops: 1, vol: 100, pos: 0, voz: Vec::new(), prog: [0; 16], cvol: [100; 16], ruido: 1 } }
+    fn base(fonte: Fonte) -> Pl { Pl { fonte, tocando: false, loops: 1, vol: 100, pos: 0, voz: Vec::new(), prog: [0; 16], cvol: [100; 16], ruido: 1, lp: 0, alvo: 0 } }
     /// Cria um player a partir dos bytes de um arquivo (MIDI ou WAV PCM). `None` = formato sem suporte.
     pub fn criar(&mut self, d: &[u8]) -> Option<i32> {
-        let f = if let Some(ev) = midi(d) { Fonte::Midi { ev, prox: 0 } } else if let Some((d, rate)) = wav(d) { Fonte::Wav { d, rate } } else { return None };
+        let f = if let Some(ev) = midi(d) { Fonte::Midi { ev, prox: 0 } } else if let Some((d, rate)) = wav(d) { Fonte::Wav { d, passo: (rate << 32) / RATE } } else { return None };
         Some(self.novo(Self::base(f)))
     }
     pub fn tom(&mut self, nota: i32, ms: i32, vol: i32) {
@@ -100,11 +100,17 @@ impl Som {
 impl Pl {
     fn amostra(&mut self) -> i32 {
         match &mut self.fonte {
-            Fonte::Tom { inc, ph, vol, resta } => { if *resta == 0 { self.tocando = false; return 0 } *resta -= 1; *ph = ph.wrapping_add(*inc); (if *ph < 1 << 31 { 12000 } else { -12000 }) * *vol / 100 }
-            Fonte::Wav { d, rate } => {
-                let i = (self.pos * *rate / RATE) as usize;
+            Fonte::Tom { inc, ph, vol, resta } => { if *resta == 0 { self.tocando = false; return 0 } *resta -= 1; *ph = ph.wrapping_add(*inc);
+                // triangulo suavizado + rampa de saida: a quadrada seca estalava e cansava
+                let t = ((*ph >> 16) as i32 - 32768).abs() - 16384; let env = (*resta).min(128) as i32;
+                let bruto = (t * 2).clamp(-24000, 24000) / 2; self.lp += (bruto - self.lp) >> 1; self.lp * *vol / 100 * env / 128 }
+            // interpolacao linear (WAV de 8/11 kHz repetindo amostra soava aspero), em ponto fixo 32.32 sem divisao
+            Fonte::Wav { d, passo } => {
+                let x = self.pos * *passo; let i = (x >> 32) as usize;
                 if i >= d.len() { if self.loops != 1 && !d.is_empty() { if self.loops > 1 { self.loops -= 1 } self.pos = 0; return 0 } self.tocando = false; self.pos = 0; return 0 }
-                self.pos += 1; d[i] as i32
+                self.pos += 1;
+                let (a, b) = (d[i] as i32, d.get(i + 1).map_or(0, |&v| v as i32));
+                a + (((b - a) * ((x >> 18) as i32 & 0x3FFF)) >> 14)
             }
             Fonte::Midi { .. } => self.midi_amostra(),
         }
@@ -114,27 +120,34 @@ impl Pl {
         while *prox < ev.len() && ev[*prox].t <= self.pos {
             let e = &ev[*prox]; *prox += 1; let c = (e.ch & 15) as usize;
             match e.k {
-                1 => { let perc = c == 9; if self.voz.len() >= 20 { self.voz.remove(0); }
+                1 => { let perc = c == 9; if self.voz.len() >= 12 { self.voz.remove(0); }
                     let pr = self.prog[c]; let onda = if perc { 3 } else if pr >= 80 && pr < 104 || (24..32).contains(&pr) || (56..64).contains(&pr) { 1 } else if pr >= 32 && pr < 40 { 0 } else { 2 };
-                    self.voz.push(Voz { ch: e.ch & 15, nota: e.a, vel: e.b, ph: 0, inc: inc_nota(e.a), env: 32767, solta: false, perc, onda, idade: 0 }) }
+                    self.voz.push(Voz { ch: e.ch & 15, nota: e.a, vel: e.b, ph: 0, inc: inc_nota(e.a), env: 32767, solta: false, perc, onda, idade: 0, atk: 0, g: 0 }) }
                 0 => for v in self.voz.iter_mut() { if v.ch == e.ch & 15 && v.nota == e.a && !v.perc { v.solta = true } },
                 2 => self.prog[c] = e.a, 3 => self.cvol[c] = e.b,
                 _ => for v in self.voz.iter_mut() { if v.ch == e.ch & 15 { v.solta = true } },
             }
         }
+        // vozes calculadas a 24 kHz (metade da CPU); a amostra impar sai do passa-baixa, que interpola
+        if self.pos & 1 == 1 { self.lp += ((self.alvo - self.lp) * 5) >> 3; self.pos += 1; return self.lp }
         let mut soma = 0i32;
         for v in self.voz.iter_mut() {
             let dec = if v.perc { match v.nota { 42 | 44 | 46 | 49 | 51 | 57 => 8, _ => 11 } } else if v.onda == 2 && self.prog[v.ch as usize] < 24 { 14 } else { 0 };
-            if dec > 0 { v.env -= v.env >> dec } if v.solta { v.env -= (v.env >> 8) + 1 } else if v.perc { v.solta = v.env < 64 }
-            v.idade += 1; if v.idade > 288_000 { v.solta = true } // nota sem note-off: solta apos 6 s
-            v.ph = v.ph.wrapping_add(v.inc);
+            if dec > 0 { v.env -= v.env >> (dec - 1) } if v.solta { v.env -= (v.env >> 7) + 2 } else if v.perc { v.solta = v.env < 64 }
+            v.idade += 2; if v.idade > 288_000 { v.solta = true } // nota sem note-off: solta apos 6 s
+            v.ph = v.ph.wrapping_add(v.inc << 1);
             let p = (v.ph >> 16) as i32;
             let w = if v.perc && !matches!(v.nota, 35 | 36 | 41 | 43 | 45 | 47 | 48 | 50) { self.ruido ^= self.ruido << 13; self.ruido ^= self.ruido >> 17; self.ruido ^= self.ruido << 5; (self.ruido >> 16) as i32 - 32768 }
                     else { match v.onda { 0 => if p < 32768 { 32767 } else { -32767 }, 1 => if p < 16384 { 32767 } else { -32767 }, _ => (p - 32768).abs() * 2 - 32768 } };
-            let w = if v.perc && matches!(v.nota, 35 | 36 | 41 | 43 | 45 | 47 | 48 | 50) { (((v.ph >> 16) as i32 - 32768).abs() * 2 - 32768) } else { w };
-            soma += (w >> 4) * v.vel as i32 / 127 * (v.env >> 4) / 2048 * self.cvol[v.ch as usize] as i32 / 127 * 3 / 2;
+            let w = if v.perc && matches!(v.nota, 35 | 36 | 41 | 43 | 45 | 47 | 48 | 50) { ((v.ph >> 16) as i32 - 32768).abs() * 2 - 32768 } else { w };
+            // ganho recalculado a cada 32 amostras (3 divisoes por voz/amostra antes); ataque de ~5 ms tira os estalos
+            if v.idade & 62 == 2 { v.g = v.vel as i32 * self.cvol[v.ch as usize] as i32 * (v.env >> 4) / 16129; }
+            if v.atk < 256 { v.atk += 2 }
+            soma += (((w >> 4) * v.g) >> 11) * v.atk >> 8;
         }
-        self.voz.retain(|v| v.env > 40);
+        self.voz.retain(|v| v.env > 200);
+        // passa-baixa de 1 polo: amacia o serrilhado (aliasing) das ondas quadradas; 3/2 = mesmo volume de antes
+        self.alvo = soma * 3 / 2; self.lp += ((self.alvo - self.lp) * 5) >> 3; let soma = self.lp;
         self.pos += 1;
         if *prox >= ev.len() && self.voz.is_empty() {
             if self.loops != 1 { if self.loops > 1 { self.loops -= 1 } self.pos = 0; *prox = 0 } else { self.tocando = false }

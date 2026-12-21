@@ -56,24 +56,8 @@ test:
 	@sh tests/run.sh
 
 run: all gba-bin j2me-bin xrandr neofetch cmds
-	truncate -s 96M $(OUT)/ferrix.img
-	python3 tools/esticar-home.py $(OUT)/ferrix.img
-	python3 tools/home.py $(OUT)/ferrix.img semear tools/semente
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/gba
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/j2me
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/xrandr
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/neofetch
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uptime
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/free
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lscpu
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/whoami
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/hostname
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/id
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/version
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lsmod
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/lspci
-	python3 tools/home.py $(OUT)/ferrix.img colocar $(OUT)/uname
-	@if [ -d extras ]; then python3 tools/home.py $(OUT)/ferrix.img extras extras; fi
+	truncate -s 256M $(OUT)/ferrix.img
+	python3 tools/pendrive-fat32.py $(OUT)/ferrix.img --extras extras $(OUT)/gba $(OUT)/j2me $(OUT)/xrandr $(OUT)/neofetch $(wildcard $(foreach c,$(CMDS),$(OUT)/$c) extras/*.epe tools/semente/*)
 	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QSOM) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)

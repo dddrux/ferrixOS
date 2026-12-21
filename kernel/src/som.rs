@@ -24,7 +24,16 @@ static SOM: Kcell<Som> = Kcell::new(Som { a: None, aberto: false, n: 0, ok: 0, p
 pub const RATE: u32 = 48_000;
 const FADE: u32 = RATE * 4; // bytes de 1 s: o som entra em rampa a cada abertura
 /// 0 ou errno negativo. O controlador e iniciado so na primeira abertura.
+/// Ocupado em open/write/close: o tick (IRQ) nao pode mexer no anel no meio deles.
+static BUSY: AtomicBool = AtomicBool::new(false);
+pub fn tick() {
+    if BUSY.load(Relaxed) { return }
+    let s = SOM.get();
+    if s.aberto { if let Some(a) = s.a.as_mut() { a.service(&KHal) } }
+}
+struct Guard; impl Guard { fn new() -> Guard { BUSY.store(true, Relaxed); Guard } } impl Drop for Guard { fn drop(&mut self) { BUSY.store(false, Relaxed) } }
 pub fn open() -> i32 {
+    let _g = Guard::new();
     let s = SOM.get();
     if s.aberto { return -16 }
     if s.a.is_none() {
@@ -36,6 +45,7 @@ pub fn open() -> i32 {
     s.n = 0; s.ok = 0; s.pico = 0; s.aberto = true; 0
 }
 pub fn write(d: &[u8]) -> i32 {
+    let _g = Guard::new();
     let s = SOM.get();
     let Some(a) = s.a.as_mut() else { return -19 };
     s.n = s.n.wrapping_add(1);
@@ -43,7 +53,7 @@ pub fn write(d: &[u8]) -> i32 {
     let (g, mut buf, mut r) = (ganho(), [0u8; 2048], 0i32);
     for c in d.chunks(2048) {
         let n = c.len() & !1;
-        for (i, q) in c[..n].chunks_exact(2).enumerate() { let v = i16::from_le_bytes([q[0], q[1]]); s.pico = s.pico.max(v.unsigned_abs()); let f = s.ok.saturating_add(r as u32 + i as u32 * 2).min(FADE); buf[i * 2..i * 2 + 2].copy_from_slice(&((((v as i32 * g) >> 8) as i64 * f as i64 / FADE as i64) as i16).to_le_bytes()) }
+        for (i, q) in c[..n].chunks_exact(2).enumerate() { let v = i16::from_le_bytes([q[0], q[1]]); s.pico = s.pico.max(v.unsigned_abs()); let f = s.ok.saturating_add(r as u32 + i as u32 * 2); let mut o = (v as i32 * g) >> 8; if f < FADE { o = o * (f >> 10) as i32 / (FADE >> 10) as i32 } /* sem divisao de 64 bits por amostra */ buf[i * 2..i * 2 + 2].copy_from_slice(&(o as i16).to_le_bytes()) }
         match a.write_pcm(&KHal, &buf[..n]) { Ok(k) => { r += k as i32; if k < n { break } } Err(_) => return -5 }
     }
     s.ok = s.ok.saturating_add(r.max(0) as u32);
@@ -52,6 +62,7 @@ pub fn write(d: &[u8]) -> i32 {
     r
 }
 pub fn close() {
+    let _g = Guard::new();
     let s = SOM.get();
     if let Some(a) = s.a.as_mut() { let _ = a.pausa(&KHal); }
     s.aberto = false;

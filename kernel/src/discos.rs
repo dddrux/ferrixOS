@@ -113,7 +113,7 @@ pub fn rescan() {
             if rd(drive, lba, &mut b).is_err() { continue }
             let Some(v) = fatfs::Vol::parse(&b) else { continue };
             let l = label(&b, v.fat32);
-            if l == "ROMS" { continue } // ja aparece em /roms
+            if l == "ROMS" || (l == "FERRIX" && drive == crate::bios::boot_drive()) { continue } // ja aparece em /roms ou e a propria raiz
             let base = if l.is_empty() || l == "NO NAME" { format!("usb{}", found.len()) } else { l };
             let mut name = base.clone(); let mut k = 2;
             while found.iter().any(|m| m.name == name) { name = format!("{} ({})", base, k); k += 1 }
@@ -163,7 +163,7 @@ fn scan_vol(slot: usize, name: &str) -> Result<(), &'static str> {
 }
 
 // ---- escrita (P19) ----
-struct DevBlk { drive: u8, lba: u64 }
+pub(crate) struct DevBlk { pub drive: u8, pub lba: u64 }
 impl fatw::Blk for DevBlk {
     fn rd(&mut self, s: u32, b: &mut [u8]) -> bool { rd(self.drive, self.lba + s as u64, b).is_ok() }
     fn wr(&mut self, s: u32, b: &[u8]) -> bool { wr(self.drive, self.lba + s as u64, b).is_ok() }

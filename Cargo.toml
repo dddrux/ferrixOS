@@ -49,6 +49,9 @@ lto = true
 codegen-units = 1
 
 # j2me: velocidade (o perfil global "s" prioriza tamanho; o interpretador e o rasterizador precisam de opt-level 3)
+# kernel no limite do boot em modo real: "z" no binario do kernel devolve folga
+[profile.release.package.ferrix-kernel]
+opt-level = "z"
 [profile.release.package.j2me]
 opt-level = 3
 [profile.release.package.j2me-fe]

@@ -300,6 +300,14 @@ impl<B: Blk> Fs<B> {
         if Self::split(path).is_empty() { return Ok((true, 0)) }
         let (_, e, _) = self.find(path)?; let e = e.ok_or(ENOENT)?; Ok((e.attr & 0x10 != 0, e.size))
     }
+    /// Trechos (setor relativo ao volume, quantidade) ocupados pelo arquivo.
+    pub fn extents(&mut self, path: &str) -> R<Vec<(u32, u32)>> {
+        let (_, e, _) = self.find(path)?; let e = e.ok_or(ENOENT)?;
+        if e.size == 0 || e.first < 2 { return Ok(Vec::new()) }
+        let ch = self.chain(e.first)?; let mut out: Vec<(u32, u32)> = Vec::new();
+        for s in self.cl_secs(&ch) { let s = s as u32; match out.last_mut() { Some(x) if x.0 + x.1 == s => x.1 += 1, _ => out.push((s, 1)) } }
+        Ok(out)
+    }
     pub fn read_file(&mut self, path: &str) -> R<Vec<u8>> {
         let (_, e, _) = self.find(path)?; let e = e.ok_or(ENOENT)?;
         if e.attr & 0x10 != 0 { return Err("Is a directory") }

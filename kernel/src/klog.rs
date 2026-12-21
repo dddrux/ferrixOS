@@ -1,8 +1,9 @@
 //! Log persistente: tudo que vai ao console tambem entra num buffer; `flush` grava no arquivo LOG.TXT da particao 1 do pendrive
 //! (FAT16 criada pelo mkimage, arquivo pre-alocado e contiguo), por INT 13h (bios.rs). No PC o arquivo abre como texto normal.
+use alloc::{format, string::String};
 use crate::{bios, sync::IrqLock};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use kcore::fat::{self, Bpb, Header, Scan};
+use kcore::fat::{self, Header};
 
 pub const CAP: usize = 32 * 1024;     // janela em RAM; a sessao no arquivo nao tem limite
 const KEEP: usize = 8 * 1024;         // texto ja gravado que fica na RAM para o dmesg
@@ -64,32 +65,23 @@ fn rd(drive: u8, lba: u64, out: &mut [u8]) -> Result<(), &'static str> { bios::r
 
 /// Acha a particao de log, valida o arquivo e abre uma nova sessao. `Ok(resumo)` ou `Err(motivo)` (log fica so na memoria).
 pub fn attach() -> Result<alloc::string::String, &'static str> {
-    use alloc::format;
     let drive = bios::boot_drive();
     let parts = fat::mbr_parts(bios::boot_sector()).ok_or("sem tabela de particoes (imagem antiga? rode make e grave de novo)")?;
+    attach_fat32(drive, &parts)
+}
+
+/// Formato atual: LOG.TXT e um arquivo contiguo na raiz da FAT32.
+fn attach_fat32(drive: u8, parts: &[kcore::fat::Part]) -> Result<String, &'static str> {
+    let p = parts.iter().find(|p| p.kind == 0x0C || p.kind == 0x0B).ok_or("particao FAT32 nao encontrada")?;
+    let mut fs = kcore::fatw::Fs::open(crate::discos::DevBlk { drive, lba: p.lba as u64 }).ok_or("FAT32 ilegivel")?;
+    let (_, size) = fs.stat("/LOG.TXT").map_err(|_| "LOG.TXT nao existe (recrie com ./install.sh)")?;
+    let ext = fs.extents("/LOG.TXT")?;
+    if ext.len() != 1 || size < 1024 * 1024 || size % 512 != 0 { return Err("LOG.TXT fragmentado (recrie com ./install.sh)") }
+    open_log(drive, p.lba as u64 + ext[0].0 as u64, size)
+}
+
+fn open_log(drive: u8, file_lba: u64, size: u32) -> Result<String, &'static str> {
     let mut sec = [0u8; 512];
-    let (mut found, mut part_lba) = (None, 0u64);
-    // imagens antigas listam o log na MBR; nas novas ele fica fora dela, no setor kcore::datapack::PART_LBA (4096 nas antigas)
-    for lba in parts.iter().filter(|p| p.kind == 0x0E || p.kind == 0x06).map(|p| p.lba as u64).chain([kcore::datapack::PART_LBA as u64, 4096]) {
-        rd(drive, lba, &mut sec)?;
-        if let Some(b) = Bpb::parse(&sec) { found = Some(b); part_lba = lba; break }
-    }
-    let bpb = found.ok_or("particao FERRIXLOG nao encontrada")?;
-    let (mut first, mut size) = (0u32, 0u32);
-    'raiz: for i in 0..bpb.root_sectors() {
-        rd(drive, part_lba + (bpb.root_start() + i) as u64, &mut sec)?;
-        match fat::scan_root(&sec) { Scan::Found { first: f, size: s } => { first = f as u32; size = s; break 'raiz } Scan::End => break, Scan::More => {} }
-    }
-    if first < 2 || size < 1024 * 1024 || size % 512 != 0 { return Err("LOG.TXT nao encontrado (ou pequeno demais) na particao") }
-    let clusters = (size + bpb.cluster_bytes() - 1) / bpb.cluster_bytes();
-    let (mut cache_lba, mut cache) = (u64::MAX, [0u8; 512]);
-    let ok = fat::contiguous(first, clusters, |c| {
-        let lba = part_lba + bpb.reserved as u64 + (c / 256) as u64;
-        if lba != cache_lba { if rd(drive, lba, &mut cache).is_err() { return None } cache_lba = lba }
-        Some(fat::fat16_entry(&cache, c))
-    });
-    if !ok { return Err("LOG.TXT fragmentado/movido (recrie com ./install.sh); o log ficou so na memoria") }
-    let file_lba = part_lba + bpb.cluster_sector(first) as u64;
     let file_sectors = size / 512;
     rd(drive, file_lba, &mut sec)?;
     let mut h = fat::parse_header(&sec).unwrap_or(Header { next: 1, wraps: 0, boots: 0 });

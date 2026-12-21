@@ -15,30 +15,89 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 static YIELD: AtomicBool = AtomicBool::new(false); // gravacao pedida por syscall: cede a CPU entre blocos
 
+// ---- particao unica FAT32 "FERRIX" (formato atual): arquivos comuns, visiveis em qualquer PC ----
+enum Op { Rm(String), Mv(String, String) }
+static FAT: IrqLock<Option<(u8, u64)>> = IrqLock::new(None);
+static OPS: IrqLock<Vec<Op>> = IrqLock::new(Vec::new());
+pub fn fat_mode() -> bool { FAT.lock(|f| f.is_some()) }
+pub fn removed(p: &str) { if fat_mode() && vfs::persisted(p) { OPS.lock(|o| o.push(Op::Rm(p.into()))) } }
+pub fn renamed(a: &str, b: &str) { if fat_mode() { OPS.lock(|o| o.push(Op::Mv(a.into(), b.into()))) } }
+
+fn attach_fat(drive: u8, lba: u64) -> Result<String, &'static str> {
+    let mut sec = buffer(512)?;
+    bios::read(drive, lba, &mut sec).map_err(|_| "erro de leitura da FAT32")?;
+    let v = kcore::fatfs::Vol::parse(&sec).ok_or("particao sem FAT32 valida")?;
+    let mut win = buffer(16 * 512)?; let mut base = u32::MAX;
+    let mut next = |c: u32| -> u32 {
+        let (o, w) = v.entry_pos(c); let w0 = ((o / 512) as u32) & !15;
+        if w0 >= v.fat_sectors { return 0 }
+        if base != w0 {
+            let n = (v.fat_sectors - w0).min(16) as usize;
+            if bios::read(drive, lba + v.fat_start as u64 + w0 as u64, &mut win[..n * 512]).is_err() { base = u32::MAX; return 0 }
+            base = w0;
+        }
+        let off = (o - w0 as u64 * 512) as usize;
+        v.entry_of(&win[off..off + w])
+    };
+    let mut rd = |s: u32, b: &mut [u8]| bios::read(drive, lba + s as u64, b).is_ok();
+    let list = kcore::fatfs::scan_with(&v, &mut next, &mut rd)?;
+    FAT.lock(|f| *f = Some((drive, lba)));
+    vfs::restore_begin();
+    let mut n = 0;
+    for x in list {
+        if x.path == "/LOG.TXT" || x.path.starts_with("/System Volume") || x.path.starts_with("/.") { continue }
+        if vfs::mount_entry(&x.path, if x.dir { b'5' } else { b'0' }, x.size, x.ext) { n += 1 }
+    }
+    DIRTY.store(true, Ordering::SeqCst); // grava na FAT32 os arquivos de sistema que ainda so existem na RAM
+    Ok(format!("disco: particao unica FAT32 com {} itens", n))
+}
+
+fn fat_rm(fs: &mut kcore::fatw::Fs<crate::discos::DevBlk>, p: &str) -> Result<(), &'static str> {
+    if fs.stat(p)?.0 { for it in fs.list(p)? { if it.name != "." && it.name != ".." { fat_rm(fs, &format!("{}/{}", p, it.name))? } } }
+    fs.remove(p)
+}
+
+fn write_fat(drive: u8, lba: u64) -> Result<(), &'static str> {
+    let mut fs = kcore::fatw::Fs::open(crate::discos::DevBlk { drive, lba }).ok_or("erro de leitura da FAT32")?;
+    let t = crate::rtc::now(); fs.set_time(t.y as u32, t.mo as u32, t.d as u32, t.h as u32, t.mi as u32, t.s as u32);
+    for op in OPS.lock(core::mem::take) {
+        // "nao existe" e normal aqui: o arquivo pode ter sido criado e apagado antes de ir para o disco
+        match op { Op::Rm(p) => { let _ = fat_rm(&mut fs, &p); } Op::Mv(a, b) => { let _ = fs.rename(&a, &b); } }
+    }
+    for (p, dir) in vfs::tree() {
+        if dir && vfs::persisted(&p) && fs.stat(&p).is_err() { fs.mkdir(&p)? }
+    }
+    for p in vfs::persisted_files()? {
+        let Some(snap) = vfs::file_snapshot(&p)? else { continue };
+        fs.write_file(&p, &snap)?;
+        let ext = fs.extents(&p)?.into_iter().map(|(start, n)| Ext { start, n }).collect();
+        if !vfs::file_committed(&p, snap, ext) { DIRTY.store(true, Ordering::SeqCst) }
+        if YIELD.load(Ordering::Relaxed) { crate::task::yield_cheap() }
+    }
+    fs.sync()
+}
+
 /// Chamado pelo vfs a cada alteracao.
 pub fn touch(p: &str) { if vfs::persisted(p) { DIRTY.store(true, Ordering::SeqCst) } }
 /// Setores de um arquivo apagado/substituido: so voltam a ser usados depois do proximo commit do indice (o anterior ainda os referencia).
-/// Extents da particao ROMS (somente leitura) levam este bit em `start`: nunca entram no alocador do HOME.
-const RFLAG: u32 = 0x8000_0000;
-static RM: IrqLock<Option<(u8, u64)>> = IrqLock::new(None);
-pub fn release(ext: &[Ext]) { ST.lock(|s| if let Some(s) = s { s.pending.extend(ext.iter().copied().filter(|e| e.start & (RFLAG | crate::discos::UFLAG) == 0)) }) }
+pub fn release(ext: &[Ext]) { ST.lock(|s| if let Some(s) = s { s.pending.extend(ext.iter().copied().filter(|e| e.start & crate::discos::UFLAG == 0)) }) }
 
 fn buffer(n: usize) -> Result<Vec<u8>, &'static str> {
     let mut v = Vec::new(); v.try_reserve_exact(n).map_err(|_| "sem memoria")?; v.resize(n, 0); Ok(v)
 }
-fn dev() -> Result<(u8, u64), &'static str> { ST.lock(|s| s.as_ref().map(|s| (s.drive, s.lba + s.lay.data as u64))).ok_or("sem particao HOME") }
+fn dev() -> Result<(u8, u64), &'static str> { if let Some(x) = FAT.lock(|f| *f) { return Ok(x) } ST.lock(|s| s.as_ref().map(|s| (s.drive, s.lba + s.lay.data as u64))).ok_or("sem particao HOME") }
 
 /// Le `len` bytes a partir de `off` do conteudo de um arquivo guardado em `ext` (so os setores necessarios).
 pub fn read_ext(ext: &[Ext], off: usize, len: usize) -> Result<Vec<u8>, &'static str> {
     if len == 0 { return Ok(Vec::new()) }
-    let (h, rm) = (dev(), RM.lock(|r| *r));
+    let h = dev();
     let (s0, s1) = (off / 512, (off + len - 1) / 512);
     let mut buf = buffer((s1 - s0 + 1) * 512)?;
     let mut ls = 0usize;
     for e in ext {
         let (a, b) = (ls.max(s0), (ls + e.n as usize).min(s1 + 1));
         if a < b {
-            let (drive, base, st) = if e.start & RFLAG != 0 { let (d, x) = rm.ok_or("sem particao ROMS")?; (d, x, e.start & !RFLAG) } else if e.start & crate::discos::UFLAG != 0 { let (d, x) = crate::discos::map(e.start).ok_or("pendrive removido")?; (d, x, 0) } else { let (d, x) = h?; (d, x, e.start) };
+            let (drive, base, st) = if e.start & crate::discos::UFLAG != 0 { let (d, x) = crate::discos::map(e.start).ok_or("pendrive removido")?; (d, x, 0) } else { let (d, x) = h?; (d, x, e.start) };
             crate::discos::rd(drive, base + st as u64 + (a - ls) as u64, &mut buf[(a - s0) * 512..(b - s0) * 512]).map_err(|_| "erro de leitura do HOME")?; }
         ls += e.n as usize;
     }
@@ -64,7 +123,7 @@ fn write_ext(drive: u8, base: u64, ext: &[Ext], data: &[u8]) -> Result<(), &'sta
     Ok(())
 }
 
-/// Leitor sequencial de um tar do formato antigo (blocos de CHUNK bytes).
+/// Leitor sequencial (blocos de CHUNK bytes).
 struct Rd { drive: u8, lba: u64, left: usize, buf: Vec<u8>, pos: usize, end: usize }
 impl Rd {
     fn new(drive: u8, lba: u64, len: usize) -> Result<Rd, &'static str> { Ok(Rd { drive, lba, left: len, buf: buffer(CHUNK.min(len.max(512)))?, pos: 0, end: 0 }) }
@@ -74,43 +133,12 @@ impl Rd {
         bios::read(self.drive, self.lba, &mut self.buf[..n]).map_err(|_| "erro de leitura do HOME")?;
         self.lba += (n / 512) as u64; self.left -= n; self.pos = 0; self.end = n; Ok(())
     }
-    fn read(&mut self, out: &mut [u8]) -> Result<(), &'static str> {
-        let mut done = 0;
-        while done < out.len() {
-            if self.pos == self.end { self.fill()? }
-            let k = (out.len() - done).min(self.end - self.pos);
-            out[done..done + k].copy_from_slice(&self.buf[self.pos..self.pos + k]);
-            self.pos += k; done += k;
-        }
-        Ok(())
-    }
-    fn skip(&mut self, mut n: usize) -> Result<(), &'static str> {
-        while n > 0 { if self.pos == self.end { self.fill()? } let k = n.min(self.end - self.pos); self.pos += k; n -= k }
-        Ok(())
-    }
 }
 fn adler_of(drive: u8, lba: u64, len: usize) -> Result<u32, &'static str> {
     let mut r = Rd::new(drive, lba, len)?; let mut a = Adler::new();
     while r.left > 0 || r.pos < r.end { if r.pos == r.end { r.fill()? } a.update(&r.buf[r.pos..r.end]); r.pos = r.end }
     Ok(a.finish())
 }
-/// Formato antigo: carrega o tar do slot direto para a RAM (como arquivos ainda nao gravados).
-fn load_tar(drive: u8, lba: u64, len: usize) -> Result<usize, &'static str> {
-    let mut r = Rd::new(drive, lba, len)?;
-    let mut hd = [0u8; 512];
-    let mut n = 0;
-    vfs::restore_begin();
-    loop {
-        if r.left == 0 && r.pos == r.end { break }
-        r.read(&mut hd)?;
-        let e = match kcore::tar::header(&hd) { None => break, Some(e) => e? };
-        let mut data = Vec::new();
-        if e.kind != b'5' { data.try_reserve_exact(e.size).map_err(|_| "sem memoria")?; data.resize(e.size, 0); r.read(&mut data)?; r.skip((512 - e.size % 512) % 512)? }
-        if vfs::restore_entry(e.name, e.kind, data) { n += 1 }
-    }
-    Ok(n)
-}
-
 /// Le o indice de um slot (verifica o Adler-32) e confere se os extents cabem e nao se sobrepoem.
 fn read_index(drive: u8, lba: u64, lay: Layout, h: Head) -> Result<Option<(Vec<u8>, Alloc)>, &'static str> {
     if adler_of(drive, lba + 1, h.len as usize)? != h.sum { return Ok(None) }
@@ -172,6 +200,7 @@ pub fn clone_step(drive: u8, lba: u64, sectors: u32) -> Result<Option<u32>, &'st
 
 pub fn attach() -> Result<String, &'static str> {
     let drive = bios::boot_drive();
+    if let Some(p) = kcore::fat::mbr_parts(bios::boot_sector()).and_then(|p| p.into_iter().find(|p| p.kind == 0x0C || p.kind == 0x0B)) { return attach_fat(drive, p.lba as u64) }
     let p = kcore::fat::mbr_parts(bios::boot_sector()).and_then(|p| p.into_iter().find(|p| p.kind == home::KIND && p.sectors >= 2 * 64)).ok_or("sem particao HOME")?;
     let lba = p.lba as u64;
     let lay = homefs::layout(p.sectors).ok_or("particao HOME pequena demais")?;
@@ -196,25 +225,7 @@ pub fn attach() -> Result<String, &'static str> {
         }
         return Err("HOME corrompido nos dois slots; nada sera gravado");
     }
-    // formato antigo (tar A/B)?
-    let (os, om) = (home::slot_sectors(p.sectors), home::max_tar(home::slot_sectors(p.sectors)));
-    let mut old: [Option<home::Head>; 2] = [None; 2];
-    for i in 0..2 { if bios::read(drive, lba + (i as u32 * os) as u64, &mut sec).is_ok() { old[i] = home::parse(&sec, om) } }
     ST.lock(|s| *s = Some(St { drive, lba, lay, seq: 0, next: 0, alloc: Alloc::new(lay.data_sectors), pending: Vec::new() }));
-    if old.iter().any(Option::is_some) {
-        let seq = |h: &Option<home::Head>| h.map_or(0, |h| h.seq);
-        let newest = if seq(&old[1]) > seq(&old[0]) { 1 } else { 0 };
-        for i in [newest, 1 - newest] {
-            let Some(h) = old[i] else { continue };
-            let at = lba + (i as u32 * os) as u64 + 1;
-            if adler_of(drive, at, h.len as usize)? != h.sum { continue }
-            let n = match load_tar(drive, at, h.len as usize) { Ok(n) => n, Err(e) => { ST.lock(|s| *s = None); return Err(e) } };
-            DIRTY.store(true, Ordering::SeqCst);
-            return Ok(format!("home: {} itens do formato antigo; serao convertidos no proximo save", n));
-        }
-        ST.lock(|s| *s = None);
-        return Err("HOME antigo corrompido; nada sera gravado");
-    }
     Ok(format!("home: particao nova (vazia), capacidade {} MiB", cap))
 }
 
@@ -222,9 +233,9 @@ pub fn attach() -> Result<String, &'static str> {
 /// `save` chamado por syscall (sync): outros processos (rx) seguem rodando entre os blocos gravados.
 pub fn save_bg() -> Result<(), &'static str> { YIELD.store(true, Ordering::Relaxed); let r = save(); YIELD.store(false, Ordering::Relaxed); r }
 pub fn save() -> Result<(), &'static str> {
-    if ST.lock(|s| s.is_none()) { return Err("sem particao HOME") }
+    if !fat_mode() && ST.lock(|s| s.is_none()) { return Err("sem particao HOME") }
     if BUSY.swap(true, Ordering::SeqCst) { return Err("gravacao em andamento") }
-    let r = if DIRTY.swap(false, Ordering::SeqCst) { write() } else { Ok(()) };
+    let r = if !DIRTY.swap(false, Ordering::SeqCst) { Ok(()) } else if let Some((d, l)) = FAT.lock(|f| *f) { write_fat(d, l) } else { write() };
     if r.is_err() { DIRTY.store(true, Ordering::SeqCst) }
     BUSY.store(false, Ordering::SeqCst);
     r
@@ -258,27 +269,3 @@ fn write() -> Result<(), &'static str> {
 /// `save` para os caminhos sem retorno (shell, desligar).
 pub fn save_quiet() { if let Err(e) = save() { if e != "sem particao HOME" { crate::kprintln!("home: NAO salvo - {}", e) } } }
 
-/// Monta /roms (somente leitura) com a particao FAT16 de rotulo ROMS (tipo 0x06/0x0E, criada por tools/criar-roms.py). O diretorio /roms sempre existe.
-pub fn attach_roms() -> Result<String, &'static str> {
-    vfs::mount_ro("/roms", true, 0, Vec::new());
-    let drive = bios::boot_drive();
-    let parts = kcore::fat::mbr_parts(bios::boot_sector()).ok_or("sem tabela de particoes")?;
-    let mut sec = buffer(512)?;
-    for p in parts.iter().filter(|p| (p.kind == 0x06 || p.kind == 0x0E) && p.sectors >= 4096) {
-        let lba = p.lba as u64;
-        if bios::read(drive, lba, &mut sec).is_err() || &sec[43..54] != b"ROMS       " { continue }
-        let v = kcore::fatfs::Vol::parse(&sec).ok_or("ROMS nao e FAT16")?;
-        let mut fat = buffer(v.fat_sectors as usize * 512)?;
-        bios::read(drive, lba + v.fat_start as u64, &mut fat).map_err(|_| "erro de leitura da FAT")?;
-        let mut rd = |s: u32, b: &mut [u8]| bios::read(drive, lba + s as u64, b).is_ok();
-        let mut n = 0;
-        for x in kcore::fatfs::scan(&v, &fat, &mut rd)? {
-            let ext = x.ext.iter().map(|e| Ext { start: e.start | RFLAG, n: e.n }).collect();
-            vfs::mount_ro(&format!("/roms{}", x.path), x.dir, x.size, ext);
-            if !x.dir { n += 1 }
-        }
-        RM.lock(|r| *r = Some((drive, lba)));
-        return Ok(format!("roms: {} arquivos em /roms ({} MiB, somente leitura)", n, p.sectors >> 11));
-    }
-    Err("sem particao ROMS")
-}

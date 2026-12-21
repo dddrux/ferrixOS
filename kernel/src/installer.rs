@@ -23,7 +23,7 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     if src == dst { return 0 }
     let mut mbr = [0u8; 512];
     if bios::read(src, 0, &mut mbr).is_err() { return -5 }
-    let Some(h) = (0..4).map(|i| 446 + 16 * i).find(|&o| mbr[o + 4] == 0xDA) else { return -19 };
+    let Some(h) = (0..4).map(|i| 446 + 16 * i).find(|&o| matches!(mbr[o + 4], 0xDA | 0x0C)) else { return -19 };
     let home = le(&mbr, h + 8);
     let total = setores(dst).min(0xFFFF_FFFF);
     let livre = total.saturating_sub(home as u64);
@@ -62,6 +62,7 @@ pub fn syscall(op: u32, disco: u32, arg: u32) -> i32 {
     for i in 0..4 { let o = 446 + 16 * i; if o != h { mbr[o..o + 16].fill(0) } }
     mbr[508..510].copy_from_slice(&ks);
     mbr[h] = 0x80;
+    mbr[h + 4] = 0xDA;   // o disco instalado usa o formato HOME
     mbr[h + 12..h + 16].copy_from_slice(&n.to_le_bytes());
     mbr[440..444].copy_from_slice(MARCA);
     match crate::home::clone_step(dst, home as u64, n) {

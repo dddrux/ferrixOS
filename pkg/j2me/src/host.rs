@@ -70,6 +70,8 @@ pub fn caminho_rms(jar: &str, indice: usize) -> String { alloc::format!("{}.{}.r
 /// Roda o MIDlet `indice` de `jar` ate ele sair (`destroyApp`/Esc/erro). Retorna o codigo de saida (0 ok).
 /// Duracao alvo de um quadro (ms): ~60 quadros/s; se a VM demorar mais, nao dorme.
 const QUADRO_MS: i64 = 16;
+/// So descarta um quadro (um sim, um nao) abaixo de ~20 fps. Com o limite em 16 ms o FPS visivel caia pela metade a toa.
+const LENTO_MS: i64 = 50;
 /// Jogos que desenham num tamanho fixo (o codigo ignora getWidth/getHeight): (MIDlet-Name, largura, altura).
 /// Quarto campo = `girar`: o jogo desenha o quadro ja girado 90 graus horario (espera o celular deitado); o host gira de volta (90 anti-horario) e mapeia o toque.
 const FIXOS: &[(&str, i32, i32, bool)] = &[("Little Big City", 240, 320, true), ("LittleBigCity", 240, 320, true), ("Diamond Rush", 320, 240, false)];
@@ -86,7 +88,7 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
     if let Err(e) = m.iniciar() { s.log(&alloc::format!("j2me: erro em startApp: {:?}\n", e)); return 1 }
     let (mut codigo, mut ultimo_rms, mut pendente) = (0, s.agora(), false);
     let mut t = s.agora(); let mut ev: Vec<(u16, u8)> = Vec::new(); let mut pt: Vec<(u8, i32, i32)> = Vec::new(); let mut primeiro = true; let mut quadros = 0u32; let mut esc = Img { w: 0, h: 0, px: Vec::new(), mutavel: true };
-    let mut pcm: Vec<i16> = Vec::new(); let (mut atrasou, mut c_emu, mut c_tela, mut t_fps) = (false, 0u32, 0u32, s.agora());
+    let mut pcm: Vec<i16> = Vec::new(); let mut som_ate = 0i64; let mut linhas_jogo = 0u32; let (mut atrasou, mut c_emu, mut c_tela, mut t_fps) = (false, 0u32, 0u32, s.agora());
     'laco: loop {
         quadros += 1;
         if let Some((nw, nh)) = s.tamanho().filter(|_| fixo.is_none()) {
@@ -116,8 +118,15 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
             if let Err(e) = r { s.log(&alloc::format!("j2me: erro no evento de ponteiro: {:?}\n", e)); codigo = 1; break 'laco }
         }
         let agora = s.agora(); let dt = (agora - t).clamp(1, 200); t = agora;
-        if m.vm.ext.som.ativo() { pcm.clear(); m.vm.ext.som.gerar(dt as usize * 48, &mut pcm); s.audio(&pcm) }
+        // mantem ~80 ms de som na fila pelo relogio (antes: so o tempo do quadro, qualquer atraso virava estalo)
+        if m.vm.ext.som.ativo() {
+            let agora48 = agora * 48; if som_ate < agora48 { som_ate = agora48 }
+            let n = (agora48 + 80 * 48 - som_ate).clamp(0, 9600) as usize;
+            pcm.clear(); m.vm.ext.som.gerar(n, &mut pcm); som_ate += n as i64; s.audio(&pcm)
+        } else { som_ate = 0 }
         if let Err(e) = m.passo(dt, 400_000) { s.log(&alloc::format!("j2me: erro: {:?}\n", e)); codigo = 1; break }
+        // System.out e excecoes que matam um fio do jogo vao para o log (antes sumiam: o jogo "travava" sem pista)
+        if !m.vm.saida.is_empty() { let t = core::mem::take(&mut m.vm.saida); if linhas_jogo < 200 { linhas_jogo += 1; s.log(&alloc::format!("j2me jogo: {}\n", t.chars().take(600).collect::<String>().trim_end())) } }
         match m.quadro() {
             // como no GBA: se o quadro anterior estourou o orcamento, nao mostra este (so o passo da VM roda), nunca dois seguidos
             Ok(pintou) => if (pintou || primeiro) && (primeiro || !atrasou) {
@@ -130,9 +139,11 @@ pub fn executar(s: &mut impl Sis, jar: &str, indice: usize, w: i32, h: i32) -> i
         if m.vm.destruido { break }
         if m.rms_alterado() { pendente = true }
         if pendente && agora - ultimo_rms >= 2000 { if s.gravar(&rms, &m.exportar_rms()) { pendente = false } ultimo_rms = agora }
-        let gasto = (s.agora() - agora).max(0); atrasou = gasto > QUADRO_MS && !atrasou; c_emu += 1;
+        let gasto = (s.agora() - agora).max(0); atrasou = gasto > LENTO_MS && !atrasou; c_emu += 1;
         if agora - t_fps >= 1000 { s.fps(c_emu, c_tela); c_emu = 0; c_tela = 0; t_fps = agora }
-        if gasto < QUADRO_MS { s.dormir((QUADRO_MS - gasto) as u32) }
+        // acorda quando o fio do jogo pedir (antes: grade fixa de 16 ms; sleep(35) virava 48 ms)
+        let alvo = m.vm.espera_ms().map_or(QUADRO_MS, |e| e.clamp(10, QUADRO_MS));
+        if gasto < alvo { s.dormir((alvo - gasto) as u32) }
     }
     if !m.vm.ignorados.is_empty() { s.log(&alloc::format!("j2me: {} metodo(s) de API ignorado(s): {}\n", m.vm.ignorados.len(), m.vm.ignorados.iter().take(25).cloned().collect::<Vec<_>>().join(" | "))) }
     let _ = m.destruir();

@@ -424,6 +424,8 @@ impl Vm {
     /// Pede para o fio atual ceder por `ms` (ou, fora de um fio, avanca o relogio virtual).
     pub fn dormir(&mut self, ms: i64) { let ms = ms.max(0); if self.em_fio { self.ceder = Some(ms) } else { self.tempo += ms } }
     pub fn avancar(&mut self, ms: i64) { self.tempo += ms }
+    /// Quanto falta para o proximo fio acordar.
+    pub fn espera_ms(&self) -> Option<i64> { self.fios.iter().flatten().filter(|f| !f.fim).map(|f| (f.acorda - self.tempo).max(0)).min() }
     /// Roda cada fio pronto por ate `passos` instrucoes (round-robin). Chamar so com a VM parada (fora de `chamar`).
     /// Retorna quantos fios continuam vivos.
     /// Diagnostico: metodo@pc atual de cada fio e quando acorda.
@@ -682,7 +684,7 @@ impl Vm {
 
     fn invocar_estatico(&mut self, cur: &mut Frame, r: &Oc, ipc: usize) -> Result<Fluxo, Th> {
         let Oc::Ref { cls, .. } = r else { return Err(Th::Fatal("ref")) };
-        let c = self.cls(cls)?;
+        let c = self.cls_rc(cls)?;   // cache por ponteiro: antes comparava o nome da classe em TODA chamada
         if let Some(nf) = self.init_passo(c) { cur.pc = ipc; return Ok(Fluxo::Chamar(nf)) }
         self.invocar(cur, r, false, true)
     }

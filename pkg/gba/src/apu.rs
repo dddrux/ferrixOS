@@ -3,16 +3,17 @@ use alloc::vec::Vec;
 pub const RATE: u32 = 48_000;
 const CPU: u64 = 16_777_216;
 #[derive(Clone, Copy, Default)]
-struct Ch { on: bool, len: u16, lenen: bool, vol: u8, env_dir: bool, env_step: u8, env_t: u8, ph: u32, inc: u32 }
+struct Ch { on: bool, len: u16, lenen: bool, vol: u8, env_dir: bool, env_step: u8, env_t: u8, ph: u32, inc: u32, x: u16 }
 pub struct Apu {
     pub out: Vec<i16>,
     fifo: [[i8; 32]; 2], head: [usize; 2], n: [usize; 2], cur: [i8; 2],
     c: [Ch; 4], lfsr: u16, nacc: u64, wpos: usize,
     acc: u64, fs_acc: u32, fs: u8,
+    lp: [i32; 2], dc: [(i32, i32); 2],
     cnt_l: u16, cnt_h: u16, cnt_x: u16, wave: [u8; 32], nr: [u16; 4],
 }
 impl Apu {
-    pub fn new() -> Apu { Apu { out: Vec::new(), fifo: [[0; 32]; 2], head: [0; 2], n: [0; 2], cur: [0; 2], c: [Ch::default(); 4], lfsr: 0x7FFF, nacc: 0, wpos: 0, acc: 0, fs_acc: 0, fs: 0, cnt_l: 0, cnt_h: 0, cnt_x: 0, wave: [0; 32], nr: [0; 4] } }
+    pub fn new() -> Apu { Apu { out: Vec::new(), fifo: [[0; 32]; 2], head: [0; 2], n: [0; 2], cur: [0; 2], c: [Ch::default(); 4], lfsr: 0x7FFF, nacc: 0, wpos: 0, acc: 0, fs_acc: 0, fs: 0, cnt_l: 0, cnt_h: 0, cnt_x: 0, wave: [0; 32], nr: [0; 4], lp: [0; 2], dc: [(0, 0); 2] } }
     fn push(&mut self, f: usize, v: u8) { if self.n[f] < 32 { let i = (self.head[f] + self.n[f]) & 31; self.fifo[f][i] = v as i8; self.n[f] += 1 } }
     /// Escrita de um byte nos registradores de som (offset 0x60..0xA7 dentro de IO). `io` ja contem o byte.
     pub fn write(&mut self, o: usize, v: u8, io: &[u8]) {
@@ -83,16 +84,14 @@ impl Apu {
             let ch = self.c[k];
             if !ch.on { continue }
             let x = (r16(if k == 0 { 0x64 } else { 0x6C }) & 0x7FF) as u64;
-            let inc = ((131_072u64 << 32) / (2048 - x) / RATE as u64) as u32;
-            let c = &mut self.c[k]; c.ph = c.ph.wrapping_add(inc);
+            let c = &mut self.c[k]; if c.x != x as u16 + 1 { c.x = x as u16 + 1; c.inc = ((131_072u64 << 32) / (2048 - x) / RATE as u64) as u32 } let inc = c.inc; c.ph = c.ph.wrapping_add(inc);
             let duty = [1u32, 2, 4, 6][((self.nr[k] >> 6) & 3) as usize];
             o[k] = (if (c.ph >> 29) < duty { ch.vol as i32 } else { 0 }) * 2 - 15;
         }
         let ch = self.c[2];
         if ch.on && r16(0x70) & 0x80 != 0 {
             let x = (r16(0x74) & 0x7FF) as u64;
-            let inc = ((65_536u64 << 32) / (2048 - x) / RATE as u64) as u32;
-            let c = &mut self.c[2]; c.ph = c.ph.wrapping_add(inc);
+            let c = &mut self.c[2]; if c.x != x as u16 + 1 { c.x = x as u16 + 1; c.inc = ((65_536u64 << 32) / (2048 - x) / RATE as u64) as u32 } let inc = c.inc; c.ph = c.ph.wrapping_add(inc);
             let s = (c.ph >> 27) as usize;
             let w = r16(0x72);
             let v = self.wave[s] as i32;
@@ -132,6 +131,12 @@ impl Apu {
                     if self.cnt_h >> (9 + f * 4) & 1 != 0 { l += s }
                     if self.cnt_h >> (8 + f * 4) & 1 != 0 { r += s }
                 }
+            }
+            // filtro: passa-baixa (o Direct Sound de 13-21 kHz reamostrado chia) e remocao de DC (estalos ao ligar canal)
+            for (k, v) in [&mut l, &mut r].into_iter().enumerate() {
+                self.lp[k] += ((*v - self.lp[k]) * 5) >> 3;
+                let (x1, y1) = self.dc[k]; let y = self.lp[k] - x1 + y1 - (y1 >> 9);
+                self.dc[k] = (self.lp[k], y); *v = y;
             }
             if self.out.len() < 48_000 { self.out.push(l.clamp(-32768, 32767) as i16); self.out.push(r.clamp(-32768, 32767) as i16) }
         }
