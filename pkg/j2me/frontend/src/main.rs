@@ -55,6 +55,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! { die("j2me: erro interno (panic)\n") 
 fn cstr(p: &str) -> Vec<u8> { let mut v = Vec::with_capacity(p.len() + 1); v.extend_from_slice(p.as_bytes()); v.push(0); v }
 
 /// `win`: modo janela (`-w`): o quadro vai para /tmp/j2me.fb ([u32 contador][pixels]) e as teclas vem de /tmp/j2me.keys (256 bytes, 1 = pressionada; byte 0 != 0 = sair).
+static mut CURBUF: Vec<u32> = Vec::new();
 static mut NATIVO: bool = false; // -n: nao troca o modo de video
 static mut UM: bool = false; // -1: quadro 1:1 (menos escrita na VRAM, com bordas); padrao: preenche a tela
 const BUDGET_PX: usize = 181_760; // 568x320 (1:1, sem escala): menos escrita na VRAM lenta do 2133
@@ -137,6 +138,19 @@ impl Sis for Fb {
         }
         // tela cheia sempre em 16:9 (vizinho mais proximo)
         let (w, h) = (w as usize, h as usize); if w == 0 || h == 0 { return }
+        // cursor do mouse: seta desenhada em cima de uma copia do quadro (o jogo e escalado, entao o tamanho acompanha a escala)
+        let px: &[u32] = if self.me >= 0 && px.len() >= w * h {
+            let cb = unsafe { &mut *core::ptr::addr_of_mut!(CURBUF) }; cb.clear(); cb.extend_from_slice(&px[..w * h]);
+            let (ox, oy, dw, dh) = self.dest; let (dw, dh) = (dw.max(1) as i32, dh.max(1) as i32);
+            let (cx, cy) = ((self.mx - ox as i32) * w as i32 / dw, (self.my - oy as i32) * h as i32 / dh);
+            let k = (w as i32 * 3 / dw).max(1); // 1 pixel de tela = k pixels do canvas (ao menos 1)
+            const SETA: [&str; 12] = ["X", "XX", "XWX", "XWWX", "XWWWX", "XWWWWX", "XWWWWWX", "XWWWXXXX", "XWXWX", "XX XWX", "X  XWX", "    XX"];
+            for (j, l) in SETA.iter().enumerate() { for (i, c) in l.bytes().enumerate() {
+                let col = match c { b'X' => 0x000000, b'W' => 0xFFFFFF, _ => continue };
+                for dy in 0..k { for dx in 0..k { let (x, y) = (cx + i as i32 * k + dx, cy + j as i32 * k + dy); if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h { cb[y as usize * w + x as usize] = col } } }
+            } }
+            &cb[..]
+        } else { px };
         // area 16:9 (maior possivel na tela); o jogo e esticado para preencher toda ela
         let (dw, dh) = if self.sw * h <= self.sh * w { (self.sw, (self.sw * h / w).max(1)) } else { ((self.sh * w / h).max(1), self.sh) }; // maior area com a proporcao do canvas (568x320 ~ 16:9; 320x240 = 4:3)
         // limite de pixels escritos na memoria de video por quadro (no 2133 a VRAM e lenta: 1280x720 = 3,7 MB/quadro nao chega a 60 fps); acima disso reduz mantendo a proporcao, centralizado

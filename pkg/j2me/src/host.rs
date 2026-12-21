@@ -34,7 +34,7 @@ pub fn tecla_midp(linux: u16) -> Option<i32> {
         103 => -1, 108 => -2, 105 => -3, 106 => -4, 28 | 57 | 96 => -5, 59 => SOFT_ESQ, 60 => SOFT_DIR,
         2..=10 => 49 + (linux as i32 - 2), 11 => 48, // 1..9, 0
         79..=81 => 49 + (linux as i32 - 79), 75..=77 => 52 + (linux as i32 - 75), 71..=73 => 55 + (linux as i32 - 71), 82 => 48, // teclado numerico
-        55 | 13 => 42, 78 | 12 => 35, // KP* ou '=' -> *, KP+ ou '-' -> #
+        55 | 13 | 16 => 42, 78 | 12 | 18 => 35, // * = KP*, '=' ou Q; # = KP+, '-' ou E (notebook sem teclado numerico)
         _ => return None,
     })
 }
