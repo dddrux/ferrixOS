@@ -15,3 +15,5 @@
 - [115 — Ferrix Web, navegador HTTP nativo do rdesk](115-navegador.md)
 
 - [116 — HTML, cores CSS, imagens embutidas e expressões limitadas](116-web.md)
+
+- [117 — Chrome auxiliar, HTTPS, JavaScript, CSS e ELF64 no UEFI X64](117-chrome.md)

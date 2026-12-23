@@ -1,5 +1,7 @@
 # Como testar o Ferrix no Google Chrome
 
+Para páginas HTTPS na janela do Ferrix, use [make chrome e a demonstração interativa](patches/117-chrome.md).
+
 Para navegar **dentro do Ferrix**, siga o [guia do navegador nativo](patches/115-navegador.md). Este documento trata do acesso remoto ao desktop.
 
 O Chrome roda no Linux x86-64 e exibe o desktop Ferrix i686 por noVNC e QEMU. Teclado e mouse controlam a VM. Há dois acessos independentes à rede. A página do console é local. Os comandos dentro do Ferrix usam a placa Ethernet emulada e o NAT do QEMU.

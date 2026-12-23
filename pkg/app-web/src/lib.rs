@@ -1,6 +1,8 @@
 //! Navegador HTTP do rdesk. Estado por janela, sem heap ou cache de documentos.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(any(test, target_arch = "x86")), allow(dead_code))]
+#[cfg(all(feature = "chrome", target_arch = "x86"))]
+mod chrome;
 mod media;
 use core::cell::Cell;
 
@@ -22,6 +24,8 @@ impl Url {
 }
 const HOME:&[u8]=b"Ferrix Web\n\nDigite um endereco HTTP e pressione Enter.\nExemplo: example.com\n\nCtrl+L   novo endereco      F5   recarregar\nSetas    voltar / avancar   1-8  abrir link\n\nHTTP sem criptografia. Nao envie dados pessoais.\nEste navegador exibe texto e links. HTTPS indisponivel.";
 pub struct Web {
+    #[cfg(all(feature = "chrome", target_arch = "x86"))]
+    remote: chrome::Remote,
     media: media::Media,
     input: Url,
     editing: bool,
@@ -37,6 +41,8 @@ pub struct Web {
 impl Web {
     pub fn novo() -> Self {
         let mut w = Self {
+            #[cfg(all(feature = "chrome", target_arch = "x86"))]
+            remote: chrome::Remote::new(),
             media: media::Media::new(),
             input: Url::EMPTY,
             editing: true,
@@ -50,6 +56,12 @@ impl Web {
             pending: false,
         };
         w.page[..HOME.len()].copy_from_slice(HOME);
+        #[cfg(feature = "chrome")]
+        {
+            let help=b"Ferrix Web + Chrome no Linux (sessao temporaria)\n\nCtrl+G   HTTPS     Ctrl+L   HTTP     F6   atualizar quadro\n\nDigite https://demo.ferrix.invalid para testar JS e CSS.\nOu pressione Ctrl+G e digite example.com.\n\nEvite senhas. Uma janela Chrome por vez.";
+            w.page[..help.len()].copy_from_slice(help);
+            w.len = help.len();
+        }
         w
     }
     fn visit(&mut self, url: Url) {
@@ -160,12 +172,34 @@ mod gui {
             "Navegador - Ferrix Web"
         }
         fn tamanho(&self) -> (i32, i32) {
-            (660, 420)
+            if cfg!(feature = "chrome") {
+                (644, 436)
+            } else {
+                (660, 420)
+            }
         }
         fn ativo(&self) -> bool {
+            #[cfg(feature = "chrome")]
+            if self.remote.busy() {
+                return true;
+            }
             self.pending
         }
         fn tick(&mut self) -> Efeito {
+            #[cfg(feature = "chrome")]
+            {
+                if self.remote.busy() {
+                    return self.receive();
+                }
+                if self.pending {
+                    self.remote.visible = false;
+                    let url = self.history[self.current];
+                    if url.bytes().starts_with(b"https://") {
+                        self.pending = false;
+                        return self.send(1, url.bytes());
+                    }
+                }
+            }
             if !self.pending {
                 return Efeito::Nada;
             }
@@ -197,6 +231,10 @@ mod gui {
                 t.texto(x + 100 + tail.len() * 8, y + 10, "_", 0x1470be);
             }
             t.texto(x + w - 30, y + 10, "Ir", 0xffffff);
+            #[cfg(feature = "chrome")]
+            if self.draw_remote(t, a) {
+                return;
+            }
             let (cols, rows) = grid(w, h);
             let max = self.rows(cols, |_, _, _| {}).saturating_sub(rows);
             self.max.set(max);
@@ -239,6 +277,35 @@ mod gui {
             );
         }
         fn tecla(&mut self, cd: u16, shift: bool, ctrl: bool) -> Efeito {
+            #[cfg(feature = "chrome")]
+            {
+                if self.remote.busy() {
+                    if !ctrl && self.remote.visible && !self.editing {
+                        if let Some(k) = libferrix::apps::tecla(cd, shift) {
+                            self.remote.queue(k)
+                        }
+                    }
+                    return Efeito::Nada;
+                }
+                if ctrl && cd == 34 {
+                    self.input = Url::from(b"https://").unwrap();
+                    self.editing = true;
+                    return Efeito::Mudou;
+                }
+                if self.remote.visible && !self.editing && !ctrl && cd != 63 {
+                    return match cd {
+                        104 | 103 => self.send(3, b"u"),
+                        109 | 108 => self.send(3, b"d"),
+                        64 => self.send(4, b""),
+                        105 => self.send(5, b""),
+                        106 => self.send(6, b""),
+                        _ => match libferrix::apps::tecla(cd, shift) {
+                            Some(k) => self.send(7, &[k]),
+                            None => Efeito::Nada,
+                        },
+                    };
+                }
+            }
             match cd {
                 38 if ctrl => {
                     self.input = Url::EMPTY;
@@ -269,12 +336,34 @@ mod gui {
             Efeito::Mudou
         }
         fn roda(&mut self, up: bool) -> Efeito {
+            #[cfg(feature = "chrome")]
+            if self.remote.visible {
+                return self.send(3, if up { b"u" } else { b"d" });
+            }
             self.move_by(if up { -3 } else { 3 });
             Efeito::Mudou
         }
         fn clique(&mut self, x: i32, y: i32, w: i32, h: i32) -> Efeito {
             if w < 180 || h < 90 {
                 return Efeito::Nada;
+            }
+            #[cfg(feature = "chrome")]
+            if self.remote.busy() {
+                return Efeito::Nada;
+            }
+            #[cfg(feature = "chrome")]
+            if self.remote.visible && y >= 36 {
+                if y >= h - 24 {
+                    return Efeito::Nada;
+                }
+                let xx = (x * 640 / w).clamp(0, 639) as u16;
+                let yy = ((y - 36) * 352 / (h - 60)).clamp(0, 351) as u16;
+                self.editing = false;
+                return self.send(2, &[xx as u8, (xx >> 8) as u8, yy as u8, (yy >> 8) as u8]);
+            }
+            #[cfg(feature = "chrome")]
+            if self.remote.visible && x < 64 {
+                return self.send(if x < 32 { 5 } else { 6 }, b"");
             }
             if y < 36 {
                 match x {

@@ -13,3 +13,5 @@
 [114](patches/114-resgate.md) — 52 comandos novos validados em IA32 e X64, RTL8139 opcional e cópia esparsa. [Teste do Chrome no anfitrião](CHROME.md).
 
 [115](patches/115-navegador.md) — Navegador nativo HTTP com janela, histórico e links no desktop BIOS i686.
+
+[117](patches/117-chrome.md) — HTTPS, CSS e JavaScript via Chrome no Linux, com janela no Ferrix. O console UEFI X64 roda um ELF64 Rust incorporado. Chrome nativo ainda pendente.

@@ -170,3 +170,8 @@ pub fn web(url: &[u8], out: &mut [u8]) -> usize {
     let r = unsafe { ferrix_syscall3(504, url.as_ptr() as u32, out.as_mut_ptr() as u32, out.len() as u32) };
     if r > 0 { (r as usize).min(out.len()) } else { 0 }
 }
+
+/// 505 opcional. A primeira chamada envia a acao, as seguintes consultam o quadro.
+pub fn web_frame(ticket:u32, buffer:&mut [u8])->i32 {
+    unsafe { ferrix_syscall3(505,ticket,buffer.as_mut_ptr() as u32,buffer.len() as u32) }
+}

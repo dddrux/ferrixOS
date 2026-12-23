@@ -114,6 +114,8 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         192 => sys_mmap(a, b, c, d, e, f.tf.ebp),                                      // mmap2 (192); o antigo (90) usa struct: nao suportado -> mesmos args so em mmap2
         91 => me.aspace.clone().map_or(EFAULT, |x| if x.get().unmap(a, b) { 0 } else { EINVAL }),
         125 => me.aspace.clone().map_or(EFAULT, |x| if x.get().protect(a, b, c & 7) { 0 } else { ENOMEM }),
+        #[cfg(feature="chrome")]
+        505 => bridge::transfer(a,b,c),
         // 504 (URL, buf, max): pagina HTTP e links separados por NUL. Nunca interpreta comandos.
         504 => match user_str(a) {
             Ok(url) => {
@@ -154,3 +156,7 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
     };
     f.tf.eax = r as u32;
 }
+
+#[cfg(feature="chrome")]
+#[path="bridge.rs"]
+mod bridge;

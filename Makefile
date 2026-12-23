@@ -13,7 +13,7 @@ $(if $(_STALE),$(info [ferrix] pasta do projeto mudou: cache do alvo i686 recria
 KLIMIT ?= 0x9F000
 # ALTO=1: kernel acima de 1 MiB (boot com INT 15h/87h + kernel-alto.ld): tira o teto de ~636 KiB (vira ~1,6 MiB, ate o pacote de dados). Padrao 0 = caminho antigo, ja testado.
 ALTO ?= 0
-KF = $(if $(filter 1,$(ALTO)),alto) $(if $(filter 1,$(RTL8139)),rtl8139)
+KF = $(if $(filter 1,$(ALTO)),alto) $(if $(filter 1,$(RTL8139)),rtl8139) $(if $(filter 1,$(CHROME)),chrome)
 KFLAG = $(if $(strip $(KF)),--features "$(strip $(KF))")
 BFLAG = $(if $(filter 1,$(ALTO)),--features alto)
 KBASE = $(if $(filter 1,$(ALTO)),0x100000,0x10000)
@@ -129,7 +129,7 @@ pkg-gba: gba-bin
 # rdesk (Rust): desktop novo (parte 1); gera out/rdesk
 $(OUT)/rdesk: FORCE
 	@mkdir -p $(OUT)
-	cargo rustc -q --release -p rdesk --target $(TARGET) $(BUILDSTD)
+	cargo rustc -q --release -p rdesk --target $(TARGET) $(BUILDSTD) $(if $(filter 1,$(CHROME)),--features chrome)
 	cp $(REL)/rdesk $(OUT)/rdesk
 
 # `make rdesk` = testes do libferrix + binario; a imagem (make/all) ja depende de $(OUT)/rdesk
@@ -170,3 +170,11 @@ navegador: imagem-navegador
 imagem-navegador:
 	$(MAKE) OUT=out/navegador all out/navegador/sparse-copy
 	python3 tools/live-image.py out/navegador
+
+.PHONY: chrome imagem-chrome
+imagem-chrome:
+	$(MAKE) CHROME=1 OUT=out/chrome all out/chrome/sparse-copy
+	python3 tools/live-image.py out/chrome
+chrome: imagem-chrome
+	npm ci --prefix tools/chrome --ignore-scripts --no-audit --no-fund
+	node tools/chrome/start.mjs

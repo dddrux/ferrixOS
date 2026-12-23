@@ -37,6 +37,12 @@ with tempfile.TemporaryDirectory() as tmp:
             until(b'PS/2 + COM1')
             assert b'RAM livre:' in log and b'GOP ' in log
             until(b'PS/2 + COM1\nferrix> ')
+            log = b''
+            vm.stdin.write(b'elf64\r')
+            vm.stdin.flush()
+            until(b'ferrix> ')
+            assert (b'ELF64 Rust: 168 primos ate 1000' if args.bits=='64' else b'ELF64 requer UEFI X64') in log, log[-400:]
+            print(log.decode(errors="replace"))
             commands = set()
             for case in Path(__file__).with_name('rescue.tsv').read_text().splitlines():
                 cmd, _, expected = case.partition('\t')

@@ -65,6 +65,23 @@ fn guide(ram: &mut ferrix_uefi::Ram) -> Option<()> {
     ram.import(&data[..n]).ok()
 }
 
+// Exclusivo do X64. O programa e parte da imagem EFI, nunca lido de
+// armazenamento externo. A memoria LOADER_CODE fica fora do mapa livre.
+#[cfg(target_arch = "x86_64")]
+fn load_probe() -> Option<usize> {
+    let obj = include_bytes!(concat!(env!("OUT_DIR"), "/probe.elf"));
+    let (text, offset) = kcore::elf64::Image::parse(obj).ok()?.flat_rx().ok()?;
+    let code = boot::allocate_pages(
+        boot::AllocateType::AnyPages,
+        boot::MemoryType::LOADER_CODE,
+        1,
+    )
+    .ok()?;
+    unsafe {
+        core::ptr::copy_nonoverlapping(text.as_ptr(), code.as_ptr(), text.len());
+        Some(code.as_ptr().add(offset) as usize)
+    }
+}
 #[entry]
 fn main() -> Status {
     if uefi::helpers::init().is_err() {
@@ -102,6 +119,10 @@ fn main() -> Status {
     }
     // Todos os protocolos foram fechados. Depois desta chamada não há alocação,
     // retorno ao firmware ou acesso ao console UEFI.
+    #[cfg(target_arch = "x86_64")]
+    let probe = load_probe();
+    #[cfg(not(target_arch = "x86_64"))]
+    let probe = None;
     let map = unsafe { boot::exit_boot_services(None) };
     unsafe { core::arch::asm!("cli", options(nostack)) };
     let mut free = 0u64;
@@ -118,7 +139,7 @@ fn main() -> Status {
             acpi: 0,
         });
     }
-    shell(&info, free, &stamp, &mut ram)
+    shell(&info, free, &stamp, &mut ram, probe)
 }
 
 struct Console {
@@ -221,7 +242,13 @@ fn key(shift: &mut u8) -> u8 {
     }
 }
 
-fn shell(info: &BootInfo, free: u64, stamp: &str, ram: &mut ferrix_uefi::Ram) -> ! {
+fn shell(
+    info: &BootInfo,
+    free: u64,
+    stamp: &str,
+    ram: &mut ferrix_uefi::Ram,
+    _probe: Option<usize>,
+) -> ! {
     unsafe {
         for (p, v) in [(1, 0), (3, 128), (0, 1), (1, 0), (3, 3), (2, 7), (4, 3)] {
             outb(0x3f8 + p, v)
@@ -318,8 +345,21 @@ fn shell(info: &BootInfo, free: u64, stamp: &str, ram: &mut ferrix_uefi::Ram) ->
                     let _ = writeln!(c, "pendente: {f:?}");
                 }
             }
+            b"elf64" => {
+                #[cfg(target_arch = "x86_64")]
+                if let Some(entry) = _probe {
+                    // SAFETY: entrada System V do probe.rs confiavel, copiada antes do ExitBootServices.
+                    let run: extern "sysv64" fn(u64) -> u64 =
+                        unsafe { core::mem::transmute(entry) };
+                    let _ = writeln!(c, "ELF64 Rust: {} primos ate 1000", run(1000));
+                } else {
+                    let _ = writeln!(c, "falha ao carregar ELF64");
+                }
+                #[cfg(not(target_arch = "x86_64"))]
+                let _ = writeln!(c, "ELF64 requer UEFI X64");
+            }
             b"help" => {
-                let _=writeln!(c,"cat guia (se FERRIX.TXT estiver presente)\nUEFI: uname lscpu lspci lsusb lsblk lsnet bootdate mmap fbinfo acpi features\nmem lshw clear halt | RAM temporaria: pwd cd mkdir rmdir ls find df du touch\nwrite append cp mv rm stat cat wc head tail grep cut tr nl tac rev uniq sort\nfold hexdump cmp paste diff echo basename dirname seq expr set unset env history");
+                let _=writeln!(c,"cat guia (se FERRIX.TXT estiver presente)\nUEFI: elf64 uname lscpu lspci lsusb lsblk lsnet bootdate mmap fbinfo acpi features\nmem lshw clear halt | RAM temporaria: pwd cd mkdir rmdir ls find df du touch\nwrite append cp mv rm stat cat wc head tail grep cut tr nl tac rev uniq sort\nfold hexdump cmp paste diff echo basename dirname seq expr set unset env history");
             }
             b"clear" => c.clear(),
             b"mem" => {
