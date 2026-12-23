@@ -1,6 +1,7 @@
 //! Navegador HTTP do rdesk. Estado por janela, sem heap ou cache de documentos.
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(any(test, target_arch = "x86")), allow(dead_code))]
+mod media;
 use core::cell::Cell;
 
 #[derive(Clone, Copy)]
@@ -21,6 +22,7 @@ impl Url {
 }
 const HOME:&[u8]=b"Ferrix Web\n\nDigite um endereco HTTP e pressione Enter.\nExemplo: example.com\n\nCtrl+L   novo endereco      F5   recarregar\nSetas    voltar / avancar   1-8  abrir link\n\nHTTP sem criptografia. Nao envie dados pessoais.\nEste navegador exibe texto e links. HTTPS indisponivel.";
 pub struct Web {
+    media: media::Media,
     input: Url,
     editing: bool,
     history: [Url; 8],
@@ -35,6 +37,7 @@ pub struct Web {
 impl Web {
     pub fn novo() -> Self {
         let mut w = Self {
+            media: media::Media::new(),
             input: Url::EMPTY,
             editing: true,
             history: [Url::EMPTY; 8],
@@ -107,6 +110,11 @@ impl Web {
         let mut i = 0;
         let mut parts = self.page[..self.len].split(|&b| b == 0);
         for line in parts.next().unwrap_or_default().split(|&b| b == 10) {
+            if line == [3] {
+                f(i, line, None);
+                i += 2;
+                continue;
+            }
             let mut rem = line;
             while rem.len() > cols {
                 let cut = rem[..cols]
@@ -168,25 +176,12 @@ mod gui {
                 self.page[..msg.len()].copy_from_slice(msg);
                 self.len = msg.len();
             }
-            // Fonte de 8 bits. Reduz cada caractere UTF-8 a um glifo sem alterar URLs ASCII.
-            let mut j = 0;
-            for i in 0..self.len {
-                let b = self.page[i];
-                if b & 0xc0 == 0x80 {
-                    continue;
-                }
-                self.page[j] = match b {
-                    0 | 10 | 32..=126 => b,
-                    _ => b'?',
-                };
-                j += 1;
-            }
-            self.len = j;
+            self.len = self.media.prepare(&mut self.page[..self.len]);
             Efeito::Mudou
         }
         fn desenhar(&self, t: &mut Tela, a: Area, _: &Ctx) {
             let Area { x, y, w, h } = a;
-            t.rect(x, y, w, h, 0xf6f9fc);
+            t.rect(x, y, w, h, self.media.bg);
             if w < 180 || h < 90 {
                 return;
             }
@@ -212,7 +207,11 @@ mod gui {
                     return;
                 }
                 let yy = y + 44 + (i - top) * 18;
-                if let Some(n) = link {
+                if line == [3] {
+                    if let Some((iw, ih)) = self.media.size.filter(|_| i + 1 < top + rows) {
+                        t.copiar(x + 12, yy, iw, ih, self.media.pixels.as_ptr());
+                    }
+                } else if let Some(n) = link {
                     t.texto(x + 12, yy, ascii(&[b'[', b'1' + n as u8, b']']), 0x005aa8);
                     t.texto(x + 44, yy, ascii(line), 0x005aa8);
                 } else {
@@ -220,7 +219,7 @@ mod gui {
                         x + 12,
                         yy,
                         ascii(line),
-                        if i == 0 { 0x006b65 } else { 0x192e42 },
+                        if i == 0 { 0x006b65 } else { self.media.fg },
                     );
                 }
             });

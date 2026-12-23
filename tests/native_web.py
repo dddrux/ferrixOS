@@ -1,4 +1,5 @@
 """Abre o navegador nativo e verifica a sequência HTTP sem internet ou noVNC."""
+import base64
 import http.server
 import os
 from pathlib import Path
@@ -14,7 +15,12 @@ requests = []
 class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         requests.append(self.path)
-        data = (b"<h1>Ferrix Web</h1><p>Teste de rede dentro do Ferrix.</p>"
+        logo = b"P6\n24 24\n255\n" + b"".join(
+            b"\xff\x81\x23" if (x//6 + y//6)%2 else b"\x00\x60\x90"
+            for y in range(24) for x in range(24))
+        data = (b"<style>body{background:#fff3ce;color:#16428a}</style>"
+                b"<h1>Ferrix Web</h1><p>Resultado JS: <script>document.write(20+22)</script></p>"
+                b"<img src='data:image/x-portable-pixmap;base64," + base64.b64encode(logo) + b"'>"
                 b"<a href='docs/page?q=1&amp;b=2'>Segunda pagina</a>"
                 if self.path == "/" else b"<h1>Segunda pagina</h1><p>Navegacao concluida.</p>")
         self.send_response(200)

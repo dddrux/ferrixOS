@@ -13,3 +13,5 @@
 - [114 — Resgate UEFI, RTL8139, imagem esparsa e teste do Chrome](114-resgate.md)
 
 - [115 — Ferrix Web, navegador HTTP nativo do rdesk](115-navegador.md)
+
+- [116 — HTML, cores CSS, imagens embutidas e expressões limitadas](116-web.md)

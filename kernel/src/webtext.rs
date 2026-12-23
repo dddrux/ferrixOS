@@ -36,7 +36,7 @@ fn entity(name: &str) -> Option<char> {
     }
 }
 
-fn href(mut attrs: &str) -> Option<&str> {
+fn attr<'a>(mut attrs: &'a str, wanted: &str) -> Option<&'a str> {
     while !attrs.is_empty() {
         attrs = attrs.trim_start();
         let end = attrs
@@ -62,7 +62,7 @@ fn href(mut attrs: &str) -> Option<&str> {
             value = &attrs[..end];
             attrs = &attrs[end..];
         }
-        if key.eq_ignore_ascii_case("href") {
+        if key.eq_ignore_ascii_case(wanted) {
             return Some(value);
         }
     }
@@ -116,6 +116,15 @@ pub fn resolve_link(base: &str, url: &str) -> Option<String> {
     (link.len() <= 512).then_some(link)
 }
 
+// Registros para o rdesk. Controles reservados nunca entram pela pagina.
+fn record(out: &mut String, kind: char, data: &str, limit: usize) {
+    if data.len() + out.len() + 2 <= limit && !data.bytes().any(|b| b <= 4) {
+        out.push(kind);
+        out.push_str(data);
+        out.push('\x04');
+    }
+}
+
 pub fn render(body: &[u8], limit: usize, base: &str, graphical: bool) -> String {
     let text = String::from_utf8_lossy(body);
     let mut src = text.as_ref();
@@ -133,6 +142,14 @@ pub fn render(body: &[u8], limit: usize, base: &str, graphical: bool) -> String 
             else {
                 break;
             };
+            if graphical && hidden == "/style" {
+                record(&mut out, '\x01', &src[..at], limit);
+            } else if graphical
+                && hidden == "/script"
+                && src[..at].trim_start().starts_with("document.write(")
+            {
+                record(&mut out, '\x02', &src[..at], limit);
+            }
             src = &src[at..];
         } else if let Some(comment) = src.strip_prefix("<!--") {
             let Some((_, rest)) = comment.split_once("-->") else {
@@ -157,8 +174,21 @@ pub fn render(body: &[u8], limit: usize, base: &str, graphical: bool) -> String 
                 hidden = "/script";
             } else if name.eq_ignore_ascii_case("style") {
                 hidden = "/style";
+            } else if graphical && name.eq_ignore_ascii_case("body") {
+                if let Some(style) = attr(&tag[i..], "style") {
+                    record(&mut out, '\x01', style, limit);
+                }
+            } else if graphical && name.eq_ignore_ascii_case("img") {
+                let before = out.len();
+                if let Some(url) = attr(&tag[i..], "src").filter(|s| s.starts_with("data:image/")) {
+                    record(&mut out, '\x03', url, limit);
+                }
+                if before == out.len() {
+                    let alt = attr(&tag[i..], "alt").unwrap_or("[imagem]");
+                    out.extend(alt.chars().filter(|c| !c.is_control()).take(80));
+                }
             } else if name.eq_ignore_ascii_case("a") && links.len() < 8 {
-                if let Some(url) = href(&tag[i..]) {
+                if let Some(url) = attr(&tag[i..], "href") {
                     if let Some(link) = resolve_link(base, &url.replace("&amp;", "&")) {
                         let n = links.iter().position(|v| v == &link).unwrap_or(links.len());
                         if n == links.len() {
@@ -169,9 +199,12 @@ pub fn render(body: &[u8], limit: usize, base: &str, graphical: bool) -> String 
                         }
                     }
                 }
+            } else if graphical && name.eq_ignore_ascii_case("li") {
+                out.push_str("\n-");
             } else if graphical
                 && [
-                    "br", "br/", "p", "div", "li", "h1", "h2", "h3", "/title", "tr",
+                    "br", "br/", "p", "div", "section", "article", "header", "footer", "h4", "h5",
+                    "h6", "h1", "h2", "h3", "/title", "tr",
                 ]
                 .iter()
                 .any(|v| name.eq_ignore_ascii_case(v))
@@ -277,4 +310,18 @@ fn hidden_markup() {
         ),
         "OK"
     );
+}
+
+#[test]
+fn metadata() {
+    assert_eq!(
+        render(
+            b"<body style='color:red'><script>document.write(2+3)</script><img alt='Logo' src='x'>",
+            100,
+            "site",
+            true
+        ),
+        "\x01color:red\x04\x02document.write(2+3)\x04Logo"
+    );
+    assert!(!render(b"<img alt='a\0b'><style>x\0y</style>", 100, "x", true).contains('\0'));
 }

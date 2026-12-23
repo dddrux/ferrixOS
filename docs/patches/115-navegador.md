@@ -1,5 +1,7 @@
 # 115 — Ferrix Web dentro do Ferrix
 
+Atualização posterior no [patch 116](116-web.md) com suporte parcial a CSS, imagens e expressões.
+
 O aplicativo Rust `pkg/app-web` roda no desktop rdesk de 32 bits. O próprio Ferrix resolve DNS, abre TCP, pede a página e apresenta texto e links na janela. O QEMU fornece uma Ethernet e1000 com NAT. O Linux pode estar conectado por Wi-Fi. O teste dispensa Chrome, Node.js e noVNC.
 
 ## Como abrir
