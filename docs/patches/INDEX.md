@@ -9,3 +9,5 @@
 - [112 — Leitor de páginas HTTP](112-web.md)
 
 - [113 — Boot UEFI e console no navegador](113-uefi-browser.md)
+
+- [114 — Resgate UEFI, RTL8139, imagem esparsa e teste do Chrome](114-resgate.md)

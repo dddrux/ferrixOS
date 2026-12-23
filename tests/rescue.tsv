@@ -1,0 +1,60 @@
+cat guia	Guia de resgate UEFI
+rm guia
+uname	FerrixOS UEFI
+lscpu	CPU
+lspci	8086:
+lsusb	Controladores PCI:
+lsblk	Controladores PCI:
+lsnet	Controladores PCI:
+bootdate	RTC no boot: 20
+mmap	base 0x
+fbinfo	stride=
+acpi	ACPI RSDP: Some
+features	pendente: Desktop
+mkdir tmp
+cd tmp
+pwd	/tmp
+touch empty
+write a beta two
+append a alpha one
+append a alpha one
+cp a b
+mv b c
+ls	c 29
+find c	/tmp/c
+df	3 de 12
+du	58 bytes
+stat a	29 bytes, 3 linhas
+cat a	beta two
+wc a	3 6 29
+head 1 a	beta two
+tail 1 a	alpha one
+grep alpha a	alpha one
+cut 2 a	two
+tr a x a	betx two
+nl a	2 alpha one
+tac a	alpha one
+rev a	owt ateb
+uniq a	beta two
+sort a	alpha one
+fold 4 a	beta
+hexdump a	62 65 74 61
+cmp a c	iguais
+paste a c	beta two | beta two
+append c delta
+diff a c	4: - +delta
+echo hello	hello
+basename /tmp/a	a
+dirname /tmp/a	/tmp
+seq 3 4	4
+expr 12 * 3	36
+set key value
+env key	key=value
+unset key
+history	set key value
+rm a
+rm c
+rm empty
+cd /
+rmdir tmp
+df	0 de 12 arquivos, 0 de 8 pastas

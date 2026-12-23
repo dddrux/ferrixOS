@@ -63,3 +63,5 @@ Sondas Realtek, escuta BCM4311 sob demanda e rede via passt no QEMU. Faltam xHCI
 [Patch 112](patches/112-web.md) — leitura de links e destinos HTTP testada em QEMU. HTTPS continua pendente.
 
 [Patch 113](patches/113-uefi-browser.md) — shell UEFI IA32/X64 com GOP e serial. Desktop BIOS acessível pelo navegador. MP3b e MP5 parciais, MP6 e MP7 pendentes.
+
+[114](patches/114-resgate.md) — P67 parcial com e1000 e RTL8139 no QEMU, P73 com cópia esparsa e inventário PCI compartilhado. MP5 ainda exige memória virtual e interrupções próprias. MP6 e MP7 pendentes.

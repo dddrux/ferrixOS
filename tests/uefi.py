@@ -36,6 +36,17 @@ with tempfile.TemporaryDirectory() as tmp:
             vm.stdin.flush()
             until(b'PS/2 + COM1')
             assert b'RAM livre:' in log and b'GOP ' in log
-            print(log[log.index(b'FerrixOS'):].decode(errors='replace'))
+            until(b'PS/2 + COM1\nferrix> ')
+            commands = set()
+            for case in Path(__file__).with_name('rescue.tsv').read_text().splitlines():
+                cmd, _, expected = case.partition('\t')
+                log = b''
+                vm.stdin.write(cmd.encode()+b'\r')
+                vm.stdin.flush()
+                until(b'ferrix> ')
+                result = log.partition(b'\n')[2]
+                assert b'erro:' not in result and expected.encode() in result, (cmd, result)
+                commands.add(cmd.split()[0])
+            print(f'EFI {args.bits}: {len(commands)} comandos distintos, mem e lshw OK')
         finally:
             vm.terminate()

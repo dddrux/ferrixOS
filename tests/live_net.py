@@ -1,11 +1,14 @@
 """Após make live-image, teste a FAT32 e dois clientes DHCP sem alterar o disco."""
 from pathlib import Path
 import struct
+import os
 import subprocess
 import tempfile
 import time
 
-image = Path(__file__).resolve().parents[1] / 'out/ferrix-live.img'
+image = Path(os.environ.get('FERRIX_IMG', Path(__file__).resolve().parents[1] / 'out/ferrix-live.img'))
+second = os.environ.get('FERRIX_SECOND', 'e1000')
+assert second in ('e1000', 'rtl8139')
 with image.open('rb') as disk:
     mbr = disk.read(512)
     assert mbr[510:] == b'\x55\xaa' and int.from_bytes(mbr[438:440], 'little') > 0
@@ -40,8 +43,8 @@ with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
     cmd = ['qemu-system-i386', '-drive', f'file={image},format=raw,snapshot=on',
            '-m', '128', '-display', 'none', '-serial', f'file:{root}/boot']
-    for i in (2, 3):
-        cmd += ['-netdev', f'user,id=n{i},net=10.0.{i}.0/24', '-device', f'e1000,netdev=n{i}',
+    for i, model in [(2, "e1000"), (3, second)]:
+        cmd += ['-netdev', f'user,id=n{i},net=10.0.{i}.0/24', '-device', f'{model},netdev=n{i}',
                 '-object', f'filter-dump,id=f{i},netdev=n{i},file={root}/{i}.pcap']
     with subprocess.Popen(cmd) as vm:
         try:
@@ -56,5 +59,5 @@ with tempfile.TemporaryDirectory() as folder:
         finally:
             vm.terminate()
     log = (root / 'boot').read_text(errors='replace')
-    assert 'particao unica FAT32' in log and log.count('Loaded misc module e1000.') == 2
-    print('OK: MBR, FAT32 e DHCP em duas placas e1000')
+    assert 'particao unica FAT32' in log and log.count('Loaded misc module e1000.') + log.count('Loaded misc module rtl8139.') == 2
+    print('OK: MBR, FAT32 e DHCP em e1000 e', second)

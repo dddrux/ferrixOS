@@ -14,3 +14,5 @@ qemu-exit = []
 us-layout = []
 # alto: kernel linkado em 0x100000 (kernel-alto.ld); exige o boot com a mesma feature e FERRIX_ALTO=1 no mkimage. Sem o teto de ~636 KiB.
 alto = []
+
+rtl8139 = []

@@ -11,7 +11,7 @@ if (!image || !statSync(image).isFile()) throw Error('Informe uma imagem regular
 const dir = mkdtempSync('/tmp/ferrix-web-');
 const socket = dir + '/vnc';
 const token = randomBytes(24).toString('hex');
-const vm = spawn('qemu-system-i386', ['-m','512','-drive',
+const vm = spawn('qemu-system-i386', ['-m','128','-device','VGA,edid=on,xres=1024,yres=600','-drive',
     'format=raw,snapshot=on,file=' + image.replaceAll(',',',,'),
     '-nic','user,model=e1000','-vnc','unix:' + socket], {stdio:'inherit'});
 const wss = new WebSocketServer({noServer:true});

@@ -13,7 +13,7 @@ $(if $(_STALE),$(info [ferrix] pasta do projeto mudou: cache do alvo i686 recria
 KLIMIT ?= 0x9F000
 # ALTO=1: kernel acima de 1 MiB (boot com INT 15h/87h + kernel-alto.ld): tira o teto de ~636 KiB (vira ~1,6 MiB, ate o pacote de dados). Padrao 0 = caminho antigo, ja testado.
 ALTO ?= 0
-KF = $(if $(filter 1,$(ALTO)),alto)
+KF = $(if $(filter 1,$(ALTO)),alto) $(if $(filter 1,$(RTL8139)),rtl8139)
 KFLAG = $(if $(strip $(KF)),--features "$(strip $(KF))")
 BFLAG = $(if $(filter 1,$(ALTO)),--features alto)
 KBASE = $(if $(filter 1,$(ALTO)),0x100000,0x10000)
@@ -57,7 +57,11 @@ test:
 	@sh tests/run.sh
 
 .PHONY: live-image
-live-image: all gba-bin j2me-bin xrandr neofetch cmds pkg-instalador
+$(OUT)/sparse-copy: tools/sparse-copy.rs
+	@mkdir -p $(OUT)
+	rustc --edition=2021 -O $< -o $@
+
+live-image: $(OUT)/sparse-copy all gba-bin j2me-bin xrandr neofetch cmds pkg-instalador
 	python3 tools/live-image.py $(OUT) $(OUT)/instalador $(OUT)/pkg $(OUT)/gba $(OUT)/j2me $(OUT)/xrandr $(OUT)/neofetch $(wildcard $(foreach c,$(CMDS),$(OUT)/$c) extras/*.epe tools/semente/*)
 
 run: live-image
@@ -148,6 +152,7 @@ j2me-test:
 uefi:
 	cargo build --locked --release --manifest-path boot-uefi/Cargo.toml --target i686-unknown-uefi --target x86_64-unknown-uefi
 	mkdir -p $(OUT)/uefi/EFI/BOOT
+	cp boot-uefi/FERRIX.TXT $(OUT)/uefi/
 	cp boot-uefi/target/i686-unknown-uefi/release/ferrix-uefi.efi $(OUT)/uefi/EFI/BOOT/BOOTIA32.EFI
 	cp boot-uefi/target/x86_64-unknown-uefi/release/ferrix-uefi.efi $(OUT)/uefi/EFI/BOOT/BOOTX64.EFI
 

@@ -10,3 +10,4 @@ out/ferrix-web.img
 tools/browser/node_modules/
 out/uefi/
 patch-*.zip
+out/sparse-copy

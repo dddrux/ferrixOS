@@ -9,3 +9,5 @@
 [Patch 112](patches/112-web.md) — leitura de links e destinos HTTP testada em QEMU. HTTPS continua pendente.
 
 [Patch 113](patches/113-uefi-browser.md) — UEFI IA32 e X64 em diagnóstico. Console web do desktop BIOS validado em Chromium.
+
+[114](patches/114-resgate.md) — 52 comandos novos validados em IA32 e X64, RTL8139 opcional e cópia esparsa. [Teste do Chrome no anfitrião](CHROME.md).

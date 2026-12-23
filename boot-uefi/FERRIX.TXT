@@ -1,0 +1,10 @@
+FerrixOS - Guia de resgate UEFI
+Use help para listar os comandos. Exemplos:
+lscpu
+lspci
+mmap
+write notas teste
+append notas linha dois
+cat notas
+Todas as alteracoes ficam na RAM e se perdem ao reiniciar.
+O desktop completo usa o boot BIOS. No Linux use make browser.

@@ -7,6 +7,13 @@ use alloc::{string::String, vec::Vec};
 impl Kind { pub fn name(self) -> &'static str { match self { Kind::Video => "video", Kind::Audio => "som", Kind::Misc => "misc" } } }
 /// 0xFFFF = qualquer. `class` = base<<8|sub do codigo de classe PCI.
 pub struct PciMatch { pub vendor: u16, pub device: u16, pub class: u16 }
+impl PciMatch {
+    fn matches(&self, d: &PciDev) -> bool {
+        (self.vendor == 0xffff || self.vendor == d.vendor)
+            && (self.device == 0xffff || self.device == d.device)
+            && (self.class == 0xffff || self.class == (d.class >> 8) as u16)
+    }
+}
 pub struct Module {
     pub name: &'static str, pub kind: Kind, pub prio: u8,
     pub pci: &'static [PciMatch],                       // vazio = sem hardware (init(None))
@@ -31,33 +38,33 @@ fn builtin() -> &'static [Module] {
 pub fn load_builtin() {
     let mut mods: Vec<&'static Module> = builtin().iter().collect();
     mods.sort_by_key(|m| m.prio);
+    // Um único snapshot. Nunca manter o lock PCI ao chamar um driver.
+    let devices = pci::all();
     for m in mods {
-        // Vídeo e áudio têm estado único. Cada placa de rede tem sua própria instância.
-        let mut devices = Vec::new();
-        if m.pci.is_empty() {
-            devices.push(None);
-        } else if matches!(m.name, "e1000" | "tg3_eth" | "tplink_wifi") {
-            for d in pci::all() {
-                if m.pci.iter().any(|p| (p.vendor == 0xffff || p.vendor == d.vendor)
-                    && (p.device == 0xffff || p.device == d.device)
-                    && (p.class == 0xffff || p.class == (d.class >> 8) as u16)) {
-                    devices.push(Some(d));
-                }
-            }
-        } else if let Some(d) = m.pci.iter().find_map(|p| pci::find(p.vendor, p.device, p.class)) {
-            devices.push(Some(d));
-        }
-        if devices.is_empty() {
-            push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st: St::Absent, info: "hardware ausente".into() });
-        }
-        for dev in devices {
+        let mut found = false;
+        let mut start = |dev| {
+            found = true;
             let (st, info) = match (m.init)(dev) { Ok(s) => (St::Ok, s), Err(e) => (St::Fail, e) };
             if st == St::Fail { crate::kprintln!("modulo {} falhou: {}", m.name, info) }
             push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st, info });
+        };
+        if m.pci.is_empty() {
+            start(None);
+        } else if matches!(m.name, "e1000" | "rtl8139" | "tg3_eth" | "tplink_wifi") {
+            // Cada placa uma vez, mesmo que vários filtros coincidam.
+            for &d in &devices {
+                if m.pci.iter().any(|p| p.matches(&d)) { start(Some(d)); }
+            }
+        } else if let Some(&d) = m.pci.iter().find_map(|p| devices.iter().find(|d| p.matches(d))) {
+            // Vídeo e áudio têm estado único. Preserve a prioridade dos filtros.
+            start(Some(d));
+        }
+        if !found {
+            push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st: St::Absent, info: "hardware ausente".into() });
         }
     }
     // Placas de rede no log (classe 02), mesmo as sem driver: e o que permite diagnosticar pelo FERRIX.LOG.
-    for d in pci::all().iter().filter(|d| d.class >> 16 == 2) {
+    for d in devices.iter().filter(|d| d.class >> 16 == 2) {
         crate::kprintln!("pci rede: {:04x}:{:04x} em {:02x}:{:02x}.{}", d.vendor, d.device, d.bus, d.dev, d.func);
     }
 }

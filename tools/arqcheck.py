@@ -7,7 +7,7 @@ base = root / 'tools/arqcheck.txt'
 pad = re.compile(r'\b(?:global_)?asm!\s*\(|core::arch::')
 # portas de E/S: so nos modulos de hardware do PC (e nas pontes para drivers)
 portas = re.compile(r'(?<![.\w])(?:out|in)[bwl]\(|arch::(?:out|in)[bwl]\b|arch::\{[^}]*\b(?:out|in)[bwl]\b')
-PC = {'bochs', 'hal', 'input', 'kelf', 'keyboard', 'pci', 'pic', 'pit', 'power', 'rtc', 'serial', 'uhci'}
+PC = {'bochs', 'hal', 'input', 'kelf', 'keyboard', 'pci', 'pic', 'pit', 'power', 'rtc', 'serial', 'uhci', 'rtl8139'}
 fora = []
 atual = {}
 for p in sorted((root / 'kernel/src').rglob('*.rs')):

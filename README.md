@@ -25,4 +25,4 @@ Gravar pendrive: `sudo tools/gravar-usb.sh /dev/sdX` (APAGA o disco). Para traba
 - `make browser` abre um servidor local para usar o desktop i686 em uma aba. Requer QEMU, Node.js 22 e npm. A sessão é temporária.
 - `make uefi` gera os executáveis de diagnóstico IA32 e X64 após instalar os alvos Rust. O desktop completo continua no boot BIOS.
 
-Consulte [preparação, testes e limites da HAL](docs/patches/113-uefi-browser.md).
+Consulte [como testar no Google Chrome](docs/CHROME.md) e [as 52 ferramentas UEFI, medições e limites da HAL](docs/patches/114-resgate.md). Para testar a Ethernet RTL8139 emulada, use `make RTL8139=1 live-image` e `FERRIX_SECOND=rtl8139 python3 tests/live_net.py`.
