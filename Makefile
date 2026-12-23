@@ -13,7 +13,7 @@ $(if $(_STALE),$(info [ferrix] pasta do projeto mudou: cache do alvo i686 recria
 KLIMIT ?= 0x9F000
 # ALTO=1: kernel acima de 1 MiB (boot com INT 15h/87h + kernel-alto.ld): tira o teto de ~636 KiB (vira ~1,6 MiB, ate o pacote de dados). Padrao 0 = caminho antigo, ja testado.
 ALTO ?= 0
-KF = $(if $(filter 1,$(ALTO)),alto)
+KF = $(if $(filter 1,$(ALTO)),alto) $(if $(filter 1,$(RTL8139)),rtl8139) $(if $(filter 1,$(CHROME)),chrome)
 KFLAG = $(if $(strip $(KF)),--features "$(strip $(KF))")
 BFLAG = $(if $(filter 1,$(ALTO)),--features alto)
 KBASE = $(if $(filter 1,$(ALTO)),0x100000,0x10000)
@@ -56,10 +56,16 @@ test:
 	@python3 tools/arqcheck.py
 	@sh tests/run.sh
 
-run: all gba-bin j2me-bin xrandr neofetch cmds
-	truncate -s 256M $(OUT)/ferrix.img
-	python3 tools/pendrive-fat32.py $(OUT)/ferrix.img --extras extras $(OUT)/gba $(OUT)/j2me $(OUT)/xrandr $(OUT)/neofetch $(wildcard $(foreach c,$(CMDS),$(OUT)/$c) extras/*.epe tools/semente/*)
-	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QSOM) $(QEXTRA) $(QACC)
+.PHONY: live-image
+$(OUT)/sparse-copy: tools/sparse-copy.rs
+	@mkdir -p $(OUT)
+	rustc --edition=2021 -O $< -o $@
+
+live-image: $(OUT)/sparse-copy all gba-bin j2me-bin xrandr neofetch cmds pkg-instalador
+	python3 tools/live-image.py $(OUT) $(OUT)/instalador $(OUT)/pkg $(OUT)/gba $(OUT)/j2me $(OUT)/xrandr $(OUT)/neofetch $(wildcard $(foreach c,$(CMDS),$(OUT)/$c) extras/*.epe tools/semente/*)
+
+run: live-image
+	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix-live.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QSOM) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
 publicar: all
@@ -123,7 +129,7 @@ pkg-gba: gba-bin
 # rdesk (Rust): desktop novo (parte 1); gera out/rdesk
 $(OUT)/rdesk: FORCE
 	@mkdir -p $(OUT)
-	cargo rustc -q --release -p rdesk --target $(TARGET) $(BUILDSTD)
+	cargo rustc -q --release -p rdesk --target $(TARGET) $(BUILDSTD) $(if $(filter 1,$(CHROME)),--features chrome)
 	cp $(REL)/rdesk $(OUT)/rdesk
 
 # `make rdesk` = testes do libferrix + binario; a imagem (make/all) ja depende de $(OUT)/rdesk
@@ -141,3 +147,34 @@ tamanho:
 .PHONY: j2me-test
 j2me-test:
 	cargo test -q -p j2me
+
+.PHONY: uefi browser
+uefi:
+	cargo build --locked --release --manifest-path boot-uefi/Cargo.toml --target i686-unknown-uefi --target x86_64-unknown-uefi
+	mkdir -p $(OUT)/uefi/EFI/BOOT
+	cp boot-uefi/FERRIX.TXT $(OUT)/uefi/
+	cp boot-uefi/target/i686-unknown-uefi/release/ferrix-uefi.efi $(OUT)/uefi/EFI/BOOT/BOOTIA32.EFI
+	cp boot-uefi/target/x86_64-unknown-uefi/release/ferrix-uefi.efi $(OUT)/uefi/EFI/BOOT/BOOTX64.EFI
+
+browser:
+	@test -f $(OUT)/ferrix-live.img || $(MAKE) live-image
+	npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+	node tools/browser/server.mjs $(OUT)/ferrix-live.img
+
+# Navegador dentro do rdesk. Sessao isolada para nao disputar a imagem em uso.
+.PHONY: navegador
+navegador: imagem-navegador
+	GIO_USE_VFS=local qemu-system-i386 -m $(QRAM) -device VGA,edid=on,xres=1024,yres=600 -drive file=out/navegador/ferrix-live.img,format=raw,snapshot=on -nic user,model=e1000 -display $(QDISP) $(QACC)
+
+.PHONY: imagem-navegador
+imagem-navegador:
+	$(MAKE) OUT=out/navegador all out/navegador/sparse-copy
+	python3 tools/live-image.py out/navegador
+
+.PHONY: chrome imagem-chrome
+imagem-chrome:
+	$(MAKE) CHROME=1 OUT=out/chrome all out/chrome/sparse-copy
+	python3 tools/live-image.py out/chrome
+chrome: imagem-chrome
+	npm ci --prefix tools/chrome --ignore-scripts --no-audit --no-fund
+	node tools/chrome/start.mjs

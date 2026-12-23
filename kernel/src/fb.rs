@@ -46,7 +46,6 @@ pub fn wc_for(phys: u32) -> bool {
     if WC.load(Relaxed) == 0 {
         let pat = crate::arch::cpuid(1).3 & (1 << 16) != 0;
         if pat { unsafe {
-            let (lo, hi): (u32, u32);
             let v = crate::arch::rdmsr(0x277);
             crate::arch::wbinvd(); crate::arch::wrmsr(0x277, (v & !0xFF00) | 0x0100); crate::arch::wbinvd();
         }}

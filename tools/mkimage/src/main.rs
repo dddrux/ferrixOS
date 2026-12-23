@@ -37,7 +37,7 @@ fn main() {
     let max = max_kernel_sectors();
     if sectors > max { eprintln!("mkimage: kernel+modulos com {sectors} setores (maximo {max})"); exit(1); }
     kernel.resize(sectors * 512, 0);
-    boot[508..510].copy_from_slice(&(sectors as u16).to_le_bytes());
+    boot[438..440].copy_from_slice(&(sectors as u16).to_le_bytes());
     boot[510..512].copy_from_slice(&[0x55, 0xAA]);
     boot[440..444].copy_from_slice(&0x4658_4C47u32.to_le_bytes());               // assinatura do disco
     boot[462] = 0x80; boot[463..466].copy_from_slice(&[0xFE, 0xFF, 0xFF]); boot[466] = 0x0C; boot[467..470].copy_from_slice(&[0xFE, 0xFF, 0xFF]);

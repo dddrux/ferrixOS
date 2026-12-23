@@ -165,7 +165,7 @@ fn run(s: &mut Session, cmd: &str, a: &[&str], o: &mut String) -> Flow {
                 }
             }
         }
-        "ifconfig" => { w!(o, "{}", crate::net::info()) }
+        "ifconfig" => { w!(o, "{}", a.first().map_or_else(crate::net::info, |name| crate::net::select(name))) }
         "dhcp" => { w!(o, "{}", crate::net::cmd_dhcp()) }
         "ping" => { w!(o, "{}", crate::net::cmd_ping(args.first().copied().unwrap_or(""))) }
         "wifi" => { w!(o, "{}", crate::net::cmd_wifi(a)) }

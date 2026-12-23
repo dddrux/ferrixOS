@@ -2,6 +2,22 @@
 //! o kernel (`usb.rs`, EHCI) so move os bytes.
 use alloc::vec::Vec;
 
+/// Zero é o endereço padrão antes de SET_ADDRESS.
+pub fn root_address(port: usize) -> Option<u8> {
+    if port < 127 { Some(port as u8 + 1) } else { None }
+}
+
+#[test]
+fn addresses_do_not_depend_on_disk_slots() {
+    let mut used = [false; 128];
+    for port in 0..127 {
+        let addr = root_address(port).unwrap() as usize;
+        assert!(addr != 0 && !used[addr]);
+        used[addr] = true;
+    }
+    assert_eq!(root_address(127), None);
+}
+
 pub const GET_DESCRIPTOR: u8 = 6; pub const SET_ADDRESS: u8 = 5; pub const SET_CONFIG: u8 = 9;
 pub const DT_DEVICE: u16 = 1; pub const DT_CONFIG: u16 = 2;
 /// Pacote SETUP de 8 bytes (little endian).
@@ -152,4 +168,67 @@ mod testes_rtl {
         assert_eq!(rtl_read(RTL_SYS_CFG, 4), [0xC0, 5, 0xF0, 0, 0, 0, 4, 0]);
         assert_eq!(rtl_cut(0x0000_1000), 'B');
     }
+}
+
+/// RTL8821CU em alta velocidade. Não misture endpoints de interfaces distintas.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CuPipes {
+    pub rx: u8,
+    pub tx: [u8; 4],
+    pub count: usize,
+}
+
+pub fn rtl8821cu(vid: u16, pid: u16, cfg: &[u8]) -> Option<CuPipes> {
+    if (vid, pid) != (0x0bda, 0xc811) || cfg.len() < 9 || cfg[..2] != [9, 2]
+        || cfg[5] == 0 || usize::from(u16::from_le_bytes([cfg[2], cfg[3]])) != cfg.len()
+    { return None }
+    let mut pipes = CuPipes { rx: 0, tx: [0; 4], count: 0 };
+    let mut rest = &cfg[9..];
+    let mut active = false;
+    while !rest.is_empty() {
+        let len = rest[0] as usize;
+        if len < 2 || len > rest.len() { return None }
+        let (d, tail) = rest.split_at(len);
+        rest = tail;
+        match d[1] {
+            4 => {
+                if active { break }
+                active = len >= 9 && d[3] == 0 && d[5..8] == [255; 3];
+            }
+            5 if active => {
+                if len < 7 { return None }
+                if d[3] & 3 != 2 { continue }
+                let ep = d[2];
+                if ep & 15 == 0 || ep & 0x70 != 0 || d[4..6] != [0, 2] { return None }
+                if ep & 128 != 0 {
+                    if pipes.rx != 0 { return None }
+                    pipes.rx = ep;
+                } else {
+                    if pipes.tx.contains(&ep) { return None }
+                    *pipes.tx.get_mut(pipes.count)? = ep;
+                    pipes.count += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    (pipes.rx != 0 && pipes.count > 0).then_some(pipes)
+}
+
+#[test]
+fn cu_usb_high_speed() {
+    let mut cfg = [9,2,53,0,1,1,0,128,1, 9,4,0,0,5,255,255,255,0,
+        7,5,132,2,0,2,0, 7,5,5,2,0,2,0, 7,5,6,2,0,2,0,
+        7,5,8,2,0,2,0, 7,5,135,3,64,0,1];
+    let parse = |b: &[u8]| rtl8821cu(0xbda, 0xc811, b);
+    assert_eq!(parse(&cfg), Some(CuPipes { rx: 132, tx: [5,6,8,0], count: 3 }));
+    assert!(rtl8821cu(0xbda, 0x8179, &cfg).is_none());
+    for n in 0..cfg.len() { assert!(parse(&cfg[..n]).is_none()); }
+    for i in [14, 18, 20, 23, 25] {
+        let mut bad = cfg;
+        bad[i] = 0;
+        assert!(parse(&bad).is_none());
+    }
+    cfg[34] = 5;
+    assert!(parse(&cfg).is_none());
 }

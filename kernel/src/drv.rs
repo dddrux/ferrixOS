@@ -105,6 +105,19 @@ fn b43_sprom(mmio: *mut u8) -> (String, u32) {
     (String::new(), 0)
 }
 /// Etapas 1 e 2 do radio (microcodigo, initvals, IDs). Sem o arquivo no pacote, nao toca no chip.
+// Registre apenas núcleos que já completaram a escuta durante o boot.
+static B43: IrqLock<Option<(PciDev, usize, usize)>> = IrqLock::new(None);
+pub fn b43_scan() -> Option<String> {
+    use core::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let (d, base, n) = B43.lock(|slot| *slot)?;
+    if BUSY.swap(true, Ordering::Acquire) { return Some("wifi: varredura em andamento\n".into()) }
+    // O teste restaura a janela SSB e desliga o MAC. Nunca segurar IrqLock durante a escuta.
+    let report = b43_ucode(d, base as *mut u8, n);
+    BUSY.store(false, Ordering::Release);
+    Some(format!("wifi: BCM4311 escuta passiva (sem conexao)\n{}\n", report))
+}
+
 fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
     use tplink_wifi::ssb::Bus;
     let Some(fw) = crate::uland::arquivo("ucode13.fw") else { return "ucode13.fw ausente na imagem".into() };
@@ -132,11 +145,13 @@ fn b43_ucode(d: PciDev, mmio: *mut u8, nucleo: usize) -> String {
             }
             if let Some(e) = t.escuta { s += &format!("\nwifi: escuta: radio {}; tsf {} us; quadros {}; 1o len {}", if e.radio_hw { "ligado" } else { "DESLIGADO na chave" }, e.tsf_us, e.quadros, e.primeiro_len) }
             if let Some(e) = t.escuta {
+                B43.lock(|slot| *slot = Some((d, mmio as usize, nucleo)));
                 s += &format!("\nwifi: quadros com erro {}; redes vistas {}", e.ruins, e.redes.iter().flatten().count());
                 if let Some(d) = e.diag { s += &format!("\nwifi: rx ruim: ctl {:08x} hdr {:08x} status {:08x}", d[0], d[1], d[2]) }
-                for (r, _) in e.redes.iter().flatten() {
+                for (r, dbm) in e.redes.iter().flatten() {
                     let nome: String = String::from_utf8_lossy(r.ssid()).chars().map(|c| if c.is_control() { '?' } else { c }).collect();
                     s += &format!("\nwifi: rede \"{}\" canal {} {}", nome, r.channel, if r.wpa2 { "WPA2" } else if r.secure { "protegida" } else { "aberta" });
+                    if *dbm != i8::MIN { s += &format!(" {} dBm", dbm); }
                 }
             }
             if let Some(q) = t.sonda { s += &format!("\nwifi: PHY OFDM ver {:04x}; reg canal apos 1/6/11: {}/{}/{}", q.ofdm_ver, q.canais[0], q.canais[1], q.canais[2]) }
@@ -152,7 +167,21 @@ fn wifi_init(d: Option<PciDev>) -> Result<String, String> {
     let fam = pci_family(d.vendor, d.device).ok_or("chipset Wi-Fi ainda nao catalogado")?;
     let sub = crate::pci::read32(d.bus, d.dev, d.func, 0x2C);
     let mut s = format!("{} {:04x}:{:04x} sub {:04x}:{:04x}", fam.name(), d.vendor, d.device, sub & 0xFFFF, sub >> 16);
-    if let Some(name) = chipset_name(d.vendor, d.device) {
+    if (d.vendor, d.device) == (0x10ec, 0x8179) {
+        s += " RTL8188EE PCIe (rtl8188efw.bin; sem TX/RX)";
+        let read = |off| crate::pci::read32(d.bus, d.dev, d.func, off);
+        let base = tplink_wifi::ids::rtl8188ee_mmio(read(0x18), read(0x1c))
+            .ok_or_else(|| format!("{}: BAR2 invalido ou fora de 32 bits", s))?;
+        let p = KHal.map_phys(base as u64, 0x4000);
+        if p.is_null() { return Err(format!("{}: BAR2 indisponivel", s)) }
+        // Sem DMA. Restaura o comando PCI sem escrever nos bits W1C de status.
+        let cmd = read(4) & 0xffff;
+        if cmd & 2 == 0 { crate::pci::write32(d.bus, d.dev, d.func, 4, cmd | 2); }
+        let reg = unsafe { (p.add(0xf0) as *const u32).read_volatile() };
+        if cmd & 2 == 0 { crate::pci::write32(d.bus, d.dev, d.func, 4, cmd); }
+        if reg == !0 { return Err(format!("{}: chip sem resposta", s)) }
+        s += &format!(" SYS_CFG {:08x}", reg);
+    } else if let Some(name) = chipset_name(d.vendor, d.device) {
         // SSB: so le os IDs dos nucleos (a unica escrita e a janela do BAR0, restaurada depois).
         s += &format!(" {}", name);
         let bar0 = crate::pci::read32(d.bus, d.dev, d.func, 0x10);

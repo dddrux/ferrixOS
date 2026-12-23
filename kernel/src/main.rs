@@ -12,6 +12,7 @@ mod bios;
 mod console;
 mod diag;
 mod drv; mod e1000;
+#[cfg(feature = "rtl8139")] mod rtl8139;
 mod hal;
 mod installer;
 #[path = "../../abi/kapi.rs"] pub mod kapi;

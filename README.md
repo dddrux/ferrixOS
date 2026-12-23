@@ -19,3 +19,12 @@ Gravar pendrive: `sudo tools/gravar-usb.sh /dev/sdX` (APAGA o disco). Para traba
 
 ## Documentação
 `docs/00-TOKENS.md` hábitos · `01-MAPA.md` arquivo→função · `02-ARQUITETURA.md` · `03-RECEITAS.md` · `04-BUILD-TESTE.md` · `05-ESTADO.md` · `06-ARQUIVOS.md` · `patches/` (um documento por patch).
+
+## Console web e UEFI experimental
+
+- `make chrome` habilita [HTTPS, JS e CSS no Ferrix Web](docs/patches/117-chrome.md) com o motor do Chrome no Linux. Na VM, entre com `live` e senha `live`, abra Ctrl+Alt+B, pressione Ctrl+G e digite `example.com`.
+- `make navegador` inicia uma VM isolada. Entre com `live` e senha `live`, pressione **Ctrl+Alt+B** e digite `example.com`. [Ferrix Web, navegador HTTP nativo](docs/patches/115-navegador.md).
+- `make browser` abre um servidor local para usar o desktop i686 em uma aba. Requer QEMU, Node.js 22 e npm. A sessão é temporária.
+- `make uefi` gera os executáveis de diagnóstico IA32 e X64 após instalar os alvos Rust. O desktop completo continua no boot BIOS.
+
+Consulte [como testar no Google Chrome](docs/CHROME.md) e [as 52 ferramentas UEFI, medições e limites da HAL](docs/patches/114-resgate.md). Para testar a Ethernet RTL8139 emulada, use `make RTL8139=1 live-image` e `FERRIX_SECOND=rtl8139 python3 tests/live_net.py`.

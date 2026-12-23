@@ -11,6 +11,7 @@ pub mod e820;
 pub mod edd;
 pub mod edid;
 pub mod elf;
+pub mod elf64;
 pub mod epe;
 pub mod evdev;
 pub mod ext2;

@@ -14,7 +14,7 @@ const FRAMERDY: u32 = 1; const DATARDY: u32 = 2;
 const FCSERR: u32 = 1;
 const MAX: usize = 0x700; const PLCP: usize = 6; const FCS: usize = 4;
 
-/// Resultado: chave fisica do radio, avanco do TSF (us), quadros lidos/ruins, tamanho do primeiro e redes (com RSSI, ainda 0).
+/// Resultado: chave fisica do radio, avanco do TSF (us), quadros lidos/ruins, tamanho do primeiro e redes (RSSI em dBm ou i8::MIN se a calibração faltar).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Escuta { pub radio_hw: bool, pub tsf_us: u32, pub quadros: u16, pub ruins: u16, pub primeiro_len: u16, pub redes: [Option<(Bss, i8)>; MAX_BSS], pub diag: Option<[u32; 3]> }
 
@@ -39,8 +39,21 @@ fn palavras<H: Hw>(h: &mut H, out: &mut [u8]) {
     for c in out.chunks_mut(4) { let w = h.r32(RXDATA).to_le_bytes(); c.copy_from_slice(&w[..c.len()]); }
 }
 
-/// pio_rx_frame (rxhdr do firmware 410..597, 20 bytes). `None`: fila vazia. `Some((len, mac_status))`: `buf[..len]` = PLCP + quadro + FCS; len 0 = descartado.
-fn quadro<H: Hw>(h: &mut H, buf: &mut [u8; MAX], diag: &mut Option<[u32; 3]>) -> Option<(usize, u32)> {
+/// Rádio 2050, PHY G. Conversão conforme b43_rssi_postprocess (Linux b43/xmit.c).
+/// Sem a tabela NRSSI da placa, o valor CCK calibrado não pode ser inferido.
+fn signal(hdr: &[u8; 20], bfl: u32) -> i8 {
+    let raw = hdr[6];
+    let tr = hdr[11] & 4 != 0;
+    let dbm = match hdr[4] & 3 {
+        1 => (raw as i8 as i32) * 73 / 64 + if tr { 25 } else { -3 },
+        0 if bfl & 8 == 0 => (raw as i32 - 31) * 149 / 128 - 68 + if tr { 25 } else { 0 },
+        _ => return i8::MIN,
+    };
+    if (-127..0).contains(&dbm) { dbm as i8 } else { i8::MIN }
+}
+
+/// pio_rx_frame (rxhdr do firmware 410..597, 20 bytes). `None`: fila vazia. `Some((len, mac_status, dbm))`: `buf[..len]` = PLCP + quadro + FCS; len 0 = descartado.
+fn quadro<H: Hw>(h: &mut H, buf: &mut [u8; MAX], diag: &mut Option<[u32; 3]>, bfl: u32) -> Option<(usize, u32, i8)> {
     if h.r32(RXCTL) & FRAMERDY == 0 { return None }
     h.w32(RXCTL, FRAMERDY);
     for _ in 0..10 {
@@ -51,16 +64,16 @@ fn quadro<H: Hw>(h: &mut H, buf: &mut [u8; MAX], diag: &mut Option<[u32; 3]>) ->
             if len == 0 || len > MAX {
                 // [RXCTL, 1a palavra do cabecalho, mac_status] do primeiro quadro ruim
                 diag.get_or_insert([h.r32(RXCTL), u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]), st]);
-                h.w32(RXCTL, DATARDY); return Some((0, st))
+                h.w32(RXCTL, DATARDY); return Some((0, st, i8::MIN))
             }
                     palavras(h, &mut buf[..len]);
-            return Some((len, st));
+            return Some((len, st, signal(&hdr, bfl)));
         }
         h.delay_us(10);
     }
     // sem DATARDY: registra (palavra 2 = !0) e libera a fila
     let c = h.r32(RXCTL); diag.get_or_insert([c, !0, !0]); h.w32(RXCTL, DATARDY);
-    Some((0, 0))
+    Some((0, 0, i8::MIN))
 }
 
 /// O BCM4311 visto pela varredura generica (`Phy`). So recepcao: `tx` ainda nao existe.
@@ -77,13 +90,13 @@ impl<H: Hw> Phy for Radio<'_, H> {
     fn tx(&mut self, _: &[u8]) -> Result<(), PhyErr> { Err(PhyErr::NotImplemented) }
     fn rx(&mut self, out: &mut [u8]) -> Option<(usize, i8)> {
         for _ in 0..16 { // pula quadros ruins sem prender o laco
-            let (len, st) = quadro(self.h, &mut self.buf, &mut self.diag)?;
+            let (len, st, dbm) = quadro(self.h, &mut self.buf, &mut self.diag, self.g.bfl)?;
             self.quadros = self.quadros.saturating_add(1);
             if self.primeiro_len == 0 { self.primeiro_len = len as u16 }
             if len < PLCP + FCS || st & FCSERR != 0 { self.ruins = self.ruins.saturating_add(1); continue }
             let n = (len - PLCP - FCS).min(out.len());
             out[..n].copy_from_slice(&self.buf[PLCP..PLCP + n]);
-            return Some((n, 0));
+            return Some((n, dbm));
         }
         None
     }
@@ -117,15 +130,33 @@ pub fn escutar<H: Hw>(h: &mut H, g: &G) -> Escuta {
         fn cfg_w32(&mut self, _: u8, _: u32) {}
         fn delay_us(&mut self, _: u32) {}
     }
+    #[test] fn rssi_2050() {
+        let mut hdr = [0; 20];
+        hdr[6] = 31;
+        assert_eq!(signal(&hdr, 0), -68);
+        assert_eq!(signal(&hdr, 8), i8::MIN);
+        hdr[4] = 1;
+        hdr[6] = 192;
+        assert_eq!(signal(&hdr, 8), -76);
+        hdr[11] = 4;
+        assert_eq!(signal(&hdr, 0), -48);
+    }
     #[test] fn le_beacon_pela_fila() {
         let q = crate::dot11::tests::beacon(b"casa", 6, true);
         let mut dados = vec![0u8; 20]; dados[0] = (PLCP + q.len() + FCS) as u8;
+        dados[6] = 31;
         dados.extend([0; PLCP]); dados.extend(&q); dados.extend([0; FCS]);
         let mut f = F { fila: 2, dados, ..F::default() };
         let e = escutar(&mut f, &G::novo(9, 4, 2, 0));
         assert_eq!((e.quadros, e.ruins, e.radio_hw), (2, 0, true));
         assert_eq!(e.redes.iter().flatten().count(), 1);
+        assert_eq!(e.redes[0].unwrap().1, -68);
         let r = e.redes[0].unwrap().0; assert_eq!((r.ssid(), r.channel, r.wpa2), (&b"casa"[..], 6, true));
         assert!(f.macctl & ENABLED == 0 && f.macctl & BEACPROMISC != 0);
+        // Um novo wifi scan sem beacons não deve repetir as redes anteriores.
+        let next = escutar(&mut f, &G::novo(9, 4, 2, 0));
+        assert_eq!(next.quadros, 0);
+        assert!(next.redes.iter().all(Option::is_none));
+        assert_eq!(f.macctl & ENABLED, 0);
     }
 }

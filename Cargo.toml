@@ -19,6 +19,7 @@ members = [
     "pkg/app-instalador",
     "pkg/app-j2me",
     "pkg/app-notas",
+    "pkg/app-web",
     "pkg/app-terminal",
     "pkg/f3d",
     "pkg/free",
