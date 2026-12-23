@@ -23,7 +23,7 @@ def main():
         lba = struct.unpack("<I", mbr[o + 8:o + 12])[0]
         n = min(total - lba, 0xFFFFFFFF - lba) & ~2047
         if n < 128 * 2048: sys.exit("pequeno demais para FAT32 (minimo 128 MiB)")
-        # o 4o registro da tabela guarda o tamanho do kernel (bytes 508..510): nao pode ser zerado
+        # O tamanho do kernel fica antes da assinatura MBR (438..440).
         mbr[o:o + 16] = struct.pack("<B3sB3sII", 0x80, b"\xfe\xff\xff", 0x0C, b"\xfe\xff\xff", lba, n)
         f.seek(0); f.write(mbr)
         f.seek(lba * 512); bs = f.read(512)

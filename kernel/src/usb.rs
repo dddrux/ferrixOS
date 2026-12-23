@@ -33,6 +33,9 @@ pub fn boot_io(escreve: bool, lba: u64, buf: &mut [u8]) -> Option<Result<(), u8>
     let i = BOOT.load(SeqCst).checked_sub(1)?;
     Some(if escreve { write(i, lba, buf).and_then(|_| sync(i)) } else { read(i, lba, buf) })
 }
+// Separado do RTL8188EUS: firmware e sequências de energia incompatíveis.
+static CU: Kcell<Option<(usize, String)>> = Kcell::new(None);
+pub fn wifi_cu() -> Option<String> { CU.get().as_ref().map(|w| w.1.clone()) }
 static WIFI: Kcell<Option<(usize, String)>> = Kcell::new(None); // (porta, descricao)
 /// Adaptador Wi-Fi USB reconhecido (sem radio ainda).
 pub fn wifi() -> Option<String> { WIFI.get().as_ref().map(|w| w.1.clone()) }
@@ -240,17 +243,34 @@ impl Hc {
     }
     fn enumerate(&mut self, p: usize) -> Option<Dev> {
         if !self.reset_port(p) { crate::kprintln!("usb: porta {}: dispositivo lento/full-speed (sem driver UHCI/OHCI), ignorado", p); return None }
-        let slot = self.devs.iter().position(|d| d.gone).unwrap_or(self.devs.len()); if slot >= MAX_DEVS { return None }
-        let addr = slot as u8 + 1; let c = self.cmd;
+        let slot = self.devs.iter().position(|d| d.gone).unwrap_or(self.devs.len());
+        let c = self.cmd;
         self.control(0, up::get_descriptor(up::DT_DEVICE, 0, 18), true, 18).ok()?;
         let mut dd = [0u8; 18]; unsafe { core::ptr::copy_nonoverlapping((c + CTL) as *const u8, dd.as_mut_ptr(), 18) }
         let dev = up::parse_device(&dd)?;
+        // Uma porta raiz EHCI por dispositivo, inclusive os que não ocupam slot de disco.
+        let addr = up::root_address(p)?;
         self.control(0, up::set_address(addr), false, 0).ok()?; wait_us(10_000);
         let n = self.control(addr, up::get_descriptor(up::DT_CONFIG, 0, 9), true, 9).ok()?; if n < 9 { return None }
         let total = unsafe { u16::from_le_bytes([*((c + CTL + 2) as *const u8), *((c + CTL + 3) as *const u8)]) as usize }.clamp(9, 1000);
         let n = self.control(addr, up::get_descriptor(up::DT_CONFIG, 0, total as u16), true, total).ok()?;
         let mut cfg = alloc::vec![0u8; n]; unsafe { core::ptr::copy_nonoverlapping((c + CTL) as *const u8, cfg.as_mut_ptr(), n) }
+        if let Some(pipes) = up::rtl8821cu(dev.vid, dev.pid, &cfg) {
+            let read = self.control(addr, up::set_config(cfg[5]), false, 0).and_then(|_| {
+                wait_us(5_000);
+                self.control(addr, up::rtl_read(up::RTL_SYS_CFG, 4), true, 4)
+            });
+            let mut info = format!("RTL8821CU 0bda:c811 porta {} RX {:02x} TX {:02x?}", p, pipes.rx, &pipes.tx[..pipes.count]);
+            if let Ok(4) = read {
+                let reg = unsafe { rv((c + CTL) as *const u32) };
+                info += &format!(" SYS_CFG {:08x}", reg);
+            } else { info += " SYS_CFG indisponivel"; }
+            crate::kprintln!("wifi: {}", info);
+            *CU.get() = Some((p, info));
+            return None
+        }
         if up::is_rtl8188eu(dev.vid, dev.pid) && cfg.len() > 5 { self.rtl8188eu(p, addr, dev.vid, dev.pid, cfg[5]); return None }
+        if slot >= MAX_DEVS { return None }
         let Some(msc) = up::find_msc(&cfg) else { crate::kprintln!("usb: {:04x}:{:04x} nao e pendrive (so armazenamento em massa e suportado)", dev.vid, dev.pid); return None };
         self.control(addr, up::set_config(msc.config), false, 0).ok()?; wait_us(5_000);
         let mut d = Dev { port: p, addr, msc, tin: false, tout: false, blocks: 0, name: format!("{:04x}:{:04x}", dev.vid, dev.pid), gone: false, eject: false, sig: 0 };
@@ -279,6 +299,7 @@ pub fn poll() -> bool {
         if sc & 2 != 0 { w32(a, (sc & !0x2A) | 2) } // limpa CSC
         let con = r32(a) & 1 != 0;
         if !con && h.ports[p] != 0 {
+            if CU.get().as_ref().is_some_and(|w| w.0 == p) { *CU.get() = None; }
             if WIFI.get().as_ref().map_or(false, |w| w.0 == p) { *WIFI.get() = None; *WIFI_DEV.get() = None; FW_OK.store(false, SeqCst); }
             if h.ports[p] >= 2 { let i = h.ports[p] as usize - 2; if let Some(d) = h.devs.get_mut(i) { d.gone = true; crate::kprintln!("usb: '{}' removido", d.name) } }
             h.ports[p] = 0; ch = true;
@@ -288,7 +309,7 @@ pub fn poll() -> bool {
             for _ in 0..3 {
                 if h.enumerate(p).is_some() { h.ports[p] = h.devs.iter().position(|d| d.port == p && !d.gone).unwrap_or(0) as u8 + 2; break }
                 // reconhecido (Wi-Fi), lento (foi para o companheiro) ou desconectado: nao repete
-                if WIFI.get().as_ref().map_or(false, |w| w.0 == p) || r32(a) & (1 << 13) != 0 || r32(a) & 1 == 0 { break }
+                if CU.get().as_ref().is_some_and(|w| w.0 == p) || WIFI.get().as_ref().map_or(false, |w| w.0 == p) || r32(a) & (1 << 13) != 0 || r32(a) & 1 == 0 { break }
                 wait_us(200_000);
             }
             ch = true;

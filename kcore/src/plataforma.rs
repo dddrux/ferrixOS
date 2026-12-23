@@ -1,9 +1,9 @@
 //! MP1: tabela de paridade. Toda plataforma precisa declarar TODA funcao (os `match` nao tem `_`):
 //! criar uma `Funcao` ou uma `Plataforma` sem preencher a tabela nao compila.
 
-/// Alvos do Ferrix. Hoje so o primeiro gera imagem.
+/// Alvos do Ferrix. UEFI ainda tem somente o shell de diagnóstico.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Plataforma { BiosI686, UefiX86_64, Aarch64 }
+pub enum Plataforma { BiosI686, UefiIa32, UefiX86_64, Aarch64 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Funcao { Boot, Video, Entrada, Disco, Usb, Som, RedeCabo, Wifi, Energia, Desktop }
@@ -12,7 +12,7 @@ pub enum Funcao { Boot, Video, Entrada, Disco, Usb, Som, RedeCabo, Wifi, Energia
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Estado { Pronto, Falta }
 
-pub const PLATAFORMAS: [Plataforma; 3] = [Plataforma::BiosI686, Plataforma::UefiX86_64, Plataforma::Aarch64];
+pub const PLATAFORMAS: [Plataforma; 4] = [Plataforma::BiosI686, Plataforma::UefiIa32, Plataforma::UefiX86_64, Plataforma::Aarch64];
 pub const FUNCOES: [Funcao; 10] = [Funcao::Boot, Funcao::Video, Funcao::Entrada, Funcao::Disco, Funcao::Usb,
     Funcao::Som, Funcao::RedeCabo, Funcao::Wifi, Funcao::Energia, Funcao::Desktop];
 
@@ -24,7 +24,11 @@ pub fn estado(p: Plataforma, f: Funcao) -> Estado {
             Boot | Video | Entrada | Disco | Usb | Som | RedeCabo | Energia | Desktop => Pronto,
             Wifi => Falta, // WPA2 pronto, falta o radio
         },
-        UefiX86_64 | Aarch64 => match f {
+        UefiIa32 | UefiX86_64 => match f {
+            Boot | Video | Entrada => Pronto,
+            Disco | Usb | Som | RedeCabo | Wifi | Energia | Desktop => Falta,
+        },
+        Aarch64 => match f {
             Boot | Video | Entrada | Disco | Usb | Som | RedeCabo | Wifi | Energia | Desktop => Falta,
         },
     }
@@ -42,7 +46,8 @@ mod testes {
         assert!(faltando(Plataforma::BiosI686).eq([Funcao::Wifi]));
     }
     #[test]
-    fn alvos_novos_ainda_vazios() {
-        for p in &PLATAFORMAS[1..] { assert_eq!(faltando(*p).count(), FUNCOES.len()); }
+    fn uefi_apenas_console() {
+        for p in &PLATAFORMAS[1..3] { assert_eq!(faltando(*p).count(), 7); }
+        assert_eq!(faltando(Plataforma::Aarch64).count(), FUNCOES.len());
     }
 }

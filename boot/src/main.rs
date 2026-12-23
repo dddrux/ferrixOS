@@ -1,6 +1,6 @@
 //! Setor de boot do Ferrix (BIOS, 512 bytes): mapa E820 -> 0x500, le o kernel por INT 13h estendido para 0x10000 (feature `alto`: e a BIOS o copia para 0x100000, INT 15h/87h),
 //! liga A20, entra em modo protegido de 32 bits e salta para o kernel (flat, linkado em 0x10000, ou em 0x100000 com `alto`).
-//! `mkimage` grava em 508 o numero de setores do kernel e a assinatura 0x55AA em 510.
+//! `mkimage` grava em 438 o numero de setores do kernel e a assinatura 0x55AA em 510.
 #![no_std]
 #![no_main]
 use core::arch::global_asm;
@@ -150,11 +150,12 @@ dap_lba:   .long 1
     .long 0
 "#,
 dados!(),
-r#".org 444
+r#".org 438
+ksect: .word 0                      # antes da assinatura do disco e da tabela MBR
+.org 444
 boot_drive: .byte 0                 # posicao fixa: o kernel le 0x7C00+444 (drive de boot); a tabela de particoes fica em 446..510
 
-.org 508
-ksect: .word 0                      # preenchido por mkimage
+.org 510
 .word 0xAA55
 "#
 ), options(att_syntax));

@@ -19,3 +19,10 @@ Gravar pendrive: `sudo tools/gravar-usb.sh /dev/sdX` (APAGA o disco). Para traba
 
 ## Documentação
 `docs/00-TOKENS.md` hábitos · `01-MAPA.md` arquivo→função · `02-ARQUITETURA.md` · `03-RECEITAS.md` · `04-BUILD-TESTE.md` · `05-ESTADO.md` · `06-ARQUIVOS.md` · `patches/` (um documento por patch).
+
+## Console web e UEFI experimental
+
+- `make browser` abre um servidor local para usar o desktop i686 em uma aba. Requer QEMU, Node.js 22 e npm. A sessão é temporária.
+- `make uefi` gera os executáveis de diagnóstico IA32 e X64 após instalar os alvos Rust. O desktop completo continua no boot BIOS.
+
+Consulte [preparação, testes e limites da HAL](docs/patches/113-uefi-browser.md).

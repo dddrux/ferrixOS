@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FerrixOS · Console</title>
+<style>
+body{margin:0;background:#101821;color:#eef4fa;font:15px system-ui;display:flex;flex-direction:column;height:100dvh}
+header{display:flex;align-items:center;gap:1em;padding:10px 16px}
+span{flex:1;color:#abcee9}main{flex:1;min-height:0}
+button{background:#233849;color:inherit;border:1px solid #546c80;border-radius:6px;padding:7px 12px}
+</style>
+<header><b>FerrixOS</b><span>Conectando…</span><button id="term">Terminal</button><button id="full">Tela cheia</button></header>
+<main></main>
+<script type="module">
+import RFB from './core/rfb.js';
+const screen=document.querySelector('main');
+const vm=new RFB(screen,'ws://'+location.host+'/'+location.hash.slice(1));
+vm.scaleViewport=true;
+vm.clipViewport=true;
+const status=document.querySelector('span');
+vm.addEventListener('connect',()=>status.textContent='Conectado · alterações temporárias');
+vm.addEventListener('disconnect',()=>status.textContent='Desconectado · recarregue a página');
+document.querySelector('#full').onclick=()=>screen.requestFullscreen();
+document.querySelector('#term').onclick=()=>{
+    vm.sendKey(0xffe3,'ControlLeft',true);
+    vm.sendKey(0xffe9,'AltLeft',true);
+    vm.sendKey(116,'KeyT');
+    vm.sendKey(0xffe9,'AltLeft',false);
+    vm.sendKey(0xffe3,'ControlLeft',false);
+    vm.focus();
+};
+</script>
+</html>

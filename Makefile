@@ -56,10 +56,12 @@ test:
 	@python3 tools/arqcheck.py
 	@sh tests/run.sh
 
-run: all gba-bin j2me-bin xrandr neofetch cmds
-	truncate -s 256M $(OUT)/ferrix.img
-	python3 tools/pendrive-fat32.py $(OUT)/ferrix.img --extras extras $(OUT)/gba $(OUT)/j2me $(OUT)/xrandr $(OUT)/neofetch $(wildcard $(foreach c,$(CMDS),$(OUT)/$c) extras/*.epe tools/semente/*)
-	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QSOM) $(QEXTRA) $(QACC)
+.PHONY: live-image
+live-image: all gba-bin j2me-bin xrandr neofetch cmds pkg-instalador
+	python3 tools/live-image.py $(OUT) $(OUT)/instalador $(OUT)/pkg $(OUT)/gba $(OUT)/j2me $(OUT)/xrandr $(OUT)/neofetch $(wildcard $(foreach c,$(CMDS),$(OUT)/$c) extras/*.epe tools/semente/*)
+
+run: live-image
+	GIO_USE_VFS=local qemu-system-i386 -drive file=$(OUT)/ferrix-live.img,format=raw -display $(QDISP) -serial stdio -m $(QRAM) -device $(QVGA) $(QMACH) $(QSOM) $(QEXTRA) $(QACC)
 
 # build + commit + push (o Actions gera a release)
 publicar: all
@@ -141,3 +143,15 @@ tamanho:
 .PHONY: j2me-test
 j2me-test:
 	cargo test -q -p j2me
+
+.PHONY: uefi browser
+uefi:
+	cargo build --locked --release --manifest-path boot-uefi/Cargo.toml --target i686-unknown-uefi --target x86_64-unknown-uefi
+	mkdir -p $(OUT)/uefi/EFI/BOOT
+	cp boot-uefi/target/i686-unknown-uefi/release/ferrix-uefi.efi $(OUT)/uefi/EFI/BOOT/BOOTIA32.EFI
+	cp boot-uefi/target/x86_64-unknown-uefi/release/ferrix-uefi.efi $(OUT)/uefi/EFI/BOOT/BOOTX64.EFI
+
+browser:
+	@test -f $(OUT)/ferrix-live.img || $(MAKE) live-image
+	npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+	node tools/browser/server.mjs $(OUT)/ferrix-live.img

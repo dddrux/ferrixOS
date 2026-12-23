@@ -32,15 +32,29 @@ pub fn load_builtin() {
     let mut mods: Vec<&'static Module> = builtin().iter().collect();
     mods.sort_by_key(|m| m.prio);
     for m in mods {
-        let dev = if m.pci.is_empty() { None } else {
-            match m.pci.iter().find_map(|p| pci::find(p.vendor, p.device, p.class)) {
-                Some(d) => Some(d),
-                None => { push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st: St::Absent, info: "hardware ausente".into() }); continue }
+        // Vídeo e áudio têm estado único. Cada placa de rede tem sua própria instância.
+        let mut devices = Vec::new();
+        if m.pci.is_empty() {
+            devices.push(None);
+        } else if matches!(m.name, "e1000" | "tg3_eth" | "tplink_wifi") {
+            for d in pci::all() {
+                if m.pci.iter().any(|p| (p.vendor == 0xffff || p.vendor == d.vendor)
+                    && (p.device == 0xffff || p.device == d.device)
+                    && (p.class == 0xffff || p.class == (d.class >> 8) as u16)) {
+                    devices.push(Some(d));
+                }
             }
-        };
-        let (st, info) = match (m.init)(dev) { Ok(s) => (St::Ok, s), Err(e) => (St::Fail, e) };
-        if st == St::Fail { crate::kprintln!("modulo {} falhou: {}", m.name, info) }
-        push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st, info });
+        } else if let Some(d) = m.pci.iter().find_map(|p| pci::find(p.vendor, p.device, p.class)) {
+            devices.push(Some(d));
+        }
+        if devices.is_empty() {
+            push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st: St::Absent, info: "hardware ausente".into() });
+        }
+        for dev in devices {
+            let (st, info) = match (m.init)(dev) { Ok(s) => (St::Ok, s), Err(e) => (St::Fail, e) };
+            if st == St::Fail { crate::kprintln!("modulo {} falhou: {}", m.name, info) }
+            push(Row { m: Some(m), kind: m.kind.name(), name: m.name.into(), st, info });
+        }
     }
     // Placas de rede no log (classe 02), mesmo as sem driver: e o que permite diagnosticar pelo FERRIX.LOG.
     for d in pci::all().iter().filter(|d| d.class >> 16 == 2) {

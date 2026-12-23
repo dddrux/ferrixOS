@@ -1,7 +1,8 @@
 //! Instrucoes x86 de baixo nivel: portas de E/S, interrupcoes, CPUID.
 use core::arch::asm;
-#[inline] pub unsafe fn outb(p: u16, v: u8) { asm!("out dx, al", in("dx") p, in("al") v, options(nomem, nostack, preserves_flags)) }
-#[inline] pub unsafe fn inb(p: u16) -> u8 { let v: u8; asm!("in al, dx", in("dx") p, out("al") v, options(nomem, nostack, preserves_flags)); v }
+#[path = "ports.rs"]
+mod ports;
+pub use ports::{inb, outb};
 #[inline] pub unsafe fn outw(p: u16, v: u16) { asm!("out dx, ax", in("dx") p, in("ax") v, options(nomem, nostack, preserves_flags)) }
 #[inline] pub unsafe fn outl(p: u16, v: u32) { asm!("out dx, eax", in("dx") p, in("eax") v, options(nomem, nostack, preserves_flags)) }
 #[allow(dead_code)]

@@ -52,3 +52,14 @@ Alvos (suposicao, ajustavel): BIOS i686 (hoje) -> UEFI x86_64 -> aarch64 (Raspbe
 "Todas as funcoes em todos" so e verdade quando a tabela nao tiver `Falta`. Aceleracao de video e teclas Fn
 dependem do chip: nos outros, a funcao existe pelo caminho generico (mais lento). Emuladores com recompilador
 ou codigo x86 precisam de caminho em Rust puro no aarch64.
+
+## MP9 — avanço parcial no [patch 109](patches/109-wifi.md)
+Sondas Realtek, escuta BCM4311 sob demanda e rede via passt no QEMU. Faltam xHCI, operação contínua dos rádios, associação e validação física.
+
+[Patch 110](patches/110-rede-boot.md) — enumeração de múltiplas NICs e medição de sinal do rádio 2050. MP9 permanece parcial até a associação nativa.
+
+[Patch 111](patches/111-dhcp.md) — espera de rede pela syscall gráfica corrigida. DHCP, DNS e HTTP testados em QEMU.
+
+[Patch 112](patches/112-web.md) — leitura de links e destinos HTTP testada em QEMU. HTTPS continua pendente.
+
+[Patch 113](patches/113-uefi-browser.md) — shell UEFI IA32/X64 com GOP e serial. Desktop BIOS acessível pelo navegador. MP3b e MP5 parciais, MP6 e MP7 pendentes.

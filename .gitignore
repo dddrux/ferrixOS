@@ -3,3 +3,10 @@ out/*.bin
 out/ferrix-test.img
 *.gba
 !tools/semente/demo.gba
+
+out/ferrix-live.img
+out/.live.lock
+out/ferrix-web.img
+tools/browser/node_modules/
+out/uefi/
+patch-*.zip

@@ -39,3 +39,24 @@ impl Family {
         assert_eq!(pci_family(0x14E4, 0x4312), Some(Family::BroadcomB43));
     }
 }
+
+/// BAR2 da RTL8188EE. O kernel i686 só alcança endereços abaixo de 4 GiB.
+pub fn rtl8188ee_mmio(bar: u32, high: u32) -> Option<u32> {
+    let base = bar & !15;
+    if base == 0 || base & 0x3fff != 0 { return None }
+    match bar & 7 {
+        0 => Some(base),
+        4 if high == 0 => Some(base),
+        _ => None,
+    }
+}
+
+#[test]
+fn rtl8188ee_bar2() {
+    assert_eq!(rtl8188ee_mmio(0xb1100004, 0), Some(0xb1100000));
+    assert_eq!(rtl8188ee_mmio(0xb1100000, 1), Some(0xb1100000));
+    for bar in [0, 4, 0x3001, 0xffff_ffff, 0xb1101004] {
+        assert_eq!(rtl8188ee_mmio(bar, 0), None);
+    }
+    assert_eq!(rtl8188ee_mmio(0xb1100004, 1), None);
+}
