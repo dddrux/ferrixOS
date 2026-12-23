@@ -13,6 +13,7 @@ app-gba = { path = "../app-gba" }
 app-j2me = { path = "../app-j2me" }
 app-instalador = { path = "../app-instalador" }
 app-notas = { path = "../app-notas" }
+app-web = { path = "../app-web" }
 app-terminal = { path = "../app-terminal" }
 
 [[bin]]

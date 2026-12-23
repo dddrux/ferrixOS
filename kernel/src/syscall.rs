@@ -114,6 +114,15 @@ pub fn dispatch(tf: &mut crate::idt::TrapFrame) {
         192 => sys_mmap(a, b, c, d, e, f.tf.ebp),                                      // mmap2 (192); o antigo (90) usa struct: nao suportado -> mesmos args so em mmap2
         91 => me.aspace.clone().map_or(EFAULT, |x| if x.get().unmap(a, b) { 0 } else { EINVAL }),
         125 => me.aspace.clone().map_or(EFAULT, |x| if x.get().protect(a, b, c & 7) { 0 } else { ENOMEM }),
+        // 504 (URL, buf, max): pagina HTTP e links separados por NUL. Nunca interpreta comandos.
+        504 => match user_str(a) {
+            Ok(url) => {
+                let page = crate::net::page(&url);
+                if page.len() > c as usize { -28 }
+                else if put(b, page.as_bytes()) == 0 { page.len() as i32 } else { EFAULT }
+            }
+            Err(e) => e,
+        },
         // 503 (cmd, buf, max): roda uma linha do shell do tty e devolve a saida como texto (terminal grafico do rx). Devolve os bytes escritos.
         503 => match user_str(a) { Ok(line) => {
             let (user, home) = if me.uid == 0 { ("root", "/root") } else { ("live", "/home/live") };

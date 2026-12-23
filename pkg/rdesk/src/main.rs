@@ -2,7 +2,7 @@
 //! Painel: Iniciar, 4 areas de trabalho, lista de janelas, Wi-Fi, volume e relogio. Os apps (Terminal, Arquivos, Notas, Calculadora, Ajustes) vivem em crates proprios (pkg/app-*) e o rdesk so os hospeda (trait `Aplicativo`).
 //! Redesenho so do retangulo que mudou; 5 temas (acento) gravados em /home/live/.rdesk-tema.
 //! Teclado: Alt+Tab (seletor), Alt+F4 fecha, Alt+F1 ou Super abre o Iniciar, Ctrl+Alt+1..4 troca de area, Alt+Shift+1..4 manda a janela para a area,
-//! Ctrl+Alt+T Terminal, F Arquivos, N Notas, C Calculadora, A Ajustes, P Fotos, Ctrl+Alt+Backspace sai.
+//! Ctrl+Alt+B Navegador, Ctrl+Alt+T Terminal, F Arquivos, N Notas, C Calculadora, A Ajustes, P Fotos, Ctrl+Alt+Backspace sai.
 #![no_std]
 #![no_main]
 use core::arch::global_asm;
@@ -31,10 +31,10 @@ const NADA: usize = 99;
 const PAPEL_ARQ: &[u8] = b"/home/live/.rdesk-papel\0";
 
 // ---------------------------------------------------------------- apps (janelas de cliente)
-enum App { Nada, Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos), Inst(Instalador), Gba(JanelaGba), J2me(JanelaJ2me) }
+enum App { Nada, Web(app_web::Web), Ajustes(Ajustes), Calc(Calculadora), Notas(Notas), Term(Terminal), Arq(Arquivos), Foto(Fotos), Inst(Instalador), Gba(JanelaGba), J2me(JanelaJ2me) }
 impl App {
-    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::J2me(a) => Some(a), App::Inst(a) => Some(a) } }
-    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::J2me(a) => Some(a), App::Inst(a) => Some(a) } }
+    fn r(&self) -> Option<&dyn Aplicativo> { match self { App::Nada => None, App::Web(a) => Some(a), App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::J2me(a) => Some(a), App::Inst(a) => Some(a) } }
+    fn m(&mut self) -> Option<&mut dyn Aplicativo> { match self { App::Nada => None, App::Web(a) => Some(a), App::Ajustes(a) => Some(a), App::Calc(a) => Some(a), App::Notas(a) => Some(a), App::Term(a) => Some(a), App::Arq(a) => Some(a), App::Foto(a) => Some(a), App::Gba(a) => Some(a), App::J2me(a) => Some(a), App::Inst(a) => Some(a) } }
 }
 static mut DRENAR: bool = false; // apos rodar o gba: ignora as teclas que o jogo deixou na fila do teclado
 static mut APPS: *mut App = core::ptr::null_mut(); // um por slot do Wm; vive em memoria anonima (sao uns 50 KB)
@@ -70,7 +70,7 @@ static mut PINS: [[u8; 48]; NPIN] = [[0; 48]; NPIN]; static mut PINL: [u8; NPIN]
 static mut TBC: Option<(Option<usize>, Option<usize>, i32)> = None; // popup "Fixar/Desafixar" (botao direito no painel)
 fn pin_nome(p: usize) -> &'static [u8] { unsafe { let (ps, pl) = (&*core::ptr::addr_of!(PINS), &*core::ptr::addr_of!(PINL)); &ps[p][..pl[p] as usize] } }
 fn pin_entrada(p: usize) -> Option<Entrada> { let n = pin_nome(p); menu_ap().iter().find(|e| e.arq() == n).copied() }
-fn tipo_n(i: usize) -> usize { match &apps()[i] { App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, App::Foto(_) => 6, App::Inst(_) => 7, App::Gba(_) => 8, App::J2me(_) => 9, _ => 99 } }
+fn tipo_n(i: usize) -> usize { match &apps()[i] { App::Web(_) => 10, App::Term(_) => 0, App::Arq(_) => 1, App::Notas(_) => 2, App::Calc(_) => 3, App::Ajustes(_) => 4, App::Foto(_) => 6, App::Inst(_) => 7, App::Gba(_) => 8, App::J2me(_) => 9, _ => 99 } }
 fn pin_possivel(ti: usize) -> bool { menu_ap().iter().any(|e| dk::app_de_exec(e.exec()) == Some(ti)) }
 fn slots(wm: &Wm, o: &mut [Slot; NS]) -> usize {
     let mut l = [0usize; MAX]; let nw = tarefas(wm, &mut l); let mut usado = [false; MAX]; let mut n = 0;
@@ -254,10 +254,13 @@ fn carregar_menu() {
         n = 0; sys::listar(MENU_DIR, |nm, dir| if !dir && n < NM && nm.len() <= 48 && dk::termina_desktop(nm) { nomes[n][..nm.len()].copy_from_slice(nm); ln[n] = nm.len(); n += 1 });
         let tem_gba = (0..n).any(|k| &nomes[k][..ln[k]] == dk::GBA.0.as_bytes());
         let tem_j2me = (0..n).any(|k| &nomes[k][..ln[k]] == dk::J2ME.0.as_bytes());
-        if volta == 2 || (n > 0 && tem_gba && tem_j2me) { break }
-        // 1a vez: apps embutidos + GBA + J2ME; home antigo (ja tem atalhos): so acrescenta GBA.desktop e J2ME.desktop
+        let tem_web = (0..n).any(|k| &nomes[k][..ln[k]] == dk::WEB.0.as_bytes());
+        if volta == 2 || (n > 0 && tem_gba && tem_j2me && tem_web) { break }
+        // Preserva os atalhos existentes em homes de versoes anteriores.
         if n == 0 { for (nm, c) in dk::PADRAO.iter().copied().chain([dk::FOTOS]).chain(if live() { Some(dk::INSTALADOR) } else { None }) { grava_atalho(nm, c) } }
-        grava_atalho(dk::GBA.0, dk::GBA.1); grava_atalho(dk::J2ME.0, dk::J2ME.1);
+        if !tem_web { grava_atalho(dk::WEB.0, dk::WEB.1); }
+        if !tem_gba { grava_atalho(dk::GBA.0, dk::GBA.1); }
+        if !tem_j2me { grava_atalho(dk::J2ME.0, dk::J2ME.1); }
     }
     let mut buf = [0u8; 512]; let mut c = 0;
     for k in 0..n {
@@ -426,6 +429,7 @@ fn eventos(fd: i32, mut f: impl FnMut(u16, u16, i32)) {
 /// 0 Terminal, 1 Arquivos, 2 Notas, 3 Calculadora, 4 Ajustes.
 fn novo_app(tipo: usize, arquivo: Option<&[u8]>, est: &Est) -> App {
     match tipo {
+        10 => App::Web(app_web::Web::novo()),
         0 => App::Term(Terminal::novo()),
         1 => App::Arq(Arquivos::novo()),
         2 => App::Notas(Notas::abrir(arquivo.unwrap_or(NOTAS_ARQ))),
@@ -613,6 +617,7 @@ unsafe extern "C" fn inicio(sp: *const usize) -> ! {
                 if ctrl && alt {
                     if nova { match cd {
                         2..=5 => { wm.ir_para((cd - 2) as u8); marca(&mut suj, cheia(&t)) }
+                        48 => { abrir_app(&mut wm, &est, 10, None); marca(&mut suj, cheia(&t)) }
                         20 => { abrir_app(&mut wm, &est, 0, None); marca(&mut suj, cheia(&t)) }
                         33 => { abrir_app(&mut wm, &est, 1, None); marca(&mut suj, cheia(&t)) }
                         49 => { abrir_app(&mut wm, &est, 2, None); marca(&mut suj, cheia(&t)) }

@@ -1,5 +1,7 @@
 # Como testar o Ferrix no Google Chrome
 
+Para navegar **dentro do Ferrix**, siga o [guia do navegador nativo](patches/115-navegador.md). Este documento trata do acesso remoto ao desktop.
+
 O Chrome roda no Linux x86-64 e exibe o desktop Ferrix i686 por noVNC e QEMU. Teclado e mouse controlam a VM. Há dois acessos independentes à rede. A página do console é local. Os comandos dentro do Ferrix usam a placa Ethernet emulada e o NAT do QEMU.
 
 O HP 2133 com VIA C7-M deve usar o boot BIOS i686. O alvo UEFI é um console de resgate experimental. O Chrome para Linux exige uma distribuição de 64 bits compatível, conforme os [requisitos do Google](https://support.google.com/chrome/answer/16737616?hl=pt-BR). Não instale o pacote Linux no Ferrix.

@@ -11,3 +11,5 @@
 - [113 — Boot UEFI e console no navegador](113-uefi-browser.md)
 
 - [114 — Resgate UEFI, RTL8139, imagem esparsa e teste do Chrome](114-resgate.md)
+
+- [115 — Ferrix Web, navegador HTTP nativo do rdesk](115-navegador.md)

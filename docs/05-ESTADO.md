@@ -11,3 +11,5 @@
 [Patch 113](patches/113-uefi-browser.md) — UEFI IA32 e X64 em diagnóstico. Console web do desktop BIOS validado em Chromium.
 
 [114](patches/114-resgate.md) — 52 comandos novos validados em IA32 e X64, RTL8139 opcional e cópia esparsa. [Teste do Chrome no anfitrião](CHROME.md).
+
+[115](patches/115-navegador.md) — Navegador nativo HTTP com janela, histórico e links no desktop BIOS i686.

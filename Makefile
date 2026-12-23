@@ -160,3 +160,13 @@ browser:
 	@test -f $(OUT)/ferrix-live.img || $(MAKE) live-image
 	npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
 	node tools/browser/server.mjs $(OUT)/ferrix-live.img
+
+# Navegador dentro do rdesk. Sessao isolada para nao disputar a imagem em uso.
+.PHONY: navegador
+navegador: imagem-navegador
+	GIO_USE_VFS=local qemu-system-i386 -m $(QRAM) -device VGA,edid=on,xres=1024,yres=600 -drive file=out/navegador/ferrix-live.img,format=raw,snapshot=on -nic user,model=e1000 -display $(QDISP) $(QACC)
+
+.PHONY: imagem-navegador
+imagem-navegador:
+	$(MAKE) OUT=out/navegador all out/navegador/sparse-copy
+	python3 tools/live-image.py out/navegador

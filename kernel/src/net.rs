@@ -252,9 +252,9 @@ mod webtext;
 
 /// Navegador textual experimental: HTTP/1.x sem TLS, limitado a 8 KiB por resposta.
 /// Suporta corpo Content-Length e Transfer-Encoding: chunked; redirects e HTTPS nao sao suportados.
-pub fn cmd_browse(url: &str) -> String { http(url, false) }
+pub fn cmd_browse(url: &str) -> String { http(url, false, false) }
 /// `get`/`curl`: igual ao browse, mas devolve o corpo cru (da para redirecionar para um arquivo).
-pub fn cmd_get(url: &str) -> String { http(url, true) }
+pub fn cmd_get(url: &str) -> String { http(url, true, false) }
 pub fn cmd_route() -> String {
     with(|s, _| {
         if !s.configured() { return "sem rota (sem IP; tente dhcp)\n".to_string() }
@@ -262,7 +262,8 @@ pub fn cmd_route() -> String {
         format!("destino          via              mascara\n{:<16} direto           {}\ndefault          {:<16} 0.0.0.0\n", ip4(net), ip4(s.mask), ip4(s.gw))
     }).unwrap_or_else(|| NONE.to_string())
 }
-fn http(url: &str, raw_body: bool) -> String {
+pub fn page(url: &str) -> String { http(url, false, true) }
+fn http(url: &str, raw_body: bool, graphical: bool) -> String {
     let url_owned; let url = if url.contains("://") { url } else { url_owned = format!("http://{}", url); &url_owned };
     if url.len() > 512 { return "browse: URL excede 512 bytes\n".to_string() }
     let raw = match url.strip_prefix("http://") { Some(v) => v, None => return "browse: somente http:// e suportado (HTTPS ainda nao implementado)\n".to_string() };
@@ -303,11 +304,16 @@ fn http(url: &str, raw_body: bool) -> String {
     let body_at = match header_end { Some(i) => i + 4, None => return "browse: resposta HTTP sem cabecalho completo\n".to_string() };
     let headers = match core::str::from_utf8(&response[..body_at]) { Ok(v) => v, Err(_) => return "browse: cabecalho HTTP invalido\n".to_string() };
     let status = headers.lines().next().unwrap_or("");
-    if !status.starts_with("HTTP/1.") { return "browse: resposta nao parece HTTP/1.x\n".to_string() }
+    if headers.contains('\0') || !status.starts_with("HTTP/1.") { return "browse: resposta nao parece HTTP/1.x\n".to_string() }
     let code = status.split_ascii_whitespace().nth(1).and_then(|v| v.parse::<u16>().ok()).unwrap_or(0);
     if (300..400).contains(&code) {
         let dest = headers.lines().filter_map(|l| l.split_once(':')).find(|(k,_)| k.eq_ignore_ascii_case("location"))
             .map(|(_,v)| v.trim()).filter(|v| !v.chars().any(char::is_control)).unwrap_or("sem destino");
+        if graphical && dest != "sem destino" {
+            if let Some(link) = webtext::resolve_link(raw, dest) {
+                return format!("HTTP {code}  Redirecionamento. Abra o link para continuar.\0{link}")
+            }
+        }
         return format!("browse: HTTP {} -> {}{}\n", code, dest, if dest.starts_with("https://") { " (HTTPS indisponivel)" } else { "" })
     }
     if code == 0 { return "browse: codigo HTTP invalido\n".to_string() }
@@ -322,7 +328,11 @@ fn http(url: &str, raw_body: bool) -> String {
         if let Ok(n) = line[15..].trim().parse::<usize>() { if n > body.len() && !truncated { return "browse: resposta HTTP incompleta\n".to_string() } body.truncate(n); }
     }
     if raw_body { return format!("{}{}", String::from_utf8_lossy(&body), if truncated { "\n[cortado em 8 KiB]\n" } else { "" }) }
-    let text = webtext::render(&body, 6000, authority);
+    if graphical {
+        let page = webtext::render(&body, 6000, raw, true);
+        return format!("HTTP {code}{}\n{}", if truncated { "  (resposta limitada a 8 KiB)" } else { "" }, page)
+    }
+    let text = webtext::render(&body, 6000, raw, false);
     if text.is_empty() { format!("{}\nbrowse: pagina sem texto legivel\n", status) }
     else { format!("{}\n{}\n", status, text) }
 }
